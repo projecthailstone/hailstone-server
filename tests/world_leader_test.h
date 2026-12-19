@@ -864,7 +864,9 @@ private:
 		TEST_ASSERT(KillSameMachineLeader(old, "m1", 60, p, 3000) == KillOutcome::OtherProcess);
 		HolderRow no_start = old;
 		no_start.proc_start = 0;
-		p.procs[50]         = {'S', 0};
+		TEST_ASSERT(KillSameMachineLeader(no_start, "m1", 60, p, 3000) == KillOutcome::OtherProcess);
+		p.procs[50] = {'S', 0};
+		TEST_ASSERT(KillSameMachineLeader(old, "m1", 60, p, 3000) == KillOutcome::StillThere);
 		TEST_ASSERT(KillSameMachineLeader(no_start, "m1", 60, p, 3000) == KillOutcome::OtherProcess);
 		TEST_ASSERT(p.killed.empty());
 

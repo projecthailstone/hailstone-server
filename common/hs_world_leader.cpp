@@ -592,8 +592,11 @@ KillOutcome KillSameMachineLeader(const HolderRow& old, const std::string& machi
 	if (!st || st->state == 'Z' || st->state == 'X') {
 		return KillOutcome::Gone;
 	}
+	// A row without a start time can never identify a process. If only the
+	// live query failed, the previously identified leader may still be running.
+	if (!old.proc_start) return KillOutcome::OtherProcess;
 	if (!st->start_time) return KillOutcome::StillThere;
-	if (old.proc_start == 0 || st->start_time != old.proc_start) {
+	if (st->start_time != old.proc_start) {
 		return KillOutcome::OtherProcess;
 	}
 	procs.Kill(old.pid, old.proc_start);
