@@ -141,8 +141,19 @@ private:
 				tostring(perlre.match(short, "(.*)") ~= nil) .. " " .. #perlre.matchall(short, "a", "g") .. " " ..
 				tostring(pcall(perlre.match, "x", "(a"))
 		)lua";
-		TEST_ASSERT(luaL_dostring(L, code) == LUA_OK);
-		TEST_ASSERT_EQUALS(std::string("nil 0 true 5000 3000 x true 4096 false"), std::string(lua_tostring(L, -1)));
+		const int status = luaL_dostring(L, code);
+		const char* result = lua_tostring(L, -1);
+		TEST_ASSERT_MSG(status == LUA_OK, result ? result : "Lua returned no diagnostic");
+		TEST_ASSERT_EQUALS(std::string("nil 0 true 5000 3000 x true 4096 false"), std::string(result ? result : ""));
+		const auto invalid = R"lua(
+			local bad = string.rep("x", 128) .. "("
+			for _, f in ipairs({perlre.match, perlre.matchall, perlre.subst, perlre.split}) do
+				local ok, err = pcall(f, bad, bad, "1")
+				assert(not ok and string.find(err, "bad regex", 1, true))
+			end
+			assert(perlre.match("ok", "ok")[0] == "ok")
+		)lua";
+		TEST_ASSERT(luaL_dostring(L, invalid) == LUA_OK);
 		lua_close(L);
 	}
 

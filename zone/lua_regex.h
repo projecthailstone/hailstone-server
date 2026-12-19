@@ -8,6 +8,6 @@ struct lua_State;
 //   perlre.subst(s, rx, replacement, flags) -> new string, count   ($1 in the replacement is a capture; "g" for all)
 //   perlre.split(rx, s, limit)            -> {fields...}, as Perl's split (trailing empty fields dropped)
 // flags: i (case), g (all), x (whitespace and # comments ignored in rx), s and m (accepted).
-// The translation, the per-thread compile cache and the 2,048-byte input cap (longer text matches nothing) are
+// The translation, the per-thread compile cache and the 4,096-byte input cap (longer text matches nothing) are
 // common/perl_regex.h, shared with world's quest data validation.
 int luaopen_perlre(lua_State* L);

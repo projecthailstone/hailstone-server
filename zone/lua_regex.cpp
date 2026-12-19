@@ -8,12 +8,15 @@
 #include <cstdio>
 #include <regex>
 #include <string>
+#include <string_view>
 
 namespace {
 
-// the compiled pattern, or a Lua error naming it; held by the caller for the length of the call (the thread's cache
+// Borrow the Lua argument strings until compilation finishes. An invalid pattern
+// returns through Lua's longjmp, which must not skip C++ string destructors.
+// The compiled pattern, or a Lua error naming it; held by the caller for the length of the call (the thread's cache
 // may be cleared by a later compile)
-hs::perlre::Regex Compile(lua_State* L, const std::string& rx, const std::string& flags)
+hs::perlre::Regex Compile(lua_State* L, const char* rx, const char* flags)
 {
 	char message[512] = {};
 	{
@@ -22,7 +25,7 @@ hs::perlre::Regex Compile(lua_State* L, const std::string& rx, const std::string
 		if (re) {
 			return re;
 		}
-		snprintf(message, sizeof(message), "bad regex /%.200s/: %.200s", rx.c_str(), error.c_str());
+		snprintf(message, sizeof(message), "bad regex /%.200s/: %.200s", rx, error.c_str());
 	}
 	luaL_error(L, "%s", message); // no C++ object of ours is alive across the longjmp
 	return nullptr;
@@ -32,8 +35,8 @@ int Match(lua_State* L)
 {
 	size_t len  = 0;
 	const char* s = luaL_optlstring(L, 1, "", &len);
-	const std::string rx = luaL_checkstring(L, 2);
-	const std::string flags = luaL_optstring(L, 3, "");
+	const char* rx = luaL_checkstring(L, 2);
+	const char* flags = luaL_optstring(L, 3, "");
 	const auto re = Compile(L, rx, flags);
 	std::cmatch m;
 	if (!hs::perlre::Search(s, s + len, *re, &m)) {
@@ -58,8 +61,8 @@ int MatchAll(lua_State* L)
 {
 	size_t len = 0;
 	const char* s = luaL_optlstring(L, 1, "", &len);
-	const std::string rx = luaL_checkstring(L, 2);
-	const std::string flags = luaL_optstring(L, 3, "");
+	const char* rx = luaL_checkstring(L, 2);
+	const char* flags = luaL_optstring(L, 3, "");
 	const auto re = Compile(L, rx, flags);
 	const std::string in(s, len);
 	lua_newtable(L);
@@ -93,14 +96,14 @@ int Subst(lua_State* L)
 {
 	size_t len = 0;
 	const char* s = luaL_optlstring(L, 1, "", &len);
-	const std::string rx = luaL_checkstring(L, 2);
-	const std::string repl = luaL_checkstring(L, 3);
-	const std::string flags = luaL_optstring(L, 4, "");
+	const char* rx = luaL_checkstring(L, 2);
+	const char* repl = luaL_checkstring(L, 3);
+	const char* flags = luaL_optstring(L, 4, "");
 	const auto re = Compile(L, rx, flags);
 	// no input cap here (nor in split): subst and split work on text the quest builds (popup markup, qglobal lists),
 	// and the cap is for what players type (common/perl_regex.h)
 	const std::string in(s, len);
-	const bool all = flags.find('g') != std::string::npos;
+	const bool all = std::string_view(flags).find('g') != std::string_view::npos;
 	int count = 0;
 	for (auto it = std::sregex_iterator(in.begin(), in.end(), *re); it != std::sregex_iterator(); ++it) {
 		++count;
@@ -115,10 +118,13 @@ int Subst(lua_State* L)
 
 int Split(lua_State* L)
 {
-	const std::string rx = luaL_checkstring(L, 1);
+	const char* rx = luaL_checkstring(L, 1);
 	size_t len = 0;
 	const char* s = luaL_optlstring(L, 2, "", &len);
 	const auto limit = luaL_optinteger(L, 3, 0);
+	// Check the pattern before constructing any strings that a Lua error would bypass.
+	const bool awk = std::string_view(rx) == " ";
+	const auto re = awk ? nullptr : Compile(L, rx, "");
 	const std::string in(s, len);
 	lua_newtable(L);
 	lua_Integer n = 0;
@@ -126,7 +132,7 @@ int Split(lua_State* L)
 		lua_pushlstring(L, field.data(), field.size());
 		lua_rawseti(L, -2, ++n);
 	};
-	if (rx == " ") { // awk mode: leading whitespace skipped, runs of whitespace separate
+	if (awk) { // awk mode: leading whitespace skipped, runs of whitespace separate
 		size_t i = 0;
 		while (i < in.size()) {
 			while (i < in.size() && isspace(static_cast<unsigned char>(in[i]))) ++i;
@@ -138,7 +144,6 @@ int Split(lua_State* L)
 		}
 		return 1;
 	}
-	const auto re = Compile(L, rx, "");
 	size_t start = 0;
 	for (auto it = std::sregex_iterator(in.begin(), in.end(), *re); it != std::sregex_iterator(); ++it) {
 		if (limit > 0 && n >= limit - 1) break;

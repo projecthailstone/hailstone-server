@@ -283,6 +283,10 @@ jobs:
           Copy-Item ../utils/patches/*.conf .
           '{"server":{"database":{"host":"127.0.0.1","db":"hs_test"}}}' | Set-Content eqemu_config.json
           ./bin/Release/tests.exe
+          if ($LASTEXITCODE) {
+            Write-Host ("Native test exit 0x{0:X8}" -f $LASTEXITCODE)
+            exit 1
+          }
 
       - name: Build and test portable protocols
         if: always() && !cancelled()
