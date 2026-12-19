@@ -987,7 +987,13 @@ private:
 			started_at = ms();
 			return std::string();
 		}) != 0);
-		TEST_ASSERT(z.runner.Send(Command::MakePause(60000)) != 0);
+		// Sending only queues the command. Measure two seconds from the zone
+		// thread's acknowledgement so scheduling delay cannot shorten the pause.
+		const auto pause = z.runner.Send(Command::MakePause(60000));
+		TEST_ASSERT(pause != 0);
+		TEST_ASSERT(WaitDone(z.runner, pause, r));
+		TEST_ASSERT_EQUALS(r.code, kExecRan);
+		TEST_ASSERT(z.runner.State() == FreezeState::Paused);
 		std::this_thread::sleep_for(std::chrono::milliseconds(2000));
 		TEST_ASSERT_EQUALS(fired_at.load(), (int64_t) 0);
 		TEST_ASSERT(z.runner.Send(Command::MakeResume()) != 0);
