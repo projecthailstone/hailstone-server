@@ -440,7 +440,6 @@ std::string SummaryText(const json& summary)
 
 namespace {
 
-#ifndef _WIN32
 // A reflink (the file system shares the blocks until either side writes), else a copy.
 bool CloneOrCopy(const fs::path& from, const fs::path& to, std::string& error)
 {
@@ -473,16 +472,11 @@ bool CloneOrCopy(const fs::path& from, const fs::path& to, std::string& error)
 	}
 	return true;
 }
-#endif
 
 } // namespace
 
 bool MakeOverlay(const std::string& from, const std::string& to, std::string& error)
 {
-#ifdef _WIN32
-	error = "not supported on Windows";
-	return false;
-#else
 	std::error_code ec;
 	fs::create_directories(fs::path(to).parent_path(), ec);
 	if (!fs::create_directory(to, ec)) {
@@ -544,19 +538,22 @@ bool MakeOverlay(const std::string& from, const std::string& to, std::string& er
 		}
 	}
 	return true;
-#endif
 }
 
 bool PutFile(const std::string& root, const std::string& rel, const std::optional<std::string>& body, std::string& error)
 {
 	const fs::path r(rel);
-	if (rel.empty() || r.is_absolute() || std::any_of(r.begin(), r.end(), [](const fs::path& p) { return p == ".."; })) {
+	if (rel.empty() || r.has_root_path() || std::any_of(r.begin(), r.end(), [](const fs::path& p) { return p == ".."; })) {
 		error = fmt::format("'{}' is not a path inside the quests folder", rel);
 		return false;
 	}
 	const auto      full = fs::path(root) / r;
 	std::error_code ec;
 	fs::remove(full, ec); // a new file: never write through a shared one
+	if (ec) {
+		error = fmt::format("cannot remove {}: {}", full.string(), ec.message());
+		return false;
+	}
 	if (!body) {
 		return true;
 	}

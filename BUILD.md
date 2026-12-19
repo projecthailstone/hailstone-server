@@ -35,6 +35,8 @@ CI builds the full server on Linux and Windows for x86-64 and ARM64.
 Linux x86-64 is the validated deployment target. The other builds track porting
 work. A passing build alone does not certify a platform for live player data.
 
+Each job starts the native zone host with an invalid port range and checks
+that it rejects the command before connecting to a database.
 The Windows jobs also run the portable resume and resync suites independently
 of the full build. From a Visual Studio developer PowerShell, select `x64` or
 `ARM64` to match your host.
@@ -72,6 +74,9 @@ main loop. A separate event reports progress. When the timeout expires, the
 supervisor ends the job. The node CLI uses the same local command files as
 Linux and checks for them every 250 ms. Use a full node restart to update
 the supervisor on Windows. In-place re-execution is Linux-specific.
+
+The dashboard can prepare a quest test overlay on Windows. The dashboard's
+Git subprocess and Python quest test launcher still require a Unix host.
 
 Run the worker and tick page tests alongside the protocol tests with CTest.
 Before using a new host for player data, exercise the complete server with a

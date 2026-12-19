@@ -534,7 +534,7 @@ private:
 				"eq.depop", "eq.depop_with_timer", "eq.spawn2 1 2 0 1.5 -2 3 128", "eq.unique_spawn 1 0 0 0 0 0 0",
 				"eq.set_timer t 1500", "client:AddEXP 5", "client:SendSound",
 			}
-			local got = take():gsub("table: 0x%x+", "table")
+			local got = take():gsub("table: 0x%x+", "table"):gsub("table: %x+", "table")
 			check(table.concat(want, " | "), got)
 		)lua"));
 	}

@@ -393,14 +393,14 @@ private:
 		TEST_ASSERT_EQUALS(std::string("refused"), ResultOf(Make(Manifest(kR), t, Healthy()), "db"));
 		// a required expand entry neither applied nor among T's (listed before T's parent, so known from R's
 		// release.json or hs-control's own build): refused
-		t["migrations"] = {mig("custom", 19, "expand")};
+		t["migrations"] = json::array({mig("custom", 19, "expand")});
 		live = Healthy();
 		live.custom_phases[20] = "expand";
 		p = Make(Manifest(kR), t, live);
 		TEST_ASSERT_EQUALS(std::string("refused"), ResultOf(p, "db"));
 		TEST_ASSERT(p.Find("db")->detail.find("custom 20") != std::string::npos);
 		auto r = Manifest(kR);
-		r["migrations"] = {mig("custom", 20, "expand")};
+		r["migrations"] = json::array({mig("custom", 20, "expand")});
 		TEST_ASSERT_EQUALS(std::string("refused"), ResultOf(Make(r, t, Healthy()), "db"));
 		// a version no release.json and no build lists is not an entry: not required
 		TEST_ASSERT_EQUALS(std::string("pass"), ResultOf(Make(Manifest(kR), t, Healthy()), "db"));

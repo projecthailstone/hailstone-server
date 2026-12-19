@@ -339,6 +339,8 @@ void ReadHostProcessStats(hs::hosts::HostMetrics &m)
 	m.rss_kb     = field("/proc/self/status", "VmRSS:");
 	m.threads    = static_cast<uint32>(field("/proc/self/status", "Threads:"));
 	m.private_kb = field("/proc/self/smaps_rollup", "Private_Clean:") + field("/proc/self/smaps_rollup", "Private_Dirty:");
+#elif defined(_WIN32)
+	m.rss_kb = hs::zonehost::ReadHeapStats().rss_kb;
 #else
 	(void) m;
 #endif

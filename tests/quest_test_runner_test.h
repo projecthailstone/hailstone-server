@@ -203,7 +203,7 @@ private:
 		s.runner_dir = "/srv/tools/quest-runner";
 		const auto a = qt::QtestArgs(s, "check", "/srv/hs-control/tmp/test-7", {"z/A.lua", "z/B.lua"});
 		const std::vector<std::string> want{
-			"python3", "-I", "-u", "-B", "/srv/tools/quest-runner/qtest.py", "check", "/srv/hs-control/tmp/test-7", "--json", "z/A.lua",
+			"python3", "-I", "-u", "-B", (std::filesystem::path(s.runner_dir) / "qtest.py").string(), "check", "/srv/hs-control/tmp/test-7", "--json", "z/A.lua",
 			"z/B.lua",
 		};
 		TEST_ASSERT(a == want);
@@ -422,6 +422,9 @@ private:
 		TEST_ASSERT_EQUALS(Read(src + "/.tests/qeynos2/A.json"), std::string("{}"));
 		TEST_ASSERT(!qt::PutFile(to, "../escape.lua", std::string("x"), error));
 		TEST_ASSERT(!qt::PutFile(to, "/abs.lua", std::string("x"), error));
+#ifdef _WIN32
+		TEST_ASSERT(!qt::PutFile(to, "C:drive-relative.lua", std::string("x"), error));
+#endif
 
 		// no quests folder: an empty overlay
 		const auto empty = TempDir() + "/test-2";

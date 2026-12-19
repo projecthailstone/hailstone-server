@@ -998,7 +998,7 @@ bool WriteFencedMarker(const std::string& dir, const std::string& name, const st
 	return ::close(fd) == 0;
 #else
 	std::error_code ec;
-	std::filesystem::create_directories(dir, ec);
+	std::filesystem::create_directory(dir, ec);
 	if (ec) return false;
 	std::ofstream file(std::filesystem::path(dir) / (name + ".fenced"), std::ios::binary | std::ios::trunc);
 	file << line;

@@ -205,8 +205,8 @@ private:
 		TEST_ASSERT(!g::LayoutProblem("/srv/server/quests", "/srv/server/quests/content").empty());
 		TEST_ASSERT(!g::LayoutProblem("/srv/server/quests", "/srv/server/quests/./a/../content").empty());
 		TEST_ASSERT(!g::LayoutProblem("/srv/server/content/quests", "/srv/server/content").empty());
-		TEST_ASSERT_EQUALS(g::DefaultContentDir("/srv/server/quests"), std::string("/srv/server/content"));
-		TEST_ASSERT_EQUALS(g::DefaultContentDir("/srv/server/quests/"), std::string("/srv/server/content"));
+		TEST_ASSERT_EQUALS(std::filesystem::path(g::DefaultContentDir("/srv/server/quests")).generic_string(), std::string("/srv/server/content"));
+		TEST_ASSERT_EQUALS(std::filesystem::path(g::DefaultContentDir("/srv/server/quests/")).generic_string(), std::string("/srv/server/content"));
 		TEST_ASSERT_EQUALS(g::LayoutProblem("/srv/server/quests", g::DefaultContentDir("/srv/server/quests")), std::string());
 	}
 

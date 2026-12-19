@@ -56,6 +56,13 @@ jobs:
       - name: Build
         run: cmake --build build --parallel
 
+      - name: Check native zone host startup
+        run: |
+          status=0
+          out=$(build/bin/zonehost --host ci --ports 7050 2>&1) || status=$?
+          test "$status" = 2
+          grep -q -- '--ports' <<< "$out"
+
       - name: Test
         run: utils/scripts/hs_test_offline.sh
 
@@ -301,6 +308,17 @@ jobs:
             }
             exit 1
           }
+
+      - name: Check native zone host startup
+        shell: pwsh
+        run: |
+          # Invalid ports must be rejected before connecting to the database.
+          $PSNativeCommandUseErrorActionPreference = $false
+          $output = ./build/bin/Release/zonehost.exe --host ci --ports 7050 2>&1
+          if ($LASTEXITCODE -ne 2 -or ($output -join " ") -notmatch "--ports") {
+            throw "zonehost failed its command line check ($LASTEXITCODE) $output"
+          }
+          exit 0
 
       - name: Build and test portable protocols
         if: always() && !cancelled()

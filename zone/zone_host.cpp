@@ -44,7 +44,10 @@
 #endif
 #endif
 
-#ifndef _WIN32
+#ifdef _WIN32
+#include <windows.h>
+#include <psapi.h>
+#else
 #if defined(__GLIBC__)
 #include <malloc.h>
 #endif
@@ -839,6 +842,12 @@ std::string Driver::StatusText() const
 HeapStats ReadHeapStats()
 {
 	HeapStats s;
+#ifdef _WIN32
+	PROCESS_MEMORY_COUNTERS memory{};
+	if (GetProcessMemoryInfo(GetCurrentProcess(), &memory, sizeof(memory))) {
+		s.rss_kb = memory.WorkingSetSize / 1024;
+	}
+#else
 	if (FILE *f = std::fopen("/proc/self/status", "r")) {
 		char line[256];
 		while (std::fgets(line, sizeof(line), f)) {
@@ -850,6 +859,7 @@ HeapStats ReadHeapStats()
 		}
 		std::fclose(f);
 	}
+#endif
 #if defined(HS_HEAP_SANITIZED)
 	s.allocator = "sanitizer"; // in_use, free and mapped stay 0: the sanitizer's allocator is not glibc's
 #elif defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 33))

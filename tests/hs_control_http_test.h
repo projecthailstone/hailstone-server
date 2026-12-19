@@ -1077,8 +1077,8 @@ private:
 			ParseControlConfig("{\"control\": []}", c, p);
 			TEST_ASSERT_EQUALS(size_t(1), p.errors.size());
 		}
-		TEST_ASSERT_EQUALS(std::string("/server/hs-control/web"), ResolveUnder("/server", "hs-control/web"));
-		TEST_ASSERT_EQUALS(std::string("/opt/web"), ResolveUnder("/server", "/opt/web"));
+		TEST_ASSERT_EQUALS(std::string("/server/hs-control/web"), std::filesystem::path(ResolveUnder("/server", "hs-control/web")).generic_string());
+		TEST_ASSERT_EQUALS(std::string("/opt/web"), std::filesystem::path(ResolveUnder("/server", "/opt/web")).generic_string());
 	}
 
 	void ListenAddressTest()

@@ -26,3 +26,6 @@
 tests/fixtures/hailstone_resume.txt text eol=lf
 utils/patches/patch_RoF2.conf text eol=lf
 tests/fixtures/quest_data/schema.json text eol=lf
+hs-control/web/src/lib/fixtures/quest-schema.json text eol=lf
+hs-control/web/src/lib/fixtures/quests/*.json text eol=lf
+utils/quests/convert/tests/expected/quest_data/**/*.json text eol=lf
