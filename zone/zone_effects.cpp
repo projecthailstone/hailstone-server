@@ -24,7 +24,7 @@
 #include <algorithm>
 #include <chrono>
 #include <set>
-#include <unistd.h>
+#include <uv.h>
 
 #include "zone/zone_globals.h"
 
@@ -384,7 +384,7 @@ void Describe(uint64 above_seq, uint32 limit, std::vector<std::string> &lines)
 		return;
 	}
 	lines.push_back(fmt::format("effects: {} row(s) above seq {}; seq now {} (effects at {}); credits {}; pid {}",
-		rows.size(), above_seq, zone->GetStateSeq(), zone->GetEffectsSeq(), t_grants.credits().size(), getpid()));
+		rows.size(), above_seq, zone->GetStateSeq(), zone->GetEffectsSeq(), t_grants.credits().size(), uv_os_getpid()));
 	const size_t first = rows.size() > limit ? rows.size() - limit : 0;
 	for (size_t i = first; i < rows.size(); ++i) {
 		const auto &r = rows[i];

@@ -25,6 +25,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <filesystem>
 #include <sstream>
 
 #ifndef _WIN32
@@ -33,6 +34,8 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#else
+#include <windows.h>
 #endif
 
 namespace hs::tickpage {
@@ -89,7 +92,7 @@ uint64_t MonotonicMs()
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return static_cast<uint64_t>(ts.tv_sec) * 1000 + static_cast<uint64_t>(ts.tv_nsec) / 1000000;
 #else
-	return 0;
+	return GetTickCount64();
 #endif
 }
 
@@ -170,7 +173,7 @@ std::optional<Slot> FindStuck(const Page& page, uint64_t now_ms, uint64_t stuck_
 
 std::string PagePath(const std::string& state_dir, const std::string& host, uint32_t pid)
 {
-	return fmt::format("{}/tick/{}-{}.page", state_dir, host, pid);
+	return (std::filesystem::path(state_dir) / "tick" / fmt::format("{}-{}.page", host, pid)).string();
 }
 
 std::string StateDir()
@@ -186,7 +189,6 @@ Writer::~Writer()
 
 bool Writer::Open(const std::string& path, const std::string& host, uint32_t slot_count, std::string* error)
 {
-#ifndef _WIN32
 	Close();
 	if (slot_count == 0 || slot_count > kMaxSlots) {
 		if (error) {
@@ -196,6 +198,26 @@ bool Writer::Open(const std::string& path, const std::string& host, uint32_t slo
 	}
 	const size_t size = kHeaderSize + size_t(slot_count) * kSlotSize;
 	const auto   tmp  = path + ".tmp";
+#ifdef _WIN32
+	const auto file = CreateFileA(tmp.c_str(), GENERIC_READ | GENERIC_WRITE,
+		FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+	if (file == INVALID_HANDLE_VALUE) {
+		if (error) *error = fmt::format("cannot create {}: Windows error {}", tmp, GetLastError());
+		return false;
+	}
+	const auto mapping = CreateFileMappingW(file, nullptr, PAGE_READWRITE, 0, static_cast<DWORD>(size), nullptr);
+	auto* base = mapping ? MapViewOfFile(mapping, FILE_MAP_WRITE, 0, 0, size) : nullptr;
+	const auto code = GetLastError();
+	if (mapping) CloseHandle(mapping);
+	CloseHandle(file);
+	if (!base) {
+		if (error) *error = fmt::format("cannot map {}: Windows error {}", tmp, code);
+		DeleteFileA(tmp.c_str());
+		return false;
+	}
+	const uint32_t pid = GetCurrentProcessId();
+#else
+	const uint32_t pid = static_cast<uint32_t>(::getpid());
 	int          fd   = ::open(tmp.c_str(), O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
 	if (fd < 0) {
 		if (error) {
@@ -220,10 +242,11 @@ bool Writer::Open(const std::string& path, const std::string& host, uint32_t slo
 		::unlink(tmp.c_str());
 		return false;
 	}
+#endif
 	auto* b = static_cast<unsigned char*>(base);
 	std::memset(b, 0, size);
 	const uint16_t format = kFormat, slot_size = kSlotSize;
-	const uint32_t magic = kMagic, pid = static_cast<uint32_t>(::getpid());
+	const uint32_t magic = kMagic;
 	const uint64_t created = MonotonicMs();
 	std::memcpy(b + 4, &format, 2);
 	std::memcpy(b + 6, &slot_size, 2);
@@ -232,6 +255,14 @@ bool Writer::Open(const std::string& path, const std::string& host, uint32_t slo
 	std::memcpy(b + 16, &created, 8);
 	PutFixed(b + 24, 32, host);
 	std::memcpy(b, &magic, 4); // last: a reader never sees a magic over a half-written header
+#ifdef _WIN32
+	if (!MoveFileExA(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+		if (error) *error = fmt::format("cannot publish {}: Windows error {}", path, GetLastError());
+		UnmapViewOfFile(base);
+		DeleteFileA(tmp.c_str());
+		return false;
+	}
+#else
 	if (::rename(tmp.c_str(), path.c_str()) != 0) {
 		if (error) {
 			*error = fmt::format("cannot rename {} to {}: {}", tmp, path, std::strerror(errno));
@@ -240,22 +271,23 @@ bool Writer::Open(const std::string& path, const std::string& host, uint32_t slo
 		::unlink(tmp.c_str());
 		return false;
 	}
+#endif
 	m_base  = b;
 	m_size  = size;
 	m_slots = slot_count;
 	m_path  = path;
 	return true;
-#else
-	if (error) {
-		*error = "not on Windows";
-	}
-	return false;
-#endif
+
 }
 
 void Writer::Close(bool remove_file)
 {
-#ifndef _WIN32
+#ifdef _WIN32
+	if (m_base) {
+		UnmapViewOfFile(m_base);
+		if (remove_file) DeleteFileA(m_path.c_str());
+	}
+#else
 	if (m_base) {
 		::munmap(m_base, m_size);
 		if (remove_file) {

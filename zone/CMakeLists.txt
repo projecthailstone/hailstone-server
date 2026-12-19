@@ -803,7 +803,15 @@ install(TARGETS zone RUNTIME DESTINATION ${CMAKE_INSTALL_PREFIX}/bin)
 
 # bin/zonehost: the zone executable under a second name (docs/server/zone-hosts.md 7.2, slice H5-5a). Started as
 # zonehost (or with --host) it runs as a zone host; `zone <shortname>` stays single-zone mode.
-if(NOT WIN32)
+if(WIN32)
+	# std::thread inherits the executable stack reserve. Match zone_thread_runner.h's kStackBytes.
+	if(MSVC)
+		target_link_options(zone PRIVATE /STACK:8388608)
+	endif()
+	add_custom_command(TARGET zone POST_BUILD
+		COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:zone> $<TARGET_FILE_DIR:zone>/zonehost.exe)
+	install(PROGRAMS $<TARGET_FILE:zone> DESTINATION ${CMAKE_INSTALL_PREFIX}/bin RENAME zonehost.exe)
+else()
 	add_custom_command(TARGET zone POST_BUILD
 		COMMAND ${CMAKE_COMMAND} -E create_symlink zone $<TARGET_FILE_DIR:zone>/zonehost
 		COMMENT "bin/zonehost -> zone")

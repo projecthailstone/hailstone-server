@@ -35,6 +35,9 @@
 #include <fcntl.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#else
+#include <windows.h>
+#include <csignal>
 #endif
 
 namespace hs::node {
@@ -117,7 +120,32 @@ void NoteWatchdogProgress()
 
 void StartWatchdogFeed()
 {
-#ifndef _WIN32
+#ifdef _WIN32
+	// A worker inherits two private events. Consume them on the main loop so a stalled worker stops feeding.
+	static HANDLE stop = nullptr;
+	static HANDLE pulse = nullptr;
+	if (stop) return;
+	auto take = [](const char* key) -> HANDLE {
+		const char* value = std::getenv(key);
+		if (!value || !*value) return nullptr;
+		char* end = nullptr;
+		const auto raw = std::strtoull(value, &end, 10);
+		if (!raw || !end || *end) return nullptr;
+		_putenv_s(key, "");
+		auto h = reinterpret_cast<HANDLE>(raw);
+		return SetHandleInformation(h, HANDLE_FLAG_INHERIT, 0) ? h : nullptr;
+	};
+	stop = take("HS_NODE_STOP_HANDLE");
+	if (!stop) return;
+	pulse = take("HS_NODE_PULSE_HANDLE");
+	uv_timer_init(EQ::EventLoop::Get().Handle(), &g_timer);
+	uv_timer_start(&g_timer, [](uv_timer_t*) {
+		if (WaitForSingleObject(stop, 0) == WAIT_OBJECT_0) std::raise(SIGTERM);
+		if (pulse) SetEvent(pulse);
+	}, 0, 1000);
+	uv_unref(reinterpret_cast<uv_handle_t*>(&g_timer));
+	g_running = pulse != nullptr;
+#else
 	if (g_running) {
 		return;
 	}
@@ -153,7 +181,11 @@ void StartWatchdogFeed()
 
 bool WatchdogFeedRunning()
 {
+#ifdef _WIN32
+	return g_running;
+#else
 	return g_running && g_fd.load() >= 0;
+#endif
 }
 
 } // namespace hs::node

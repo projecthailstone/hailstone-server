@@ -35,9 +35,7 @@
 #include <mutex>
 #include <thread>
 
-#ifndef _WIN32
-#include <unistd.h>
-#endif
+#include <uv.h>
 
 namespace WorldLeader {
 
@@ -61,16 +59,12 @@ public:
 
 	void Fence(const std::string& reason) override
 	{
-#ifndef _WIN32
-		const uint32_t pid = static_cast<uint32_t>(getpid());
-#else
-		const uint32_t pid = 0;
-#endif
+		const uint32_t pid = static_cast<uint32_t>(uv_os_getpid());
 		WriteFencedMarker(run_dir, holder_id, FencedMarkerLine(pid, proc_start, kExitFenced, reason));
 		std::fprintf(stderr, "world: fenced (exit %d): %s\n", kExitFenced, reason.c_str());
 		std::fflush(stderr);
 		std::fflush(stdout);
-		_exit(kExitFenced);
+		std::_Exit(kExitFenced);
 	}
 };
 
@@ -106,7 +100,7 @@ State* g = nullptr;
 		std::this_thread::sleep_for(std::chrono::milliseconds(50));
 	}
 	std::fprintf(stderr, "world: fenced (exit %d): the fencing thread did not exit\n", kExitFenced);
-	_exit(kExitFenced);
+	std::_Exit(kExitFenced);
 }
 
 bool CheckOrWait(const char* where)
@@ -129,12 +123,11 @@ bool DispatchGate()
 
 std::string MachineName()
 {
-#ifndef _WIN32
 	char buf[256] = {};
-	if (gethostname(buf, sizeof(buf) - 1) == 0 && buf[0]) {
+	size_t size = sizeof(buf);
+	if (uv_os_gethostname(buf, &size) == 0 && buf[0]) {
 		return buf;
 	}
-#endif
 	return "host";
 }
 
@@ -176,9 +169,7 @@ bool Start()
 
 	g->id.holder_id  = *holder;
 	g->id.machine    = machine.size() > 64 ? machine.substr(0, 64) : machine;
-#ifndef _WIN32
-	g->id.pid        = static_cast<uint32_t>(getpid());
-#endif
+	g->id.pid        = static_cast<uint32_t>(uv_os_getpid());
 	g->id.proc_start = SelfProcStart();
 	g->id.build      = hs::BuildId();
 	if (g->id.build.size() > 64) {

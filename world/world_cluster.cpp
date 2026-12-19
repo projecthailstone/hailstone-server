@@ -37,7 +37,6 @@
 
 #include "fmt/ranges.h"
 
-#include <unistd.h>
 
 #include <cstdlib>
 #include <ctime>
@@ -278,7 +277,7 @@ public:
 	{
 		LogInfo("HsCluster: world.handover: exiting [{}]", code);
 		EQEmuLogSys::Instance()->CloseFileLogs();
-		_exit(code);
+		std::_Exit(code);
 	}
 };
 

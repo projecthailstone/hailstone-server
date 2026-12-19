@@ -47,7 +47,7 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
-#include <unistd.h>
+#include <uv.h>
 #include <vector>
 
 #include "zone/zone_globals.h"
@@ -143,7 +143,7 @@ void ZoneCLI::TestClientResumeOffer(int argc, char** argv, argh::parser& cmd, st
 	std::cout << "===========================================\n\n";
 
 	// --- the zone's resume key, its port and addresses, the rules ---
-	const auto dir = std::filesystem::temp_directory_path() / ("hs_resume_offer_test_" + std::to_string(getpid()));
+	const auto dir = std::filesystem::temp_directory_path() / ("hs_resume_offer_test_" + std::to_string(uv_os_getpid()));
 	std::filesystem::create_directories(dir);
 	const std::string key_path = (dir / "resume.key").string();
 	const uint32      now_s    = static_cast<uint32>(std::time(nullptr));

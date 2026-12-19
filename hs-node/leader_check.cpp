@@ -31,7 +31,7 @@
 #include <cstdlib>
 #include <filesystem>
 
-#include <unistd.h>
+#include <uv.h>
 
 namespace hs::node::leader_check {
 
@@ -61,7 +61,8 @@ bool ValidMachine(const std::string& m)
 std::string OwnMachine()
 {
 	char buf[256] = {};
-	if (::gethostname(buf, sizeof(buf) - 1) == 0 && buf[0]) {
+	size_t size = sizeof(buf);
+	if (uv_os_gethostname(buf, &size) == 0 && buf[0]) {
 		std::string m = buf;
 		return m.size() > 64 ? m.substr(0, 64) : m; // world cuts it the same way (world/world_leader.cpp)
 	}

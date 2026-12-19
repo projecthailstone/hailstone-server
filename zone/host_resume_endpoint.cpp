@@ -35,15 +35,17 @@
 #include "uv.h"
 
 #include <algorithm>
-#include <arpa/inet.h>
 #include <cerrno>
 #include <chrono>
 #include <cstring>
 #include <ctime>
 #include <functional>
+#ifndef _WIN32
+#include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#endif
 
 #ifdef __linux__
 #include <pthread.h>
@@ -60,20 +62,39 @@ namespace hr = hs::resume;
 // without SO_REUSEADDR fails on Linux while any socket holds the port, so a test bind first tells it (H5-5d review).
 bool UdpPortFree(uint16 port, std::string *why)
 {
-	const int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+	const auto fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+#ifdef _WIN32
+	if (fd == INVALID_SOCKET) {
+		*why = fmt::format("no socket for the bind test: Winsock {}", WSAGetLastError());
+		return false;
+	}
+	// Unlike POSIX, the Windows default can allow a second socket to share a bound UDP port.
+	const BOOL exclusive = TRUE;
+	if (setsockopt(fd, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char *>(&exclusive), sizeof(exclusive))) {
+		*why = fmt::format("cannot make the bind test exclusive: Winsock {}", WSAGetLastError());
+		closesocket(fd);
+		return false;
+	}
+#else
 	if (fd < 0) {
 		*why = fmt::format("no socket for the bind test: {}", std::strerror(errno));
 		return false;
 	}
+#endif
 	sockaddr_in a{};
 	a.sin_family      = AF_INET;
 	a.sin_port        = htons(port);
 	a.sin_addr.s_addr = htonl(INADDR_ANY);
 	const int rc      = ::bind(fd, reinterpret_cast<const sockaddr *>(&a), sizeof(a));
-	const int err     = errno;
+#ifdef _WIN32
+	const int err = rc ? uv_translate_sys_error(WSAGetLastError()) : 0;
+	closesocket(fd);
+#else
+	const int err = rc ? uv_translate_sys_error(errno) : 0;
 	::close(fd);
+#endif
 	if (rc != 0) {
-		*why = fmt::format("UDP port [{}] cannot be bound ({}): another socket holds it", port, std::strerror(err));
+		*why = fmt::format("UDP port [{}] cannot be bound ({}): another socket holds it", port, uv_strerror(err));
 		return false;
 	}
 	return true;

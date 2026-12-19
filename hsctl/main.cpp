@@ -55,6 +55,9 @@
 #include <sys/wait.h>
 #include <termios.h>
 #include <unistd.h>
+#else
+#include "common/platform/win/private_file.h"
+#include <uv.h>
 #endif
 
 namespace {
@@ -2216,6 +2219,21 @@ std::optional<fs::path> WriteTempFile(const std::string& text, std::string ext)
 	if (ext.size() > 16 || ext.find_first_of("/\\") != std::string::npos) {
 		ext.clear();
 	}
+#ifdef _WIN32
+	if (ext.find_first_not_of(".-_0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") != std::string::npos) {
+		ext.clear();
+	}
+	uint64_t nonce = 0;
+	if (uv_random(nullptr, nullptr, &nonce, sizeof(nonce), 0, nullptr) != 0) return std::nullopt;
+	const auto path = fs::temp_directory_path() / ("hsctl-" + std::to_string(nonce) + ext);
+	const auto file = hs::win::CreatePrivateFile(path);
+	if (file == INVALID_HANDLE_VALUE) return std::nullopt;
+	if (!hs::win::WriteAndFlush(file, text)) {
+		DeleteFileW(path.c_str());
+		return std::nullopt;
+	}
+	return path;
+#else
 	std::string name = (fs::temp_directory_path() / ("hsctl-XXXXXX" + ext)).string();
 	const int   fd   = mkstemps(name.data(), static_cast<int>(ext.size()));
 	if (fd < 0) {
@@ -2233,12 +2251,30 @@ std::optional<fs::path> WriteTempFile(const std::string& text, std::string ext)
 	}
 	::close(fd);
 	return fs::path(name);
+#endif
 }
 
 // $EDITOR (vi when unset) on `file`. The editor setting goes through the shell as git's does (it may hold
 // arguments); the file is the shell's $1, never part of the command text.
 bool RunEditor(const fs::path& file)
 {
+#ifdef _WIN32
+	const auto* editor = _wgetenv(L"EDITOR");
+	std::wstring command = editor && *editor ? editor : L"notepad.exe";
+	command += L" \"" + file.wstring() + L"\"";
+	STARTUPINFOW startup{};
+	startup.cb = sizeof(startup);
+	PROCESS_INFORMATION process{};
+	if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process)) {
+		return false;
+	}
+	CloseHandle(process.hThread);
+	DWORD status = 1;
+	const bool ok = WaitForSingleObject(process.hProcess, INFINITE) == WAIT_OBJECT_0 &&
+		GetExitCodeProcess(process.hProcess, &status) && status == 0;
+	CloseHandle(process.hProcess);
+	return ok;
+#else
 	const char*       env    = std::getenv("EDITOR");
 	const std::string editor = env && *env ? env : "vi";
 	const std::string script = editor + " \"$1\"";
@@ -2257,6 +2293,7 @@ bool RunEditor(const fs::path& file)
 		}
 	}
 	return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+#endif
 }
 
 int QuestsM4b(Api& api, const Options& opt, const std::vector<std::string>& args)

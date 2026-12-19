@@ -206,7 +206,8 @@ bool ValidHostName(std::string_view name)
 
 bool IsHostCommandLine(int argc, char **argv)
 {
-	if (argc >= 1 && argv && BaseName(argv[0]) == "zonehost") {
+	const auto exe = argc >= 1 && argv ? BaseName(argv[0]) : std::string{};
+	if (exe == "zonehost" || exe == "zonehost.exe") {
 		return true;
 	}
 	for (int i = 1; i < argc; ++i) {

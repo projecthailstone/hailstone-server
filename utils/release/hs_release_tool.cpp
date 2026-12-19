@@ -39,7 +39,11 @@
 #include <iterator>
 #include <sstream>
 #include <string>
+#ifdef _WIN32
+#include "common/platform/win/private_file.h"
+#else
 #include <unistd.h>
+#endif
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -87,10 +91,24 @@ std::optional<std::string> ReadAll(const std::string& path)
 }
 
 // Writes `text` to `path` through a temporary file and a rename, so a reader never sees half of it.
-bool WriteFile(const fs::path& path, const std::string& text, mode_t mode = 0644)
+bool WriteReleaseFile(const fs::path& path, const std::string& text)
 {
+#ifdef _WIN32
+	auto tmp = path;
+	tmp += L".tmp";
+	const auto file = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+	if (file == INVALID_HANDLE_VALUE) {
+		return false;
+	}
+	if (!hs::win::WriteAndFlush(file, text) ||
+	    !MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+		DeleteFileW(tmp.c_str());
+		return false;
+	}
+	return true;
+#else
 	const auto tmp = path.string() + ".tmp";
-	const int  fd  = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, mode);
+	const int  fd  = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
 	if (fd < 0) {
 		std::fprintf(stderr, "hs-release-tool: cannot write %s: %s\n", tmp.c_str(), std::strerror(errno));
 		return false;
@@ -105,11 +123,13 @@ bool WriteFile(const fs::path& path, const std::string& text, mode_t mode = 0644
 		}
 		done += static_cast<size_t>(n);
 	}
-	if (::fsync(fd) != 0 || ::close(fd) != 0 || std::rename(tmp.c_str(), path.c_str()) != 0) {
+	const int synced = ::fsync(fd);
+	if (::close(fd) != 0 || synced != 0 || std::rename(tmp.c_str(), path.c_str()) != 0) {
 		std::fprintf(stderr, "hs-release-tool: cannot write %s: %s\n", path.c_str(), std::strerror(errno));
 		return false;
 	}
 	return true;
+#endif
 }
 
 std::optional<hailstone::Ed25519SecretKey> ReadSecret(const std::string& path)
@@ -132,12 +152,19 @@ int Keygen(const std::string& path)
 	if (sodium_init() < 0) {
 		return Fail("libsodium did not start");
 	}
+#ifdef _WIN32
+	const auto file = hs::win::CreatePrivateFile(path);
+	if (file == INVALID_HANDLE_VALUE) {
+		return Fail("cannot create the secret key (existing files are never overwritten)");
+	}
+#else
 	// O_EXCL: an existing key is never overwritten; 0600 from the start, not chmodded after the umask's mode
 	const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
 	if (fd < 0) {
 		return Fail(fmt::format("cannot make {}: {}", path, errno == EEXIST ? "it is there already, not overwritten"
 		                                                                   : std::strerror(errno)));
 	}
+#endif
 	std::array<std::uint8_t, 32> seed{};
 	randombytes_buf(seed.data(), seed.size());
 	hailstone::Ed25519SecretKey secret{};
@@ -146,9 +173,13 @@ int Keygen(const std::string& path)
 	sodium_memzero(seed.data(), seed.size());
 	auto text = hailstone::hex_encode(secret) + "\n";
 	sodium_memzero(secret.data(), secret.size());
+#ifdef _WIN32
+	const bool ok = hs::win::WriteAndFlush(file, text);
+#else
 	const bool ok = ::write(fd, text.data(), text.size()) == static_cast<ssize_t>(text.size()) && ::fsync(fd) == 0;
-	sodium_memzero(text.data(), text.size());
 	::close(fd);
+#endif
+	sodium_memzero(text.data(), text.size());
 	if (!ok) {
 		return Fail(fmt::format("cannot write {}", path));
 	}
@@ -185,7 +216,11 @@ int Manifest(const std::vector<std::string>& a)
 		char       buf[32];
 		const auto now = std::time(nullptr);
 		std::tm    tm{};
+#ifdef _WIN32
+		gmtime_s(&tm, &now);
+#else
 		gmtime_r(&now, &tm);
+#endif
 		std::strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%SZ", &tm);
 		return std::string(buf);
 	}();
@@ -239,10 +274,10 @@ int Manifest(const std::vector<std::string>& a)
 	if (!hs::release::CheckManifest(manifest, &error)) {
 		return Fail(error);
 	}
-	if (!WriteFile(root / hs::release::kManifestFile, manifest.dump(2) + "\n")) {
+	if (!WriteReleaseFile(root / hs::release::kManifestFile, manifest.dump(2) + "\n")) {
 		return 1;
 	}
-	std::printf("wrote %s\n", (root / hs::release::kManifestFile).c_str());
+	std::printf("wrote %s\n", (root / hs::release::kManifestFile).string().c_str());
 	return 0;
 }
 
@@ -253,10 +288,10 @@ int Sums(const fs::path& root)
 	if (!sums) {
 		return Fail(error);
 	}
-	if (!WriteFile(root / hs::release::kSumsFile, *sums)) {
+	if (!WriteReleaseFile(root / hs::release::kSumsFile, *sums)) {
 		return 1;
 	}
-	std::printf("wrote %s\n", (root / hs::release::kSumsFile).c_str());
+	std::printf("wrote %s\n", (root / hs::release::kSumsFile).string().c_str());
 	return 0;
 }
 
@@ -280,10 +315,10 @@ int Sign(const std::string& key_path, const fs::path& root)
 	const auto text = hs::release::SignatureText(*secret, *sums);
 	const auto pub  = hs::release::PublicOf(*secret);
 	sodium_memzero(secret->data(), secret->size());
-	if (!WriteFile(root / hs::release::kSignatureFile, text)) {
+	if (!WriteReleaseFile(root / hs::release::kSignatureFile, text)) {
 		return 1;
 	}
-	std::printf("signed %s with key %s\n", (root / hs::release::kSumsFile).c_str(), hailstone::hex_encode(pub).c_str());
+	std::printf("signed %s with key %s\n", (root / hs::release::kSumsFile).string().c_str(), hailstone::hex_encode(pub).c_str());
 	return 0;
 }
 

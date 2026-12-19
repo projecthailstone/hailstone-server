@@ -156,7 +156,7 @@ const char *ReportKindName(ReportKind kind)
 
 #ifdef _WINDOWS
 struct Runner::Thread {
-	std::thread t; // the default stack: Windows zones are not run as hosts
+	std::thread t; // inherits the stack reserve of zone.exe or zonehost.exe
 };
 #else
 struct Runner::Thread {

@@ -46,7 +46,7 @@
 #include "common/net/reliable_stream_connection.h"
 #include "common/opcodemgr.h"
 
-#include <unistd.h>
+#include <uv.h>
 
 #include <atomic>
 #include <chrono>
@@ -102,7 +102,7 @@ int SelfTest(const std::string& conf)
 		std::fprintf(stderr, "self-test: cannot load %s\n", conf.c_str());
 		return 1;
 	}
-	const int port = 20000 + static_cast<int>(::getpid() % 20000);
+	const int port = 20000 + static_cast<int>(uv_os_getpid() % 20000);
 	EQStreamManagerInterfaceOptions opts(port, false, false);
 	opts.opcode_size = 1;
 	EQ::Net::EQStreamManager server(opts);
@@ -119,15 +119,22 @@ int SelfTest(const std::string& conf)
 	};
 
 	char self[4096] = {};
-	const auto n = ::readlink("/proc/self/exe", self, sizeof(self) - 1);
-	if (n <= 0) {
-		return 1;
-	}
+	size_t n = sizeof(self);
+	if (uv_exepath(self, &n) != 0) return 1;
+#ifdef _WIN32
+	// cmd.exe has no printf. A child flag supplies the same bounded input directly.
+	if (std::strpbrk(self, "%!")) return 1; // cmd expands these even in quoted paths
+	const auto cmd = fmt::format(
+		R"(""{}" --self-test-input --short selftest --char Probe --key 0A1B2C3D --port {} --linger-ms 500 2>&1")",
+		self, port);
+	FILE* child = ::_popen(cmd.c_str(), "r");
+#else
 	const auto cmd = fmt::format(
 		"printf 'join hsw59\\nwait 100\\nsay hsw59 hello there\\nwait 300\\n' | '{}' --short selftest --char Probe "
 		"--key 0A1B2C3D --port {} --linger-ms 500 2>&1", std::string(self, n), port
 	);
 	FILE* child = ::popen(cmd.c_str(), "r");
+#endif
 	if (!child) {
 		return 1;
 	}
@@ -184,8 +191,12 @@ int SelfTest(const std::string& conf)
 		}
 		std::this_thread::sleep_for(std::chrono::milliseconds(2));
 	}
-	const int rc = ::pclose(child);
 	reader.join();
+#ifdef _WIN32
+	const int rc = ::_pclose(child);
+#else
+	const int rc = ::pclose(child);
+#endif
 
 	auto expect = [&](const std::string& line) {
 		if (out.find(line) == std::string::npos) {
@@ -222,10 +233,15 @@ int main(int argc, char** argv)
 	int         port             = 7778;
 	long long   linger_ms        = 3000;
 	long long   login_timeout_ms = 10000;
+	bool        self_test_input = false;
 
 	for (int i = 1; i < argc; ++i) {
 		const std::string a    = argv[i];
 		const bool        more = i + 1 < argc;
+		if (a == "--self-test-input") {
+			self_test_input = true;
+			continue;
+		}
 		if (a == "--self-test" && more) {
 			return SelfTest(argv[i + 1]);
 		}
@@ -255,7 +271,13 @@ int main(int argc, char** argv)
 	}
 
 	auto input = std::make_shared<Lines>();
-	std::thread([input] {
+	std::thread([input, self_test_input] {
+		if (self_test_input) {
+			std::lock_guard lock(input->mutex);
+			input->lines = {"join hsw59", "wait 100", "say hsw59 hello there", "wait 300"};
+			input->eof = true;
+			return;
+		}
 		std::string line;
 		while (std::getline(std::cin, line)) {
 			std::lock_guard lock(input->mutex);

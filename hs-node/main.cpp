@@ -68,10 +68,14 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
+#include "hs-node/windows_child.h"
+#else
 #include <fcntl.h>
 #include <sys/file.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#endif
 
 namespace fs = std::filesystem;
 using nlohmann::json;
@@ -116,7 +120,8 @@ std::string SelfPath()
 std::string HostName()
 {
 	char buf[256] = {};
-	::gethostname(buf, sizeof(buf) - 1);
+	size_t size = sizeof(buf);
+	uv_os_gethostname(buf, &size);
 	return buf[0] ? buf : "node";
 }
 
@@ -190,20 +195,22 @@ int LocalCommand(const fs::path& state, int pid, const std::string& op, const st
 {
 	std::error_code ec;
 	fs::create_directories(state / "cmd", ec);
-	const auto base   = state / "cmd" / fmt::format("{}-{}", ::getpid(), std::time(nullptr));
+	const auto base   = state / "cmd" / fmt::format("{}-{}", uv_os_getpid(), std::time(nullptr));
 	const auto result = fs::path(base.string() + ".result");
 	if (!WriteFileAtomic(base.string() + ".json", json{{"op", op}, {"name", name}}.dump() + "\n")) {
-		std::fprintf(stderr, "cannot write %s.json\n", base.c_str());
+		std::fprintf(stderr, "cannot write %s.json\n", base.string().c_str());
 		return 1;
 	}
+#ifndef _WIN32
 	if (::kill(pid, SIGUSR1) != 0) {
 		std::fprintf(stderr, "cannot signal pid %d: %s\n", pid, std::strerror(errno));
 		fs::remove(base.string() + ".json", ec);
 		return 1;
 	}
+#endif
 	const int wait_s = op == "start" ? 30 : 3700; // a stop answers when the process has gone (stop_timeout_s at most)
 	for (int i = 0; i < wait_s * 10; ++i) {
-		::usleep(100 * 1000);
+		uv_sleep(100);
 		if (fs::exists(result, ec)) {
 			const auto text = ReadText(result);
 			fs::remove(result, ec);
@@ -218,6 +225,7 @@ int LocalCommand(const fs::path& state, int pid, const std::string& op, const st
 
 // --- Self-tests (tests/hs_node_test.h) ---
 
+#ifndef _WIN32
 hs::node::Supervisor::Options SelftestOptions(const std::string& dir, hs::node::ProcessSpec child, int hang_kill_ms)
 {
 	hs::node::Supervisor::Options o;
@@ -267,7 +275,7 @@ int SelftestReexec(const std::string& dir)
 			return;
 		}
 		std::string e;
-		sup.ReExec({SelfPath(), "selftest-reexec-after", dir, std::to_string(child), std::to_string(::getpid())}, e);
+		sup.ReExec({SelfPath(), "selftest-reexec-after", dir, std::to_string(child), std::to_string(uv_os_getpid())}, e);
 		WriteResult(dir, json{{"ok", false}, {"error", "re-exec failed: " + e}});
 		code = 1;
 		EQ::EventLoop::Get().Shutdown();
@@ -291,9 +299,9 @@ int SelftestReexecAfter(const std::string& dir, int child_pid, int node_pid)
 	EQ::Timer t(100, true, [&](EQ::Timer*) {
 		const auto last = sup.LastExit("child");
 		if (last.is_object() && last.contains("pid")) {
-			const bool ok = last["pid"] == child_pid && last["status"] == 7 && node_pid == ::getpid();
+			const bool ok = last["pid"] == child_pid && last["status"] == 7 && node_pid == uv_os_getpid();
 			WriteResult(dir, json{
-				{"ok", ok}, {"child_pid", child_pid}, {"node_pid_before", node_pid}, {"node_pid_after", ::getpid()},
+				{"ok", ok}, {"child_pid", child_pid}, {"node_pid_before", node_pid}, {"node_pid_after", uv_os_getpid()},
 				{"pid_after_resume", pid_after_resume}, {"exit", last},
 			});
 			code = ok ? 0 : 1;
@@ -579,17 +587,18 @@ int SelftestFeeder(const std::string& crash_dir)
 	for (int i = 0; i < 10; ++i) {
 		const char b = 1;
 		::send(fd, &b, 1, MSG_NOSIGNAL);
-		::usleep(100 * 1000);
+		uv_sleep(100);
 	}
-	std::ofstream(fmt::format("{}/selftest-{}.rec", crash_dir, ::getpid()))
+	std::ofstream(fmt::format("{}/selftest-{}.rec", crash_dir, uv_os_getpid()))
 		<< fmt::format(R"({{"host":"selftest","pid":{},"signal":0,"thread_kind":"host","zone":null,"instance":0,"reason":"selftest","time":{}}})",
-		               ::getpid(), std::time(nullptr))
+		               uv_os_getpid(), std::time(nullptr))
 		<< "\n";
 	for (;;) {
 		::pause(); // hung: no more bytes; SIGABRT ends it
 	}
 }
 
+#endif
 } // namespace
 
 int main(int argc, char** argv)
@@ -610,6 +619,7 @@ int main(int argc, char** argv)
 		// no log settings loaded: the DB layer's log lines stay off, and the one answer line goes to stdout
 		return hs::node::leader_check::Run(std::vector<std::string>(args.begin() + 1, args.end()));
 	}
+#ifndef _WIN32
 	if (!args.empty() && args[0].rfind("selftest-", 0) == 0) {
 		EQEmuLogSys::Instance()->LoadLogSettingsDefaults();
 		if (args[0] == "selftest-reexec" && args.size() == 2) {
@@ -633,6 +643,7 @@ int main(int argc, char** argv)
 		return Usage();
 	}
 
+#endif
 	std::string sub;
 	std::string reexec_bin;
 	std::string cmd_name;
@@ -663,7 +674,7 @@ int main(int argc, char** argv)
 		if (sub == "status") {
 			const auto text = ReadText(state / "node.json");
 			if (text.empty()) {
-				std::fprintf(stderr, "no %s\n", (state / "node.json").c_str());
+				std::fprintf(stderr, "no %s\n", (state / "node.json").string().c_str());
 				return 1;
 			}
 			std::printf("%s\n", text.c_str());
@@ -673,13 +684,22 @@ int main(int argc, char** argv)
 			return Usage();
 		}
 		const int pid = std::atoi(ReadText(state / "node.pid").c_str());
+#ifdef _WIN32
+		hs::node::win::Handle running(OpenProcess(SYNCHRONIZE, FALSE, pid));
+		if (!running || WaitForSingleObject(running.get(), 0) != WAIT_TIMEOUT) {
+#else
 		if (pid <= 1 || ::kill(pid, 0) != 0) {
-			std::fprintf(stderr, "no running hs-node (%s)\n", (state / "node.pid").c_str());
+#endif
+			std::fprintf(stderr, "no running hs-node (%s)\n", (state / "node.pid").string().c_str());
 			return 1;
 		}
 		if (sub != "reexec") {
 			return LocalCommand(state, pid, sub, cmd_name);
 		}
+#ifdef _WIN32
+		std::fprintf(stderr, "Windows requires a full node restart for supervisor updates.\n");
+		return 1;
+#else
 		if (!reexec_bin.empty()) {
 			std::error_code ec;
 			const auto      abs = fs::absolute(reexec_bin, ec).lexically_normal();
@@ -696,12 +716,15 @@ int main(int argc, char** argv)
 		std::printf("asked hs-node pid %d to re-exec%s%s (its log says how it went)\n", pid,
 			reexec_bin.empty() ? "" : " ", reexec_bin.c_str());
 		return 0;
+#endif
 	}
 
 	// until the libuv handlers below are in place (a fresh start, or the new image of a re-exec), a CLI's SIGUSR1 or
 	// SIGUSR2 must not end hs-node (their default action); the commands it left are run once the handler is in
+#ifndef _WIN32
 	std::signal(SIGUSR1, SIG_IGN);
 	std::signal(SIGUSR2, SIG_IGN);
+#endif
 	RegisterExecutablePlatform(ExePlatformHsNode);
 	EQEmuLogSys::Instance()->LoadLogSettingsDefaults();
 	set_exception_handler();
@@ -752,13 +775,19 @@ int main(int argc, char** argv)
 	std::error_code ec;
 	fs::create_directories(opts.state_dir, ec);
 	const auto lock_path = (fs::path(opts.state_dir) / "node.lock").string();
+#ifdef _WIN32
+	hs::node::win::Handle state_lock(CreateFileW(fs::path(lock_path).c_str(), GENERIC_READ | GENERIC_WRITE,
+		0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
+	if (state_lock.get() == INVALID_HANDLE_VALUE) {
+#else
 	const int  lock_fd   = ::open(lock_path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
 	if (lock_fd < 0 || ::flock(lock_fd, LOCK_EX | LOCK_NB) != 0) {
+#endif
 		LogError("Another hs-node runs with the state folder [{}] ({} is locked): exiting", opts.state_dir, lock_path);
 		EQEmuLogSys::Instance()->CloseFileLogs();
 		return 1;
 	}
-	std::ofstream(fs::path(opts.state_dir) / "node.pid") << ::getpid() << "\n";
+	std::ofstream(fs::path(opts.state_dir) / "node.pid") << uv_os_getpid() << "\n";
 	LogInfo("Node [{}] on machine [{}]: server [{}], state [{}], [{}] configured processes, port pool [{}]",
 		opts.config.id, opts.config.machine, opts.server_dir, opts.state_dir, opts.config.processes.size(),
 		opts.config.ports.empty() ? "none" : opts.config.ports);
@@ -788,7 +817,9 @@ int main(int argc, char** argv)
 		return 1;
 	}
 
+#ifndef _WIN32
 	std::signal(SIGPIPE, SIG_IGN);
+#endif
 	auto*       loop = EQ::EventLoop::Get().Handle();
 	bool        stopping  = false;
 	uv_signal_t sig_term, sig_int, sig_usr1, sig_usr2;
@@ -811,17 +842,33 @@ int main(int argc, char** argv)
 		LogInfo("hs-node: {} received; stopping every child", signum == SIGINT ? "SIGINT" : "SIGTERM");
 		c->sup->Shutdown([]() { EQ::EventLoop::Get().Shutdown(); });
 	};
+#ifdef _WIN32
+	uv_signal_start(&sig_term, on_stop, SIGBREAK);
+#else
 	uv_signal_start(&sig_term, on_stop, SIGTERM);
+#endif
 	uv_signal_start(&sig_int, on_stop, SIGINT);
+#ifdef _WIN32
+	// Windows local commands have no SIGUSR1 wakeup. Drain the same atomic request files on a timer.
+	uv_timer_t commands{};
+	uv_timer_init(loop, &commands);
+	commands.data = &ctx;
+	uv_timer_start(&commands, [](uv_timer_t* h) {
+		auto* c = static_cast<Ctx*>(h->data);
+		if (!*c->stopping) RunLocalCommands(*c->sup, c->state_dir);
+	}, 250, 250);
+#else
 	uv_signal_start(&sig_usr1, [](uv_signal_t* h, int) {
 		auto* c = static_cast<Ctx*>(h->data);
 		RunLocalCommands(*c->sup, c->state_dir);
 	}, SIGUSR1);
+#endif
 	{
 		std::error_code cec;
 		fs::create_directories(fs::path(state_dir) / "cmd", cec);
 		RunLocalCommands(sup, state_dir); // commands left while no hs-node ran (or during a re-exec)
 	}
+#ifndef _WIN32
 	uv_signal_start(&sig_usr2, [](uv_signal_t* h, int) {
 		auto* c = static_cast<Ctx*>(h->data);
 		if (*c->stopping) {
@@ -850,6 +897,7 @@ int main(int argc, char** argv)
 		LogError("hs-node: re-exec into [{}] failed: {}; carrying on as before", bin, error);
 	}, SIGUSR2);
 
+#endif
 	EQ::EventLoop::Get().Run();
 
 	LogInfo("hs-node stopped");

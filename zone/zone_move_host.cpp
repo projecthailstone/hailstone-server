@@ -30,7 +30,7 @@
 
 #include <algorithm>
 #include <atomic>
-#include <unistd.h>
+#include <uv.h>
 
 namespace hs::zonehost {
 
@@ -344,7 +344,7 @@ MoveHost::MoveHost(Driver &driver, ZoneStateLink &link, std::string host)
 	: m_driver(driver), m_link(link), m_host(std::move(host)), m_queue(std::make_shared<Queue>())
 {
 	m_queue->wake = [&driver] { driver.Notify(); };
-	m_next_id     = (static_cast<uint32_t>(getpid()) & 0xFFFF) << 16 | 1;
+	m_next_id     = (static_cast<uint32_t>(uv_os_getpid()) & 0xFFFF) << 16 | 1;
 }
 
 MoveHost::~MoveHost() = default;

@@ -37,6 +37,10 @@
 #include <fstream>
 #include <sstream>
 
+#ifdef _WIN32
+#include "hs-node/windows_child.h"
+#include <csignal>
+#else
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <netdb.h>
@@ -50,6 +54,7 @@
 
 extern char** environ;
 
+#endif
 namespace hs::node {
 
 using nlohmann::json;
@@ -60,6 +65,12 @@ Supervisor* Supervisor::s_instance = nullptr;
 
 namespace {
 
+#ifdef _WIN32
+// libuv defines the Unix signal numbers it supports. The supervisor uses these only as protocol values.
+#ifndef SIGKILL
+constexpr int SIGKILL = 9;
+#endif
+#endif
 constexpr uint64_t kKillAfterAbortMs = 5000;   // zone-state.md 9.1: SIGKILL 5 s after the SIGABRT
 constexpr uint64_t kReadyCheckMs     = 1000;
 constexpr uintmax_t kRotateBytes     = 64ull * 1024 * 1024;
@@ -80,7 +91,11 @@ std::string Stamp()
 {
 	const auto t = std::time(nullptr);
 	std::tm    tm{};
+#ifdef _WIN32
+	gmtime_s(&tm, &t);
+#else
 	gmtime_r(&t, &tm);
+#endif
 	char buf[32];
 	std::strftime(buf, sizeof(buf), "%Y%m%d-%H%M%S", &tm);
 	return buf;
@@ -88,8 +103,12 @@ std::string Stamp()
 
 std::string SignalName(int sig)
 {
+#ifdef _WIN32
+	return sig == SIGKILL ? "KILL" : sig == SIGINT ? "INT" : "TERM";
+#else
 	const char* abbrev = sigabbrev_np(sig);
 	return abbrev ? fmt::format("SIG{}", abbrev) : fmt::format("signal {}", sig);
+#endif
 }
 
 std::optional<int> ParseSignal(const std::string& name)
@@ -103,12 +122,14 @@ std::optional<int> ParseSignal(const std::string& name)
 	if (name == "KILL" || name == "SIGKILL") {
 		return SIGKILL;
 	}
+#ifndef _WIN32
 	if (name == "HUP" || name == "SIGHUP") {
 		return SIGHUP;
 	}
 	if (name == "QUIT" || name == "SIGQUIT") {
 		return SIGQUIT;
 	}
+#endif
 	if (name == "NONE") {
 		return 0; // H5-6: no signal now (a zone host is ended by its host.shutdown); SIGKILL at the timeout
 	}
@@ -157,6 +178,23 @@ bool TcpAccepts(const std::string& spec, int timeout_ms)
 	}
 	bool ok = false;
 	for (auto* ai = res; ai && !ok; ai = ai->ai_next) {
+#ifdef _WIN32
+		const auto fd = ::socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+		if (fd == INVALID_SOCKET) continue;
+		u_long nonblocking = 1;
+		if (ioctlsocket(fd, FIONBIO, &nonblocking) == 0) {
+			if (::connect(fd, ai->ai_addr, static_cast<int>(ai->ai_addrlen)) == 0) {
+				ok = true;
+			}
+			else if (WSAGetLastError() == WSAEWOULDBLOCK) {
+				WSAPOLLFD pollfd{fd, POLLOUT, 0};
+				int err = 0, len = sizeof(err);
+				ok = WSAPoll(&pollfd, 1, timeout_ms) == 1 && (pollfd.revents & POLLOUT) &&
+					getsockopt(fd, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&err), &len) == 0 && !err;
+			}
+		}
+		closesocket(fd);
+#else
 		const int fd = ::socket(ai->ai_family, ai->ai_socktype | SOCK_NONBLOCK | SOCK_CLOEXEC, ai->ai_protocol);
 		if (fd < 0) {
 			continue;
@@ -173,6 +211,7 @@ bool TcpAccepts(const std::string& spec, int timeout_ms)
 			}
 		}
 		::close(fd);
+#endif
 	}
 	freeaddrinfo(res);
 	return ok;
@@ -196,6 +235,9 @@ std::string NodeJsonPath(const std::string& state_dir)
 }
 
 struct Supervisor::Proc {
+#ifdef _WIN32
+	std::unique_ptr<win::Child> child;
+#endif
 	ProcessSpec       spec;
 	bool              dynamic = false; // added by proc.start, not from hailstorm.json
 	RestartPolicy     policy;
@@ -300,11 +342,13 @@ bool Supervisor::Start(bool resume, std::string& error)
 	fs::create_directories(fs::path(m_options.log_dir) / "node", ec);
 	fs::create_directories(fs::path(m_options.log_dir) / "crash", ec);
 
+#ifndef _WIN32
 	m_sigchld = new uv_signal_t;
 	uv_signal_init(loop, m_sigchld);
 	m_sigchld->data = this;
 	uv_signal_start(m_sigchld, [](uv_signal_t* h, int) { static_cast<Supervisor*>(h->data)->Reap(); }, SIGCHLD);
 
+#endif
 	if (resume) {
 		if (!LoadTable(error)) {
 			return false;
@@ -422,11 +466,21 @@ bool Supervisor::TryStart(Proc& p, std::string& error)
 		p.detail = "waiting for " + waiting;
 		return true;
 	}
+#ifdef _WIN32
+	auto bin = BinPath(p.spec);
+	if (fs::path(bin).extension().empty()) bin += ".exe";
+#else
 	const auto bin = BinPath(p.spec);
+#endif
 	if (!p.spec.release.empty() && !VerifyRelease(p.spec.release, error)) {
 		return false;
 	}
+#ifdef _WIN32
+	std::error_code executable_error;
+	if (!fs::is_regular_file(bin, executable_error)) {
+#else
 	if (::access(bin.c_str(), X_OK) != 0) {
+#endif
 		error = fmt::format("{} is not an executable file", bin);
 		return false;
 	}
@@ -472,6 +526,7 @@ bool Supervisor::TryStart(Proc& p, std::string& error)
 	for (const auto& [k, v] : p.spec.env) {
 		env_set[k] = v;
 	}
+#ifndef _WIN32
 	std::vector<std::string> envs;
 	for (char** e = environ; e && *e; ++e) {
 		std::string_view kv(*e);
@@ -494,6 +549,7 @@ bool Supervisor::TryStart(Proc& p, std::string& error)
 		c_env.push_back(e.data());
 	}
 	c_env.push_back(nullptr);
+#endif
 	const auto cwd = p.spec.cwd.empty() ? m_options.server_dir
 	                 : fs::path(p.spec.cwd).is_absolute() ? p.spec.cwd
 	                 : (fs::path(m_options.server_dir) / p.spec.cwd).string();
@@ -504,6 +560,14 @@ bool Supervisor::TryStart(Proc& p, std::string& error)
 	if (fs::exists(log_path, ec) && fs::file_size(log_path, ec) > kRotateBytes) {
 		fs::rename(log_path, log_path.string() + "." + Stamp(), ec);
 	}
+#ifdef _WIN32
+	auto child = std::make_unique<win::Child>();
+	if (!child->Start(argv, env_set, cwd, log_path, p.spec.watchdog, error)) {
+		return false;
+	}
+	const auto pid = static_cast<int>(child->Pid());
+	p.child = std::move(child);
+#else
 	const int log_fd = ::open(log_path.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
 	if (log_fd < 0) {
 		error = fmt::format("cannot open {}: {}", log_path.string(), std::strerror(errno));
@@ -602,6 +666,7 @@ bool Supervisor::TryStart(Proc& p, std::string& error)
 		return false;
 	}
 
+#endif
 	p.pid            = pid;
 	p.started_ms     = NowMs();
 	p.started_unix   = UnixNow();
@@ -617,10 +682,14 @@ bool Supervisor::TryStart(Proc& p, std::string& error)
 	p.cpu_at_ms      = 0;
 	p.metrics        = json();
 	p.wd.Reset();
+#ifdef _WIN32
+	if (p.spec.watchdog) p.wd_fd = 0; // sentinel for Tick, never an OS descriptor
+#else
 	p.wd_fd = wd[0];
 	if (p.wd_fd >= 0) {
 		WatchFd(p);
 	}
+#endif
 	LogInfo(
 		"[{}] started: pid [{}], [{}]{}{}", p.spec.name, pid, bin, lease ? fmt::format(", ports [{}]", vars["ports"]) : "",
 		p.spec.watchdog ? ", watchdog on" : ""
@@ -636,6 +705,34 @@ bool Supervisor::TryStart(Proc& p, std::string& error)
 	return true;
 }
 
+#ifdef _WIN32
+void Supervisor::UnwatchFd(Proc& p, bool)
+{
+	p.wd_fd = -1;
+	p.child.reset(); // closing the job reaps any descendants
+}
+
+void Supervisor::OnWatchdogReadable(Proc& p)
+{
+	if (p.child && p.child->Pulse()) {
+		const bool first = !p.wd.Armed();
+		p.wd.OnByte(NowMs());
+		if (first) Persist();
+	}
+}
+
+void Supervisor::Reap()
+{
+	// Stop callbacks can add processes. Collect exits before invoking any of them.
+	std::vector<std::pair<Proc*, int>> exits;
+	for (auto& p : m_procs) {
+		int status = 0;
+		if (p->child && p->child->Exited(status)) exits.emplace_back(p.get(), status);
+	}
+	for (const auto& [proc, status] : exits) HandleExit(*proc, status);
+}
+
+#else
 void Supervisor::WatchFd(Proc& p)
 {
 	if (p.wd_fd < 0 || p.poll) {
@@ -711,18 +808,27 @@ void Supervisor::Reap()
 	}
 }
 
+#endif
 void Supervisor::HandleExit(Proc& p, int st)
 {
 	const auto now = NowMs();
 	const int  pid = p.pid;
 	ExitInfo   e;
+#ifdef _WIN32
+	e.exited = true;
+	e.status = st;
+	e.signal = p.killed ? SIGKILL : 0;
+	e.core   = false;
+#else
 	e.exited = WIFEXITED(st);
 	e.status = e.exited ? WEXITSTATUS(st) : 0;
 	e.signal = WIFSIGNALED(st) ? WTERMSIG(st) : 0;
 	e.core   = WIFSIGNALED(st) && WCOREDUMP(st);
+#endif
 	e.stop   = p.stop_requested || m_shutting_down;
 	e.hang   = p.wd.Fired() && !e.stop;
 
+#ifndef _WIN32
 	// What the entry left in its process group (D5-4b: Spire's `http:serve` forks a child that holds its port; a
 	// kill -9 of the parent, or a parent that ends without forwarding SIGTERM, leaves that child serving): SIGKILL it
 	// now, so the restart can bind. The group's id is the dead leader's pid, which the kernel does not hand out again
@@ -732,6 +838,7 @@ void Supervisor::HandleExit(Proc& p, int st)
 		::kill(-pid, SIGKILL);
 	}
 
+#endif
 	// drain the watchdog's last bytes, then drop it
 	UnwatchFd(p, true);
 
@@ -895,6 +1002,9 @@ void Supervisor::HandleExit(Proc& p, int st)
 
 void Supervisor::Tick()
 {
+#ifdef _WIN32
+	Reap();
+#endif
 	const auto now = NowMs();
 	// hs-node's own loop can stall (a release's files hashed for its first start, a slow disk): the children's
 	// watchdog bytes then wait in their pipes, unread. Each is read below before its watchdog is judged, so a stall of
@@ -926,13 +1036,21 @@ void Supervisor::Tick()
 						"[{}] pid [{}] hung: no watchdog byte for [{}] ms; SIGABRT (SIGKILL in {} s)", p.spec.name, p.pid,
 						now - p.wd.LastByte(), kKillAfterAbortMs / 1000
 					);
+#ifdef _WIN32
+					p.child->Stop();
+#else
 					::kill(p.pid, SIGABRT);
 					::kill(p.pid, SIGCONT); // a stopped process takes the abort, and its crash handler runs
+#endif
 					break;
 				case Watchdog::Action::Kill:
 					LogError("[{}] pid [{}] still there 5 s after SIGABRT: SIGKILL", p.spec.name, p.pid);
+#ifdef _WIN32
+					p.child->Kill();
+#else
 					::kill(-p.pid, SIGKILL);
 					::kill(p.pid, SIGKILL);
+#endif
 					break;
 				case Watchdog::Action::None:
 					break;
@@ -940,8 +1058,12 @@ void Supervisor::Tick()
 		}
 		else if (p.state == "stopping" && p.pid && !p.killed && now >= p.stop_deadline) {
 			LogWarning("[{}] pid [{}] did not stop in time: SIGKILL", p.spec.name, p.pid);
+#ifdef _WIN32
+			p.child->Kill();
+#else
 			::kill(-p.pid, SIGKILL);
 			::kill(p.pid, SIGKILL);
+#endif
 			p.killed = true;
 		}
 		else if ((p.state == "backoff" || p.state == "waiting") && !m_shutting_down && now >= p.next_start_ms) {
@@ -985,15 +1107,25 @@ void Supervisor::Tick()
 void Supervisor::Metrics()
 {
 	const auto now   = NowMs();
+#ifdef _WIN32
+	constexpr long ticks = 10000000; // GetProcessTimes uses 100 ns units
+#else
 	const long ticks = ::sysconf(_SC_CLK_TCK);
+#endif
 	for (auto& up : m_procs) {
 		auto& p = *up;
 		if (!p.pid) {
 			p.metrics = json();
 			continue;
 		}
+#ifdef _WIN32
+		Memory mem{};
+		uint64_t cpu = 0;
+		if (p.child) p.child->Metrics(cpu, mem.rss_kb, mem.private_kb);
+#else
 		const auto mem   = ParseSmapsRollup(ReadText(fmt::format("/proc/{}/smaps_rollup", p.pid)));
 		const auto cpu   = ParseStatCpuTicks(ReadText(fmt::format("/proc/{}/stat", p.pid)));
+#endif
 		double     pct   = 0;
 		if (p.cpu_at_ms && now > p.cpu_at_ms && cpu >= p.cpu_ticks && ticks > 0) {
 			pct = double(cpu - p.cpu_ticks) / double(ticks) / (double(now - p.cpu_at_ms) / 1000.0) * 100.0;
@@ -1230,7 +1362,12 @@ void Supervisor::StopProcess(const json& request, Done done)
 		p->state          = "stopping";
 		p->stop_deadline  = NowMs() + uint64_t(timeout_s) * 1000;
 		if (*sig) {
+#ifdef _WIN32
+			if (*sig == SIGKILL) p->child->Kill();
+			else p->child->Stop();
+#else
 			::kill(p->pid, *sig);
+#endif
 		}
 		Persist();
 	}
@@ -1238,7 +1375,12 @@ void Supervisor::StopProcess(const json& request, Done done)
 		// a stop without a signal (H5-6: the host's own shutdown was asked) and now one with: the asker's way failed
 		LogInfo("[{}] pid [{}]: {} (the stop without a signal is still waiting)", name, p->pid, SignalName(*sig));
 		p->stop_signalled = true;
+#ifdef _WIN32
+		if (*sig == SIGKILL) p->child->Kill();
+		else p->child->Stop();
+#else
 		::kill(p->pid, *sig);
+#endif
 		Persist();
 	}
 	if (ack) {
@@ -1426,7 +1568,11 @@ void Supervisor::Shutdown(std::function<void()> done)
 		if (p.pid) {
 			if (!p.stop_requested) {
 				LogInfo("[{}] pid [{}]: SIGTERM (shutdown)", p.spec.name, p.pid);
+#ifdef _WIN32
+				p.child->Stop();
+#else
 				::kill(p.pid, SIGTERM);
+#endif
 				p.stop_requested = true;
 				p.stop_signalled = true;
 				p.stop_deadline  = now + uint64_t(p.spec.stop_timeout_s) * 1000;
@@ -1435,7 +1581,11 @@ void Supervisor::Shutdown(std::function<void()> done)
 				// a stop without a signal (a zone host's host.shutdown) is waiting: hs-node's own shutdown does not
 				// wait on the asker, it sends SIGTERM (every zone saves) and keeps the earlier deadline
 				LogInfo("[{}] pid [{}]: SIGTERM (shutdown; its stop without a signal was still waiting)", p.spec.name, p.pid);
+#ifdef _WIN32
+				p.child->Stop();
+#else
 				::kill(p.pid, SIGTERM);
+#endif
 				p.stop_signalled = true;
 			}
 			p.state = "stopping";
@@ -1492,6 +1642,10 @@ void Supervisor::Persist() const
 
 bool Supervisor::LoadTable(std::string& error)
 {
+#ifdef _WIN32
+	error = "in-place supervisor re-exec is unavailable on Windows; stop and restart the node";
+	return false;
+#else
 	const auto path = NodeJsonPath(m_options.state_dir);
 	const auto j    = json::parse(ReadText(path), nullptr, false);
 	if (j.is_discarded() || !j.is_object() || j.value("format", 0) != 1 || !j.contains("processes") || !j["processes"].is_array()) {
@@ -1555,10 +1709,15 @@ bool Supervisor::LoadTable(std::string& error)
 	}
 	LogInfo("Process table resumed from [{}]: [{}] entries", path, m_procs.size());
 	return true;
+#endif
 }
 
 bool Supervisor::ReExec(const std::vector<std::string>& argv, std::string& error)
 {
+#ifdef _WIN32
+	error = "in-place supervisor re-exec is unavailable on Windows; stop and restart the node";
+	return false;
+#else
 	if (argv.empty()) {
 		error = "no binary";
 		return false;
@@ -1643,6 +1802,7 @@ bool Supervisor::ReExec(const std::vector<std::string>& argv, std::string& error
 	}
 	EQEmuLogSys::Instance()->StartFileLogs();
 	return false;
+#endif
 }
 
 json Supervisor::LastExit(const std::string& name) const

@@ -39,6 +39,9 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
+#else
+#include <windows.h>
+#include <filesystem>
 #endif
 
 namespace hs::world_leader {
@@ -476,22 +479,49 @@ std::optional<ProcStat> ParseProcStat(const std::string& stat)
 	return st;
 }
 
+#ifdef _WIN32
+static uint64_t CreationTime(HANDLE process)
+{
+	FILETIME created{}, exited{}, kernel{}, user{};
+	if (!GetProcessTimes(process, &created, &exited, &kernel, &user)) return 0;
+	return (uint64_t(created.dwHighDateTime) << 32) | created.dwLowDateTime;
+}
+#endif
+
 std::optional<ProcStat> RealProcesses::Stat(uint32_t pid)
 {
+#ifdef _WIN32
+	const auto process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, pid);
+	if (!process) {
+		if (GetLastError() == ERROR_INVALID_PARAMETER) return std::nullopt;
+		return ProcStat{}; // an inaccessible process is not proof the old leader exited
+	}
+	const ProcStat info{WaitForSingleObject(process, 0) == WAIT_OBJECT_0 ? 'X' : 'R', CreationTime(process)};
+	CloseHandle(process);
+	return info;
+#else
 	std::ifstream f(fmt::format("/proc/{}/stat", pid));
 	if (!f) {
 		return std::nullopt;
 	}
 	std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
 	return ParseProcStat(text);
+#endif
 }
 
-bool RealProcesses::Kill(uint32_t pid)
+bool RealProcesses::Kill(uint32_t pid, uint64_t expected_start)
 {
 #ifndef _WIN32
+	(void)expected_start;
 	return pid > 1 && ::kill(static_cast<pid_t>(pid), SIGKILL) == 0;
 #else
-	return false;
+	if (pid <= 1 || pid == GetCurrentProcessId() || !expected_start) return false;
+	const auto process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE, FALSE, pid);
+	if (!process) return false;
+	// Recheck creation time on the very handle used to terminate. PID reuse must never target a different process.
+	const bool stopped = CreationTime(process) == expected_start && TerminateProcess(process, 137);
+	CloseHandle(process);
+	return stopped;
 #endif
 }
 
@@ -502,6 +532,9 @@ void RealProcesses::SleepMs(uint32_t ms)
 
 uint64_t SelfProcStart()
 {
+#ifdef _WIN32
+	return CreationTime(GetCurrentProcess());
+#else
 	std::ifstream f("/proc/self/stat");
 	if (!f) {
 		return 0;
@@ -509,6 +542,7 @@ uint64_t SelfProcStart()
 	std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
 	auto        st = ParseProcStat(text);
 	return st ? st->start_time : 0;
+#endif
 }
 
 const char* KillOutcomeName(KillOutcome o)
@@ -536,7 +570,7 @@ HolderProcess ProbeHolderProcess(const HolderRow& row, const std::string& machin
 	if (!st || st->state == 'Z' || st->state == 'X') {
 		return HolderProcess::Gone;
 	}
-	if (row.proc_start == 0) {
+	if (row.proc_start == 0 || st->start_time == 0) {
 		return HolderProcess::Unknown;
 	}
 	return st->start_time == row.proc_start ? HolderProcess::Alive : HolderProcess::Gone;
@@ -558,14 +592,15 @@ KillOutcome KillSameMachineLeader(const HolderRow& old, const std::string& machi
 	if (!st || st->state == 'Z' || st->state == 'X') {
 		return KillOutcome::Gone;
 	}
+	if (!st->start_time) return KillOutcome::StillThere;
 	if (old.proc_start == 0 || st->start_time != old.proc_start) {
 		return KillOutcome::OtherProcess;
 	}
-	procs.Kill(old.pid);
+	procs.Kill(old.pid, old.proc_start);
 	constexpr uint32_t kStep = 20;
 	for (uint32_t waited = 0;; waited += kStep) {
 		auto now = procs.Stat(old.pid);
-		if (!now || now->state == 'Z' || now->state == 'X' || now->start_time != old.proc_start) {
+		if (!now || now->state == 'Z' || now->state == 'X' || (now->start_time && now->start_time != old.proc_start)) {
 			return KillOutcome::Killed;
 		}
 		if (waited >= wait_ms) {
@@ -959,10 +994,13 @@ bool WriteFencedMarker(const std::string& dir, const std::string& name, const st
 	}
 	return ::close(fd) == 0;
 #else
-	(void) dir;
-	(void) name;
-	(void) line;
-	return false;
+	std::error_code ec;
+	std::filesystem::create_directories(dir, ec);
+	if (ec) return false;
+	std::ofstream file(std::filesystem::path(dir) / (name + ".fenced"), std::ios::binary | std::ios::trunc);
+	file << line;
+	file.close();
+	return file.good();
 #endif
 }
 

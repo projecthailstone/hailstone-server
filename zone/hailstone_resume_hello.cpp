@@ -20,7 +20,6 @@
 #include "common/servertalk.h"
 
 #include <algorithm>
-#include <arpa/inet.h>
 #include <chrono>
 #include <cstring>
 #include <ctime>

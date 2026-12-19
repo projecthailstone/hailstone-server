@@ -42,7 +42,10 @@
 #include <string>
 #include <vector>
 
+#include <uv.h>
+#ifndef _WIN32
 #include <sys/wait.h>
+#endif
 
 class LeaderCheckTest : public Test::Suite {
 public:
@@ -84,7 +87,7 @@ private:
 			}
 			return it->second;
 		}
-		bool Kill(uint32_t) override { return false; } // leader-check never kills
+		bool Kill(uint32_t, uint64_t) override { return false; } // leader-check never kills
 		void SleepMs(uint32_t) override {}
 	};
 
@@ -395,17 +398,37 @@ private:
 		int64_t     ms   = 0;
 	};
 
+	static std::filesystem::path NodePath()
+	{
+		char path[4096]{};
+		size_t len = sizeof(path);
+		if (uv_exepath(path, &len) != 0) return {};
+#ifdef _WIN32
+		return std::filesystem::path(path).parent_path() / "hs-node.exe";
+#else
+		return std::filesystem::path(path).parent_path() / "hs-node";
+#endif
+	}
+
 	Ran RunCheck(const std::filesystem::path& dir, const std::string& args)
 	{
 		std::error_code ec;
-		const auto      bin = std::filesystem::read_symlink("/proc/self/exe", ec).parent_path() / "hs-node";
+		const auto      bin = NodePath();
 		Ran             r;
-		const auto      cmd = fmt::format("'{}' leader-check {} > '{}/out' 2> '{}/err'", bin.string(), args,
+		auto            cmd = fmt::format("'{}' leader-check {} > '{}/out' 2> '{}/err'", bin.string(), args,
 			dir.string(), dir.string());
+#ifdef _WIN32
+		std::replace(cmd.begin(), cmd.end(), static_cast<char>(39), '"');
+		cmd = "\"" + cmd + "\"";
+#endif
 		const auto t0 = std::chrono::steady_clock::now();
 		const int  rc = std::system(cmd.c_str());
 		r.ms   = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+#ifdef _WIN32
+		r.code = rc;
+#else
 		r.code = WIFEXITED(rc) ? WEXITSTATUS(rc) : -1;
+#endif
 		r.out  = ReadText(dir / "out");
 		r.err  = ReadText(dir / "err");
 		return r;
@@ -415,7 +438,7 @@ private:
 	{
 		using namespace hs::node::leader_check;
 		std::error_code ec;
-		if (!std::filesystem::exists(std::filesystem::read_symlink("/proc/self/exe", ec).parent_path() / "hs-node")) {
+		if (!std::filesystem::exists(NodePath())) {
 			std::fprintf(stderr, "leader_check_test: hs-node is not built\n");
 			TEST_ASSERT(false);
 			return;

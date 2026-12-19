@@ -265,14 +265,14 @@ public:
 	virtual ~Processes() = default;
 	// The process's /proc stat, nothing when there is no such process.
 	virtual std::optional<ProcStat> Stat(uint32_t pid) = 0;
-	virtual bool Kill(uint32_t pid) = 0; // SIGKILL
+	virtual bool Kill(uint32_t pid, uint64_t expected_start) = 0; // SIGKILL
 	virtual void SleepMs(uint32_t ms) = 0;
 };
 
 class RealProcesses : public Processes {
 public:
 	std::optional<ProcStat> Stat(uint32_t pid) override;
-	bool Kill(uint32_t pid) override;
+	bool Kill(uint32_t pid, uint64_t expected_start) override;
 	void SleepMs(uint32_t ms) override;
 };
 

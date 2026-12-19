@@ -23,7 +23,7 @@
 #include <string>
 #include <vector>
 
-#include <unistd.h>
+#include <uv.h>
 
 class WorldLeaderTest : public Test::Suite {
 public:
@@ -315,7 +315,7 @@ private:
 			}
 			return it->second;
 		}
-		bool Kill(uint32_t pid) override
+		bool Kill(uint32_t pid, uint64_t) override
 		{
 			killed.push_back(pid);
 			if (!ignore_kill) {
@@ -899,7 +899,7 @@ private:
 		TEST_ASSERT(!ParseProcStat("1234 (world) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 x9"));
 		TEST_ASSERT(SelfProcStart() > 0); // the test process's own
 		RealProcesses real;
-		auto self = real.Stat(static_cast<uint32_t>(getpid()));
+		auto self = real.Stat(static_cast<uint32_t>(uv_os_getpid()));
 		TEST_ASSERT(self && self->start_time == SelfProcStart());
 	}
 
@@ -930,7 +930,7 @@ private:
 		const auto line = FencedMarkerLine(42, 9001, 75, "no ping\nfor 5 s");
 		TEST_ASSERT_EQUALS(line, std::string("pid=42 proc_start=9001 code=75 reason=no ping for 5 s\n"));
 
-		const auto dir = std::filesystem::temp_directory_path() / fmt::format("hs_world_leader_test_{}", getpid());
+		const auto dir = std::filesystem::temp_directory_path() / fmt::format("hs_world_leader_test_{}", uv_os_getpid());
 		std::filesystem::remove_all(dir);
 		const auto run = (dir / "run").string();
 		std::filesystem::create_directories(dir);
