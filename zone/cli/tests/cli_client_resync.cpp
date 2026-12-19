@@ -189,9 +189,9 @@ void ZoneCLI::TestClientResync(int argc, char** argv, argh::parser& cmd, std::st
 		entity_list.AddNPC(n);
 		return n;
 	};
-	NPC* far  = make(800.0f);
-	NPC* mid  = make(300.0f);
-	NPC* near = make(10.0f);
+	NPC* far_npc  = make(800.0f);
+	NPC* mid_npc  = make(300.0f);
+	NPC* near_npc = make(10.0f);
 
 	// --- a GM resync of the spawns ---
 	size_t from = stream->sent.size();
@@ -211,9 +211,9 @@ void ZoneCLI::TestClientResync(int argc, char** argv, argh::parser& cmd, std::st
 	std::vector<uint32> ids = s.record_ids;
 	ids.push_back(p->GetID());
 	RunTest("Spawns > id hash: records plus own spawn", (int) hs::resume::SpawnIdHash(ids), (int) s.end.id_hash);
-	const int i_near = IndexOf(s.record_ids, near->GetID());
-	const int i_mid  = IndexOf(s.record_ids, mid->GetID());
-	const int i_far  = IndexOf(s.record_ids, far->GetID());
+	const int i_near = IndexOf(s.record_ids, near_npc->GetID());
+	const int i_mid  = IndexOf(s.record_ids, mid_npc->GetID());
+	const int i_far  = IndexOf(s.record_ids, far_npc->GetID());
 	RunTest("Order > near, mid and far all sent", true, i_near >= 0 && i_mid >= 0 && i_far >= 0);
 	RunTest("Order > nearest first", true, i_near < i_mid && i_mid < i_far);
 	RunTest("Order > the near one is the first record", 0, i_near);
@@ -222,14 +222,14 @@ void ZoneCLI::TestClientResync(int argc, char** argv, argh::parser& cmd, std::st
 	RunTest("Near > in a bulk packet", true, i_near >= 0 && !s.record_alone[i_near]);
 
 	// --- a despawned NPC is not in the next one ---
-	const uint32 gone_id = mid->GetID();
+	const uint32 gone_id = mid_npc->GetID();
 	entity_list.RemoveMob(gone_id); // deletes it, as the depop path does
-	mid = nullptr;
+	mid_npc = nullptr;
 	from = stream->sent.size();
 	p->SendResync(HAILSTONE_RESYNC_REASON_GM, HAILSTONE_RESYNC_SCOPE_SPAWNS);
 	s = Read(stream->sent, from);
 	RunTest("Despawn > not sent again", -1, IndexOf(s.record_ids, gone_id));
-	RunTest("Despawn > the far one still sent", true, IndexOf(s.record_ids, far->GetID()) >= 0);
+	RunTest("Despawn > the far one still sent", true, IndexOf(s.record_ids, far_npc->GetID()) >= 0);
 	RunTest("Resync ids > count up", true, s.begin.resync_id == r.resync_id + 1);
 
 	// --- every scope: still one bracket around everything ---
@@ -339,7 +339,7 @@ void ZoneCLI::TestClientResync(int argc, char** argv, argh::parser& cmd, std::st
 				if (stream->sent[i].op == OP_ClientUpdate) {
 					PlayerPositionUpdateServer_Struct pu;
 					memcpy(&pu, stream->sent[i].bytes.data(), std::min(sizeof(pu), stream->sent[i].bytes.size()));
-					n += pu.spawn_id == near->GetID() ? 1 : 0;
+					n += pu.spawn_id == near_npc->GetID() ? 1 : 0;
 				}
 			}
 			return n;
@@ -355,7 +355,7 @@ void ZoneCLI::TestClientResync(int argc, char** argv, argh::parser& cmd, std::st
 		};
 		// Reason 1: the player is back.
 		p->SetIdleForTest(true); // first, so the move's own update is held back as it would be for an idle player
-		near->GMMove(near->GetX() + 25.0f, near->GetY() + 5.0f, near->GetZ(), near->GetHeading());
+		near_npc->GMMove(near_npc->GetX() + 25.0f, near_npc->GetY() + 5.0f, near_npc->GetZ(), near_npc->GetHeading());
 		from = stream->sent.size();
 		Client::ResyncResult idle_ask;
 		RunTest("Idle ask (1) > sent", true, p->AskResync(HAILSTONE_RESUME_ASK_MINIMIZED, &idle_ask) == Client::ResyncAsk::Sent);
@@ -369,7 +369,7 @@ void ZoneCLI::TestClientResync(int argc, char** argv, argh::parser& cmd, std::st
 		RunTest("Idle ask (2) > idle ended", false, p->IsIdle());
 		// Reason 3: not a sign the player is back; the bracket alone lifts the filter.
 		p->SetIdleForTest(true);
-		near->GMMove(near->GetX() - 25.0f, near->GetY() - 5.0f, near->GetZ(), near->GetHeading());
+		near_npc->GMMove(near_npc->GetX() - 25.0f, near_npc->GetY() - 5.0f, near_npc->GetZ(), near_npc->GetHeading());
 		from = stream->sent.size();
 		RunTest("Idle ask (3) > sent", true, p->AskResync(HAILSTONE_RESUME_ASK_INCONSISTENT) == Client::ResyncAsk::Sent);
 		s = Read(stream->sent, from);

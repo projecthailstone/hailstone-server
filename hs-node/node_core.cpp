@@ -718,7 +718,11 @@ std::optional<CrashRecord> FindCrashRecord(const fs::path& dir, uint32_t pid, in
 			continue;
 		}
 		const auto unix_mtime = std::chrono::duration_cast<std::chrono::seconds>(
+#ifdef _MSC_VER
+			std::chrono::clock_cast<std::chrono::system_clock>(mtime).time_since_epoch()
+#else
 			std::chrono::file_clock::to_sys(mtime).time_since_epoch()
+#endif
 		).count();
 		if (unix_mtime < not_before) {
 			continue;
