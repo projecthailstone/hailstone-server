@@ -1,0 +1,20 @@
+# Slice H5-2, live (docs/server/zone-hosts.md H5-2): an item edit applied while two zones are up is seen by both.
+# Played by playprobe through h5_2.sh, after utils/content_registry/smoke/cap_edit.sql (item 1001 renamed to
+# "Registry Test Cap", not applied yet); a GM character of status 255. The character starts in qeynos2 and zones to
+# qeytoqrg, so qeynos2 stays loaded (empty) for Zone:AutoShutdownDelay (60 s) while the apply runs. Each zone swaps
+# its own registry pin at its own tick (the per-thread registry view of H5-2, one thread per process today); h5_2.sh
+# checks in this quest's log that the apply's ack line counts two or more zones, all of which took it.
+stop-on-fail
+zone qeynos2
+zone qeytoqrg
+say #find item 1001
+expect-chat cloth cap
+say #content apply registry h5-2 two zones
+wait 10
+expect-chat zones took it
+say #find item 1001
+expect-chat registry test cap
+# back to the first zone, booted before the apply and empty while it ran
+zone qeynos2
+say #find item 1001
+expect-chat registry test cap

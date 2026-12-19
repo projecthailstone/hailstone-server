@@ -1,0 +1,16 @@
+# A journal ahead of world (content-registry.md slice R3a, its live step 5; docs/server/management.md slice 3).
+# Played by journal_ahead.sh after edit.sql and `hs-control content:publish`, which journaled a version world was
+# not told about. The GM's apply has nothing new of its own: it serves the journal's version, and the client gets
+# the published spell and zone name without zoning. A GM character of status 255.
+expect-content-version any
+expect-spell-name 3 Summon Corpse
+say #content apply
+wait 10
+expect-chat Content unchanged since the journal
+expect-spell-name 3 Feed Test Spell
+expect-zone-name 2 North Feedtown
+expect-base-hp 10 1 251
+# a GM's quest reload, local to this zone: world writes its quests.reload audit row (journal_ahead.sh checks it)
+say #reload quest
+wait 3
+expect-chat Attempting to reload

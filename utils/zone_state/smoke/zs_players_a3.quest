@@ -1,0 +1,13 @@
+# Zone state, slice S5-16 round 2, A comes back within the hold: its arrival makes or updates its bot and pet from the
+# held records (owner's answer to question 17.13). #zonestate held shows the arrival's notes; #zonestate pets the bot
+# and pet with the state's names.
+zone @ZONE@
+wait 10
+say #zonestate held
+wait 2
+expect-chat arrival
+say #zonestate pets
+wait 2
+say ^botcamp @BOT@
+wait 3
+camp

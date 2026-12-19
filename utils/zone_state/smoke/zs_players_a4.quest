@@ -1,0 +1,24 @@
+# Zone state, slice S5-16 round 3, A: a held owner that played on in another zone (zone-state.md 16.14). A summons a
+# pet (#castspell @PET_SPELL@) and spawns its bot @BOT@ in @ZONE@, saves the state with them (zs_players_c), and zones
+# to @OTHER@ (pet and bot go with it). B (zs_players_b3.quest) loads zs_players_c in @ZONE@ while A is in @OTHER@: A's
+# record, pet and bot are held. A then zones back to @ZONE@: a zone-in from another zone does not use the hold (its
+# pet and bot are newer than the held records), and #zonestate held shows the hold dropped.
+zone @ZONE@
+wait 5
+say #castspell @PET_SPELL@
+wait 5
+say ^botspawn @BOT@
+wait 5
+say #zonestate save zs_players_c
+wait 2
+expect-chat zonestate saved
+zone @OTHER@
+wait 45
+zone @ZONE@
+wait 8
+say #zonestate held
+wait 2
+expect-chat dropped
+say ^botcamp @BOT@
+wait 3
+camp

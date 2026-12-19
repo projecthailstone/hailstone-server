@@ -1,0 +1,21 @@
+#!/bin/sh
+# keepalived's notify script for the Hailstorm control address (slice W5-10). keepalived calls it with
+#   TYPE NAME STATE PRIORITY        e.g. INSTANCE hs_control MASTER 100
+# It logs one line to syslog (tag hs-keepalived) and keeps the current state in a file that monitoring and the
+# runbook read: HS_KEEPALIVED_STATE_FILE (default /run/hs-keepalived/state; the keepalived container mounts
+# the host's /run/hs-keepalived there), one line "STATE UNIX-TIME NAME".
+# It must return at once: keepalived waits for nothing, but a slow script delays the next one.
+type=${1:-?}
+name=${2:-?}
+state=${3:-?}
+priority=${4:-?}
+state_file=${HS_KEEPALIVED_STATE_FILE:-/run/hs-keepalived/state}
+logger_cmd=${LOGGER:-logger}
+
+$logger_cmd -t hs-keepalived "$type $name is now $state (priority $priority)" 2>/dev/null || true
+mkdir -p "$(dirname "$state_file")" 2>/dev/null
+tmp="$state_file.tmp.$$"
+if printf '%s %s %s\n' "$state" "$(date +%s)" "$name" 2>/dev/null >"$tmp"; then
+	mv -f "$tmp" "$state_file" 2>/dev/null || rm -f "$tmp"
+fi
+exit 0

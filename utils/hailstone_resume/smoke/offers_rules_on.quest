@@ -1,0 +1,11 @@
+# Client resume, slice C5-3 (docs/server/client-resume.md 3.3, 3.4; owner answer 4.31): World:HailstoneResume on
+# and Network:ZoneKeepaliveMS 500, in the DB and reloaded in world and every zone. World offers bit 3 from the next
+# world login; the zones give each offered client the 500 ms keepalive. offers.sh restores both afterwards
+# (offers_rules_restore.quest). Played by playprobe (--quest), a GM of status 255.
+say #rules setdb World:HailstoneResume true
+wait 2
+say #rules setdb Network:ZoneKeepaliveMS 500
+wait 2
+say #reload rules global
+wait 3
+camp

@@ -1,0 +1,17 @@
+# Zone state, slice S5-16 round 2, A: A summons a pet (#castspell @PET_SPELL@) and spawns its bot @BOT@ (made with
+# ^botcreate when A has none of that name), the state is saved with them (zs_players_b), and A camps: its pet and bot
+# leave with it. B (zs_players_b2.quest) then loads zs_players_b with A away: A's record, pet and bot are held.
+zone @ZONE@
+wait 5
+say #castspell @PET_SPELL@
+wait 5
+say ^botcreate @BOT@ 2 1 0
+wait 3
+say ^botspawn @BOT@
+wait 5
+say #zonestate pets
+wait 2
+say #zonestate save zs_players_b
+wait 2
+expect-chat zonestate saved
+camp

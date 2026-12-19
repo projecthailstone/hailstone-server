@@ -1,0 +1,8 @@
+# Slice H5-5c, live: @Z4@ was stopped through world (console `zonehost stop`): the player zones into it, so world boots
+# it again on the host (a dynamic zone this time), then goes back. Ends in @Z1@.
+stop-on-fail
+zone @Z4@
+say #rules current
+wait 1
+expect-chat currently running rule set
+zone @Z1@

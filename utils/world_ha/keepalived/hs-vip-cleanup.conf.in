@@ -1,0 +1,10 @@
+# systemd drop-in for keepalived on the host (Hailstorm control machine @NODE_NAME@, slice W5-10). Rendered by
+# utils/world_ha/keepalived/render.sh from @ENV_FILE@. Install as
+#   /etc/systemd/system/keepalived.service.d/hs-vip-cleanup.conf, then `systemctl daemon-reload`.
+#
+# A keepalived that is SIGKILLed (the OOM killer, a kill -9) leaves the floating address on the interface and stops
+# advertising. Once another machine's world leads, that machine takes the address too: the same address on two
+# machines. Removing it before keepalived starts means a restarted keepalived never inherits it; keepalived adds it
+# again only when this machine's check passes and it becomes MASTER. The leading '-' ignores "address not found".
+[Service]
+ExecStartPre=-/usr/sbin/ip addr del @VIP@ dev @INTERFACE@

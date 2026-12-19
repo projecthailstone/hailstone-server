@@ -1,0 +1,16 @@
+# Quest data live test, before data_probe.py v1 (docs/server/quest-data.md 11, slice 6): the two NPCs answer with
+# their Lua, so both zones are up and both scripts are loaded before the stubs replace them in quest_scripts (a
+# script loads when its NPC first needs it, and would then read the stub). The character starts without the items
+# the later steps look for.
+stop-on-fail
+say #nukeitem 18027
+say #nukeitem 10070
+say #nukeitem 13005
+say #nukeitem 13305
+say #nukeitem 13915
+zone qeynos
+hail Captain_Tillin
+expect-chat Spend your time wisely
+zone qeynos2
+hail Aenia_Ghenson
+expect-chat daughter of Dranom

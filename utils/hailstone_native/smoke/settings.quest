@@ -1,0 +1,16 @@
+# Slice N4, live: the zone answers Hailstone's settings request (0x1432 -> 0x1433) itself, with hailstone.lua removed.
+# Before it: script_off.sql on the content database, then #reloadquests (or restart the zones). After it:
+# script_on.sql and #reloadquests. Played by the Hailstone client's playprobe (--quest), with a GM of status 255.
+# expect-account-status is a slice-0 (N0) verb; without it, check playprobe's log for "server settings: flags 0x4"
+# after each zone-in: plus 0x8 with World:HailstoneGroupVitals on, plus 0x2 (Server Management) when the account
+# status is at least the policy's [management] min_status (default 200; slice N8c, which dropped the script's
+# hailstone:server_management and hailstone:client_files buckets). With the data bucket hailstone:enabled 0 there is
+# still no answer (and no 0x1442), so this quest fails then. It is a global bucket: on a split database it is a row of
+# runtime_data_buckets in the runtime database, not data_buckets (read at most every 10 s per zone). A client with C1 (capability bit 1) gets
+# OP_HailstoneSession 0x1442 instead.
+zone qeynos2
+wait 3
+expect-account-status 255
+zone qeytoqrg
+wait 3
+expect-account-status 255

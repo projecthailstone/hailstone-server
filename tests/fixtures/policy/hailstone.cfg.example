@@ -1,0 +1,96 @@
+; hailstone.cfg: the rules Hailstone clients follow on this server (docs/plugins.md). Copy it to client_files/
+; as hailstone.cfg. Players get it at their next login. Without this file the client sets no rules at all.
+;
+; The server's own scripts (client_files/scripts/) and plugins (client_files/plugins/<platform>/) always run, with
+; every capability. These settings are about the player's own.
+;
+; Capabilities: read, commands, target, actions, move, chat, events, ui, packets, or all.
+
+[client]
+deny = off                ; on returns Hailstone players to login when they try to enter the world.
+                          ; This check trusts that the Hailstone client is up to date and unmodified.
+
+[scripts]
+player = off              ; the player's own Lua scripts: on / off
+;player_caps = read,ui    ; what they may do when on (default all)
+;run = hud                ; the server's scripts started at each zone-in
+
+[plugins]
+player = off              ; the player's own compiled plugins: on / off
+;player_caps = read       ; what they may do when on (default all)
+
+[assets]
+player = on               ; off: of servers/<profile>/assets/, only the server's files and textures count
+
+[socials]
+mode = press              ; off blocks Lua social presses. The other modes are press and full
+caps = read,target,actions
+press_commands = 5        ; press mode: the most commands one press sends (0: no limit)
+faces = on                ; off disables Lua button faces in any mode
+
+[abilities]
+autoskill = on            ; off disables the Ability Book's autoskill
+
+[camping]
+client_fast_camp = on     ; off disables the client's immediate logout shortcut
+
+[map]
+vanilla = off             ; on: only the map background, without labels, marks, routes or overlays. Navigation still works
+
+[movement]
+npc_collision = on        ; live NPCs block players (players, pets, mercenaries and corpses never do). On by default,
+                          ; also without this file; off: everyone walks through everyone, as in the original client
+passable_ladders = on     ; walking or swimming into a ladder whose polygons are all passable (the Cabilis canal
+                          ; ladders) climbs it. On by default, also without this file; off: as in the original
+                          ; client, such a ladder is only mounted by a click from the top
+
+[qol]
+; The Options window's QoL tab features, each on unless turned off here. Off: the feature stops on this server and
+; the player's row says so; their own choice is kept for other servers.
+npc_level = on            ; an NPC's level after its name: name plates, the target window, map labels
+npc_class = on            ; an NPC's class after its name: name plates, the target window
+spell_slot_details = on   ; Spell Info's extra lines: recast, range, effect slots, landing and wear-off messages
+buff_slot_details = on    ; a buff or song tooltip's effect slots
+map_npcs = on             ; NPC marks on the map and minimap (the NPC and NPCConColor map filters)
+map_target_line = on      ; the line to the target on the map and minimap (the TargetLine map filter)
+map_click_target = on     ; a click on an NPC's map mark targets it
+map_shift_nav = on        ; Shift + click on the map walks there (/nav's rule applies too)
+
+[management]
+; The editor requires server_management = 1 in hailstone.lua or the hailstone:server_management data bucket.
+;min_status = 200        ; account status required to view and save policy once enabled (1 through 32767)
+
+[commands]
+; Advisory policy for Hailstone's slash-command dispatch. Enforce permissions on the server.
+;default = allow         ; deny: allow only explicitly allowed commands and groups
+;block_groups = movement_automation, command_helpers
+;allow_groups = non_rof2 ; available groups also include addon_commands
+;allow = /echo           ; command entries override groups
+;block = /follow, /random
+;gm = /nav:200           ; each command requires at least this EQEmu account status (1 through 32767)
+;blocked_message = "This command has been blocked by your server administrator."
+                          ; up to 240 UTF-8 bytes. Leave empty for the default message.
+
+[tlos]
+; Advisory policy for TLO lookups in Hailstone. Names are case-insensitive.
+;default = allow         ; all roots are allowed until a policy restricts them
+;allow = Me, Target, Math
+;block = Spawn, SpawnCount, NearestSpawn
+;addon_allow = owner/repo:Spawn   ; exact repository and root grants for verified managed add-ons
+
+[addons]
+;suggest = owner/repo     ; add-ons of this server's own on GitHub: the login screen suggests each to players who do not
+                          ; have it (docs/addons.md "Suggested add-ons")
+;enforce = off            ; on: the lists below apply (docs/plugins.md "Opt-in add-on policies"); off: they do not
+;required = owner/repo    ; add-ons the player must have, by GitHub repository (never a bare name); checked at each
+                          ; zone-in, they start by themselves and cannot be stopped here
+                          ; owner/repo:1.0.0 also needs that version or newer; older clients refuse a server
+                          ; using this form (an invalid policy to them): use it once your players have updated
+;allow = owner/repo       ; add-ons permitted under default = deny; this grants no capabilities ([scripts] above does)
+;block = owner/repo       ; add-ons refused, whatever else says
+;default = allow          ; deny: refuse every add-on that required, allow or suggest does not name, upscalers
+                          ; included
+;
+; With default = deny, name in allow every upscaler (XeSS, FSR 4 ...) you permit: one already loaded at start that
+; this refuses keeps the player out until they pick an allowed or built-in one and restart. A fuller example:
+; hailstone-addon-policy.cfg.example.

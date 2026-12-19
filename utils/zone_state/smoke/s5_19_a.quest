@@ -1,0 +1,68 @@
+# Slice S5-19 live test (docs/server/zone-state.md 8), the GM: the zone's continuous copy to its backup under load.
+# Played by playprobe (--quest), a GM of status 255; s5_19_copy.sh fills in @ZONE@, @LOAD@, @WAIT@ and @FILES_WAIT@.
+#  1. setup: the GM (invulnerable) and its pet, @LOAD@ quest NPCs (half roam, half fight the GM; the pet fights one)
+#  2. phase r5: ZoneState:RefreshSeconds 5 (set in this zone host only, #rules set), the copy's counters reset, @WAIT@ s
+#     of load, then #zonestate copy (bytes per second, zone-thread time per delta)
+#  3. phase r1: the same with RefreshSeconds 1
+#  4. phase faults: a dropped delta, a delta with a wrong digest, a forced full (ZoneState:AllowFaultCommands)
+#  5. phase files: @FILES_WAIT@ s for the backup to write its kept fulls; the NPCs go
+stop-on-fail
+zone @ZONE@
+wait 5
+say #reload quest
+wait 6
+say s519 setup
+wait 4
+expect-chat s519 setup done
+say s519 load @LOAD@
+wait 6
+expect-chat s519 load done
+say #zonestate copy
+wait 2
+expect-chat copy: stream
+say #rules set ZoneState:RefreshSeconds 5
+wait 2
+say #zonestate copy reset
+wait 2
+say s519 phase r5
+wait @WAIT@
+say #zonestate copy
+wait 2
+say s519 phase r5end
+wait 1
+say #rules set ZoneState:RefreshSeconds 1
+wait 2
+say #zonestate copy reset
+wait 2
+say s519 phase r1
+wait @WAIT@
+say #zonestate copy
+wait 2
+say s519 phase r1end
+wait 1
+say #rules set ZoneState:RefreshSeconds 5
+wait 2
+say s519 phase faults
+wait 12
+say #zonestate copy drop
+wait 2
+expect-chat copy: drop armed
+wait 8
+say #zonestate copy corrupt
+wait 2
+expect-chat copy: corrupt armed
+wait 8
+say #zonestate copy full
+wait 2
+expect-chat copy: full armed
+wait 15
+say #zonestate copy
+wait 2
+say s519 phase files
+wait @FILES_WAIT@
+say s519 clear
+wait 3
+expect-chat s519 clear done
+say s519 phase done
+wait 2
+camp

@@ -1,0 +1,5 @@
+# Step 4 wave 8 slice W7F (w7f_verify.sh, only with DEATH_CHAR): the throwaway character back to level 100 at its
+# level's start, in GM mode, after w7f_death.quest.
+say #level 100
+wait 2
+say #gm on

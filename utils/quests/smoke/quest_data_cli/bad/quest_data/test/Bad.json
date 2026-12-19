@@ -1,0 +1,16 @@
+{
+	"format": 1,
+	"name": "test/Bad",
+	"say": [
+		{
+			"keywords": [{"match": "pattern", "text": "50%"}],
+			"actions": [{"kind": "dance"}]
+		}
+	],
+	"trade": [
+		{
+			"items": [{"item": 1001}, {"item": 1002}, {"item": 1003}, {"item": 1004}, {"item": 1005}],
+			"actions": [{"kind": "item", "form": "quest", "item": 999999999}]
+		}
+	]
+}

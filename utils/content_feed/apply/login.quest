@@ -1,0 +1,3 @@
+# Second side of login_during_apply.sh: logs in while the apply runs and must reach its zone (and the feed).
+wait 5
+expect-content-version any

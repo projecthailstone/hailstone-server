@@ -1,0 +1,8 @@
+# Slice H5-4c, live: ZoneState:AllowFaultCommands set in the DB and reloaded in world and every zone. h5_4c.sh fills in
+# @FAULT@: true for the run, false at its end (the owner's rule: on only for the run). Played by playprobe (--quest), a
+# GM of status 255.
+say #rules setdb ZoneState:AllowFaultCommands @FAULT@
+wait 2
+say #reload rules global
+wait 4
+camp

@@ -1,0 +1,9 @@
+# GM side of login_during_apply.sh: #content apply runs on world's apply worker; the answer still comes back. There
+# is something to apply (../smoke/edit.sql first), so the answer is "Content applied". The wait covers world's
+# test hold (hailstorm.json testing.content_apply_hold_ms, 10000 in login_during_apply.sh's usage) and B's login.
+say #content apply
+wait 25
+expect-chat Content applied
+say #content status
+wait 2
+expect-chat version

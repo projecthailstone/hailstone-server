@@ -1,0 +1,9 @@
+# Slice N8a, live, step 2 (policy.sh runs policy_bad.sql first: [qol] npc_level = maybe): #content apply refuses the
+# whole apply and names the key; the fed policy stays as step 1 left it.
+wait 3
+say #content apply
+# one line since the apply runs on world's worker (R3a); an expect-chat takes the line it matches
+expect-chat not applied: client policy: qol.npc_level
+wait 5
+expect-policy npc_level = off
+expect-no-policy npc_level = maybe

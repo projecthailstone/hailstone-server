@@ -1,0 +1,5 @@
+# Zone state, slice S5-16 (FEED=1): after utils/content_feed/smoke/restore.sql, the restored content applied again.
+say #content apply
+wait 10
+expect-spell-name 3 Summon Corpse
+camp

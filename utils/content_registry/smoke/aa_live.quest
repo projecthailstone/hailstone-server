@@ -1,0 +1,18 @@
+# Slice R5, live (docs/server/content-registry.md slice 5): AAs follow an apply without zoning. Played by playprobe
+# through aa.sh, after aa_edit.sql (not applied yet). The character owns rank 49990 of the test AA (aa.sh granted it),
+# so the client's AA table holds its next rank, 49991, at cost 3, and the rank's +50 max HP is in the character's max
+# HP. The apply resends only the changed ability (the cost reads 4) and recalculates the bonuses (+100 max HP), with no
+# zoning and no relog.
+stop-on-fail
+# The server's maximum hp is read from its OP_HPUpdate to us, which goes out only when the current hp changes (none
+# came yet at login): "#set hp 1" and "#heal" make it send one before the mark.
+say #set hp 1
+say #heal
+wait 3
+mark-stat max_hp
+expect-aa-cost 49991 3
+say #content apply registry aa live
+wait 10
+expect-chat zones took it
+expect-aa-cost 49991 4
+expect-stat-delta max_hp 100

@@ -1,0 +1,6 @@
+# Quest data slice Q5, live: world restarted with an invalid quest draft; clients still get the last applied version.
+stop-on-fail
+expect-content-version any
+say #content status
+wait 5
+expect-chat Quest data

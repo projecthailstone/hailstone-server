@@ -1,0 +1,18 @@
+# Slice H5-5b, live (docs/server/zone-hosts.md H5-5b): the TSan zone host's three zones (@Z1@, @Z2@, @Z3@), each
+# on a zone thread of its own. The player zones through all three (zone-in, the client's first packets, commands and
+# a spawn on each zone thread) and ends in @Z1@. Played by playprobe through h5_5b.sh; a GM character of status 255.
+stop-on-fail
+zone @Z1@
+say #rules current
+wait 1
+expect-chat currently running rule set
+zone @Z2@
+say #spawn Tsan_Tour 1 5 0 1000
+wait 2
+near Tsan_Tour
+kill Tsan_Tour
+zone @Z3@
+say #rules current
+wait 1
+expect-chat currently running rule set
+zone @Z1@

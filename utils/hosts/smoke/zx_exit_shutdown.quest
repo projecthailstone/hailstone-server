@@ -1,0 +1,6 @@
+# Slice ZX, live (docs/server/zone-hosts.md ZX): a GM in the static zone ends it with #shutdown (the zone used to
+# delete itself and this client inside the command's own handler). Played by playprobe through zx_exit.sh (case D).
+zone qeynos2
+wait 5
+say #shutdown confirm
+wait 10

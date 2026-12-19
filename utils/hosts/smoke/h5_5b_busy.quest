@@ -1,0 +1,34 @@
+# Slice H5-5b, live: the player stays in @Z1@ and makes it log (a local `#reload logs` every 5 s: "Reloading [Logs]"
+# on @Z1@'s zone thread, which its console hook sends to @Z1@'s WebSocket API subscriber) while h5_5b.sh stops @Z2@
+# through the host's control FIFO (@Z2@'s WebSocket server and its subscriber go with it). Never zones to @Z2@: it
+# logs in to @Z1@, where h5_5b.sh's /find step left the player, and h5_5b.sh sends the stop only after @Z1@'s log has
+# this quest's first "Reloading [Logs]".
+stop-on-fail
+zone @Z1@
+say #reload logs
+wait 5
+say #reload logs
+wait 5
+say #reload logs
+wait 5
+say #reload logs
+wait 5
+say #reload logs
+wait 5
+say #reload logs
+wait 5
+say #reload logs
+wait 5
+say #reload logs
+wait 5
+say #reload logs
+wait 5
+say #reload logs
+wait 5
+say #reload logs
+wait 5
+say #reload logs
+wait 5
+say #rules current
+wait 1
+expect-chat currently running rule set

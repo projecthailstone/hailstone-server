@@ -1,0 +1,10 @@
+# Zone state, slice S5-2: ZoneState:AllowLoadCommand and ZoneState:AllowFaultCommands set in the DB and reloaded in
+# world and every zone. zs_zone.sh fills in @LOAD@ and @FAULT@ (true or false). Played by playprobe (--quest), a GM of
+# status 255.
+say #rules setdb ZoneState:AllowLoadCommand @LOAD@
+wait 2
+say #rules setdb ZoneState:AllowFaultCommands @FAULT@
+wait 2
+say #reload rules global
+wait 4
+camp

@@ -1,0 +1,4 @@
+# Warm boot, live (slice W5-4b), parts delete and gohome: CHAR stays in game while the tester, at character select in
+# the Hailstone client on the same account, deletes it (refused) or presses "Go Home". %HOLD% is filled in.
+wait %HOLD%
+camp

@@ -1,0 +1,62 @@
+# Zone state, slice S5-16 round 1, A (the inviter, a GM): played by zs_players.sh beside zs_players_b.quest. A and B
+# group in @ZONE@; A buffs itself (#castspell @BUFF@) and targets B; a trade of A and B is opened and A accepts it; B
+# has a pending rez offer (#zonestate trade / rezoffer, test tools). The state is saved and loaded in place: the group,
+# A's buff and target, the trade (both sides back to "trading": both must accept again) and B's rez offer stay; verify
+# passes; the content feed still answers (FEED=1: a version applied after the load reaches the client). zs_players.sh
+# reads the "chat:" lines (#zonestate players, trade show).
+stop-on-fail
+zone @ZONE@
+wait 20
+group-invite @B@
+wait 8
+expect-group-member @B@
+say #castspell @BUFF@
+wait 4
+expect-buff @BUFF@
+near @B@
+wait 2
+say #zonestate trade open @A@ @B@
+wait 1
+expect-chat zonestate trade open
+say #zonestate trade accept @A@
+wait 1
+expect-chat zonestate trade accept
+say #zonestate rezoffer @B@ 5000
+wait 1
+expect-chat zonestate rezoffer
+say #zonestate players
+wait 2
+say #zonestate trade show @A@
+wait 1
+say #zonestate save zs_players_a
+wait 2
+expect-chat zonestate saved
+say #zonestate load zs_players_a
+wait 5
+expect-chat zonestate load done
+say #zonestate players
+wait 2
+say #zonestate trade show @A@
+wait 1
+# The load's expect-chat has consumed the reset message. The runner checks both clients' logs.
+expect-group-member @B@
+expect-buff @BUFF@
+say #zonestate verify
+wait 5
+expect-chat zonestate verify passed
+expect-content-version any
+# feed begin (FEED=1: utils/content_feed/smoke/edit.sql ran before this round; the new version is applied now, after
+# the load, and the client asks for it and gets the answer under its connection's content-feed token)
+say #content apply
+wait 10
+expect-spell-name 3 Feed Test Spell
+# feed end
+say #zonestate trade cancel @A@
+wait 2
+say #zonestate held
+wait 2
+say #zonestate players
+wait 2
+group-leave
+wait 3
+camp

@@ -1,0 +1,6128 @@
+{
+ "results": [
+  {
+   "case": {
+    "event": "say",
+    "vars": {
+     "text": "Hail, Test NPC"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "vars": {
+     "text": "hail"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "vars": {
+     "text": "I want to hail now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "vars": {
+     "text": "dog ?"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "vars": {
+     "text": "I want to dog ? now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "vars": {
+     "text": "cats"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "vars": {
+     "text": "I want to cats now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "vars": {
+     "text": "secret"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "vars": {
+     "text": "I want to secret now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "vars": {
+     "text": "xyzzy"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [],
+    "money": {
+     "copper": 5,
+     "platinum": 1
+    }
+   },
+   "trace": [
+    [
+     "quest.summonitem",
+     1001
+    ],
+    [
+     "client:QuestReward",
+     "<npc>",
+     {
+      "copper": 5,
+      "exp": 100,
+      "itemid": 1004
+     }
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      13005,
+      1
+     ]
+    ],
+    "money": {
+     "copper": 5,
+     "platinum": 1
+    }
+   },
+   "trace": [
+    [
+     "return",
+     13005,
+     1
+    ],
+    [
+     "return_money",
+     5,
+     0,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [],
+    "money": {
+     "copper": 6,
+     "platinum": 1
+    }
+   },
+   "trace": [
+    [
+     "return_money",
+     6,
+     0,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      1001,
+      1
+     ],
+     [
+      1002,
+      1
+     ],
+     [
+      1002,
+      1
+     ]
+    ],
+    "money": {}
+   },
+   "trace": [
+    [
+     "return",
+     1001,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      1001,
+      1
+     ],
+     [
+      1002,
+      1
+     ],
+     [
+      1002,
+      1
+     ],
+     [
+      13005,
+      1
+     ]
+    ],
+    "money": {}
+   },
+   "trace": [
+    [
+     "return",
+     1001,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ],
+    [
+     "return",
+     13005,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      1001,
+      1
+     ],
+     [
+      1002,
+      1
+     ],
+     [
+      1002,
+      1
+     ]
+    ],
+    "money": {
+     "copper": 1
+    }
+   },
+   "trace": [
+    [
+     "return",
+     1001,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ],
+    [
+     "return_money",
+     1,
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      1001,
+      1
+     ],
+     [
+      1002,
+      1
+     ]
+    ],
+    "money": {}
+   },
+   "trace": [
+    [
+     "return",
+     1001,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      13005,
+      1
+     ]
+    ]
+   },
+   "trace": [
+    [
+     "return",
+     13005,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 1
+     }
+    },
+    "vars": {
+     "text": "Hail, Test NPC"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 1
+     }
+    },
+    "vars": {
+     "text": "hail"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 1
+     }
+    },
+    "vars": {
+     "text": "I want to hail now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 1
+     }
+    },
+    "vars": {
+     "text": "dog ?"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 1
+     }
+    },
+    "vars": {
+     "text": "I want to dog ? now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 1
+     }
+    },
+    "vars": {
+     "text": "cats"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 1
+     }
+    },
+    "vars": {
+     "text": "I want to cats now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 1
+     }
+    },
+    "vars": {
+     "text": "secret"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 1
+     }
+    },
+    "vars": {
+     "text": "I want to secret now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 1
+     }
+    },
+    "vars": {
+     "text": "xyzzy"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [],
+    "money": {
+     "copper": 5,
+     "platinum": 1
+    },
+    "state": {
+     "client": {
+      "level": 19
+     }
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      13005,
+      1
+     ]
+    ],
+    "money": {
+     "copper": 5,
+     "platinum": 1
+    },
+    "state": {
+     "client": {
+      "level": 19
+     }
+    }
+   },
+   "trace": [
+    [
+     "return",
+     13005,
+     1
+    ],
+    [
+     "return_money",
+     5,
+     0,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [],
+    "money": {
+     "copper": 6,
+     "platinum": 1
+    },
+    "state": {
+     "client": {
+      "level": 19
+     }
+    }
+   },
+   "trace": [
+    [
+     "return_money",
+     6,
+     0,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      1001,
+      1
+     ],
+     [
+      1002,
+      1
+     ],
+     [
+      1002,
+      1
+     ]
+    ],
+    "money": {},
+    "state": {
+     "client": {
+      "level": 19
+     }
+    }
+   },
+   "trace": [
+    [
+     "return",
+     1001,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      1001,
+      1
+     ],
+     [
+      1002,
+      1
+     ],
+     [
+      1002,
+      1
+     ],
+     [
+      13005,
+      1
+     ]
+    ],
+    "money": {},
+    "state": {
+     "client": {
+      "level": 19
+     }
+    }
+   },
+   "trace": [
+    [
+     "return",
+     1001,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ],
+    [
+     "return",
+     13005,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      1001,
+      1
+     ],
+     [
+      1002,
+      1
+     ],
+     [
+      1002,
+      1
+     ]
+    ],
+    "money": {
+     "copper": 1
+    },
+    "state": {
+     "client": {
+      "level": 19
+     }
+    }
+   },
+   "trace": [
+    [
+     "return",
+     1001,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ],
+    [
+     "return_money",
+     1,
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      1001,
+      1
+     ],
+     [
+      1002,
+      1
+     ]
+    ],
+    "money": {},
+    "state": {
+     "client": {
+      "level": 19
+     }
+    }
+   },
+   "trace": [
+    [
+     "return",
+     1001,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      13005,
+      1
+     ]
+    ],
+    "state": {
+     "client": {
+      "level": 19
+     }
+    }
+   },
+   "trace": [
+    [
+     "return",
+     13005,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 4
+     }
+    },
+    "vars": {
+     "text": "Hail, Test NPC"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 4
+     }
+    },
+    "vars": {
+     "text": "hail"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 4
+     }
+    },
+    "vars": {
+     "text": "I want to hail now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 4
+     }
+    },
+    "vars": {
+     "text": "dog ?"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 4
+     }
+    },
+    "vars": {
+     "text": "I want to dog ? now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 4
+     }
+    },
+    "vars": {
+     "text": "cats"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 4
+     }
+    },
+    "vars": {
+     "text": "I want to cats now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 4
+     }
+    },
+    "vars": {
+     "text": "secret"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 4
+     }
+    },
+    "vars": {
+     "text": "I want to secret now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 4
+     }
+    },
+    "vars": {
+     "text": "xyzzy"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [],
+    "money": {
+     "copper": 5,
+     "platinum": 1
+    },
+    "state": {
+     "client": {
+      "level": 20
+     }
+    }
+   },
+   "trace": [
+    [
+     "quest.summonitem",
+     1001
+    ],
+    [
+     "client:QuestReward",
+     "<npc>",
+     {
+      "copper": 5,
+      "exp": 100,
+      "itemid": 1004
+     }
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      13005,
+      1
+     ]
+    ],
+    "money": {
+     "copper": 5,
+     "platinum": 1
+    },
+    "state": {
+     "client": {
+      "level": 20
+     }
+    }
+   },
+   "trace": [
+    [
+     "return",
+     13005,
+     1
+    ],
+    [
+     "return_money",
+     5,
+     0,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [],
+    "money": {
+     "copper": 6,
+     "platinum": 1
+    },
+    "state": {
+     "client": {
+      "level": 20
+     }
+    }
+   },
+   "trace": [
+    [
+     "return_money",
+     6,
+     0,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      1001,
+      1
+     ],
+     [
+      1002,
+      1
+     ],
+     [
+      1002,
+      1
+     ]
+    ],
+    "money": {},
+    "state": {
+     "client": {
+      "level": 20
+     }
+    }
+   },
+   "trace": [
+    [
+     "return",
+     1001,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      1001,
+      1
+     ],
+     [
+      1002,
+      1
+     ],
+     [
+      1002,
+      1
+     ],
+     [
+      13005,
+      1
+     ]
+    ],
+    "money": {},
+    "state": {
+     "client": {
+      "level": 20
+     }
+    }
+   },
+   "trace": [
+    [
+     "return",
+     1001,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ],
+    [
+     "return",
+     13005,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      1001,
+      1
+     ],
+     [
+      1002,
+      1
+     ],
+     [
+      1002,
+      1
+     ]
+    ],
+    "money": {
+     "copper": 1
+    },
+    "state": {
+     "client": {
+      "level": 20
+     }
+    }
+   },
+   "trace": [
+    [
+     "return",
+     1001,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ],
+    [
+     "return_money",
+     1,
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      1001,
+      1
+     ],
+     [
+      1002,
+      1
+     ]
+    ],
+    "money": {},
+    "state": {
+     "client": {
+      "level": 20
+     }
+    }
+   },
+   "trace": [
+    [
+     "return",
+     1001,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      13005,
+      1
+     ]
+    ],
+    "state": {
+     "client": {
+      "level": 20
+     }
+    }
+   },
+   "trace": [
+    [
+     "return",
+     13005,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 5
+     }
+    },
+    "vars": {
+     "text": "Hail, Test NPC"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 5
+     }
+    },
+    "vars": {
+     "text": "hail"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 5
+     }
+    },
+    "vars": {
+     "text": "I want to hail now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 5
+     }
+    },
+    "vars": {
+     "text": "dog ?"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 5
+     }
+    },
+    "vars": {
+     "text": "I want to dog ? now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 5
+     }
+    },
+    "vars": {
+     "text": "cats"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 5
+     }
+    },
+    "vars": {
+     "text": "I want to cats now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 5
+     }
+    },
+    "vars": {
+     "text": "secret"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 5
+     }
+    },
+    "vars": {
+     "text": "I want to secret now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 5
+     }
+    },
+    "vars": {
+     "text": "xyzzy"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [],
+    "money": {
+     "copper": 5,
+     "platinum": 1
+    },
+    "state": {
+     "client": {
+      "level": 21
+     }
+    }
+   },
+   "trace": [
+    [
+     "quest.summonitem",
+     1001
+    ],
+    [
+     "client:QuestReward",
+     "<npc>",
+     {
+      "copper": 5,
+      "exp": 100,
+      "itemid": 1004
+     }
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      13005,
+      1
+     ]
+    ],
+    "money": {
+     "copper": 5,
+     "platinum": 1
+    },
+    "state": {
+     "client": {
+      "level": 21
+     }
+    }
+   },
+   "trace": [
+    [
+     "return",
+     13005,
+     1
+    ],
+    [
+     "return_money",
+     5,
+     0,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [],
+    "money": {
+     "copper": 6,
+     "platinum": 1
+    },
+    "state": {
+     "client": {
+      "level": 21
+     }
+    }
+   },
+   "trace": [
+    [
+     "return_money",
+     6,
+     0,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      1001,
+      1
+     ],
+     [
+      1002,
+      1
+     ],
+     [
+      1002,
+      1
+     ]
+    ],
+    "money": {},
+    "state": {
+     "client": {
+      "level": 21
+     }
+    }
+   },
+   "trace": [
+    [
+     "return",
+     1001,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      1001,
+      1
+     ],
+     [
+      1002,
+      1
+     ],
+     [
+      1002,
+      1
+     ],
+     [
+      13005,
+      1
+     ]
+    ],
+    "money": {},
+    "state": {
+     "client": {
+      "level": 21
+     }
+    }
+   },
+   "trace": [
+    [
+     "return",
+     1001,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ],
+    [
+     "return",
+     13005,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      1001,
+      1
+     ],
+     [
+      1002,
+      1
+     ],
+     [
+      1002,
+      1
+     ]
+    ],
+    "money": {
+     "copper": 1
+    },
+    "state": {
+     "client": {
+      "level": 21
+     }
+    }
+   },
+   "trace": [
+    [
+     "return",
+     1001,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ],
+    [
+     "return_money",
+     1,
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      1001,
+      1
+     ],
+     [
+      1002,
+      1
+     ]
+    ],
+    "money": {},
+    "state": {
+     "client": {
+      "level": 21
+     }
+    }
+   },
+   "trace": [
+    [
+     "return",
+     1001,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      13005,
+      1
+     ]
+    ],
+    "state": {
+     "client": {
+      "level": 21
+     }
+    }
+   },
+   "trace": [
+    [
+     "return",
+     13005,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 6
+     }
+    },
+    "vars": {
+     "text": "Hail, Test NPC"
+    }
+   },
+   "trace": [
+    [
+     "client:Message",
+     15,
+     "Test NPC ignores you."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 6
+     }
+    },
+    "vars": {
+     "text": "hail"
+    }
+   },
+   "trace": [
+    [
+     "client:Message",
+     15,
+     "Test NPC ignores you."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 6
+     }
+    },
+    "vars": {
+     "text": "I want to hail now"
+    }
+   },
+   "trace": [
+    [
+     "client:Message",
+     15,
+     "Test NPC ignores you."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 6
+     }
+    },
+    "vars": {
+     "text": "dog ?"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 6
+     }
+    },
+    "vars": {
+     "text": "I want to dog ? now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 6
+     }
+    },
+    "vars": {
+     "text": "cats"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 6
+     }
+    },
+    "vars": {
+     "text": "I want to cats now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 6
+     }
+    },
+    "vars": {
+     "text": "secret"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 6
+     }
+    },
+    "vars": {
+     "text": "I want to secret now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 6
+     }
+    },
+    "vars": {
+     "text": "xyzzy"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [],
+    "money": {
+     "copper": 5,
+     "platinum": 1
+    },
+    "state": {
+     "client": {
+      "globals": {}
+     }
+    }
+   },
+   "trace": [
+    [
+     "quest.summonitem",
+     1001
+    ],
+    [
+     "client:QuestReward",
+     "<npc>",
+     {
+      "copper": 5,
+      "exp": 100,
+      "itemid": 1004
+     }
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      13005,
+      1
+     ]
+    ],
+    "money": {
+     "copper": 5,
+     "platinum": 1
+    },
+    "state": {
+     "client": {
+      "globals": {}
+     }
+    }
+   },
+   "trace": [
+    [
+     "return",
+     13005,
+     1
+    ],
+    [
+     "return_money",
+     5,
+     0,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [],
+    "money": {
+     "copper": 6,
+     "platinum": 1
+    },
+    "state": {
+     "client": {
+      "globals": {}
+     }
+    }
+   },
+   "trace": [
+    [
+     "return_money",
+     6,
+     0,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      1001,
+      1
+     ],
+     [
+      1002,
+      1
+     ],
+     [
+      1002,
+      1
+     ]
+    ],
+    "money": {},
+    "state": {
+     "client": {
+      "globals": {}
+     }
+    }
+   },
+   "trace": [
+    [
+     "return",
+     1001,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      1001,
+      1
+     ],
+     [
+      1002,
+      1
+     ],
+     [
+      1002,
+      1
+     ],
+     [
+      13005,
+      1
+     ]
+    ],
+    "money": {},
+    "state": {
+     "client": {
+      "globals": {}
+     }
+    }
+   },
+   "trace": [
+    [
+     "return",
+     1001,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ],
+    [
+     "return",
+     13005,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      1001,
+      1
+     ],
+     [
+      1002,
+      1
+     ],
+     [
+      1002,
+      1
+     ]
+    ],
+    "money": {
+     "copper": 1
+    },
+    "state": {
+     "client": {
+      "globals": {}
+     }
+    }
+   },
+   "trace": [
+    [
+     "return",
+     1001,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ],
+    [
+     "return_money",
+     1,
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      1001,
+      1
+     ],
+     [
+      1002,
+      1
+     ]
+    ],
+    "money": {},
+    "state": {
+     "client": {
+      "globals": {}
+     }
+    }
+   },
+   "trace": [
+    [
+     "return",
+     1001,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      13005,
+      1
+     ]
+    ],
+    "state": {
+     "client": {
+      "globals": {}
+     }
+    }
+   },
+   "trace": [
+    [
+     "return",
+     13005,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 9
+     }
+    },
+    "vars": {
+     "text": "Hail, Test NPC"
+    }
+   },
+   "trace": [
+    [
+     "client:Message",
+     15,
+     "Test NPC ignores you."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 9
+     }
+    },
+    "vars": {
+     "text": "hail"
+    }
+   },
+   "trace": [
+    [
+     "client:Message",
+     15,
+     "Test NPC ignores you."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 9
+     }
+    },
+    "vars": {
+     "text": "I want to hail now"
+    }
+   },
+   "trace": [
+    [
+     "client:Message",
+     15,
+     "Test NPC ignores you."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 9
+     }
+    },
+    "vars": {
+     "text": "dog ?"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 9
+     }
+    },
+    "vars": {
+     "text": "I want to dog ? now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 9
+     }
+    },
+    "vars": {
+     "text": "cats"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 9
+     }
+    },
+    "vars": {
+     "text": "I want to cats now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 9
+     }
+    },
+    "vars": {
+     "text": "secret"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 9
+     }
+    },
+    "vars": {
+     "text": "I want to secret now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "faction_level": 9
+     }
+    },
+    "vars": {
+     "text": "xyzzy"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [],
+    "money": {
+     "copper": 5,
+     "platinum": 1
+    },
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "1"
+      }
+     }
+    }
+   },
+   "trace": [
+    [
+     "quest.summonitem",
+     1001
+    ],
+    [
+     "client:QuestReward",
+     "<npc>",
+     {
+      "copper": 5,
+      "exp": 100,
+      "itemid": 1004
+     }
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      13005,
+      1
+     ]
+    ],
+    "money": {
+     "copper": 5,
+     "platinum": 1
+    },
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "1"
+      }
+     }
+    }
+   },
+   "trace": [
+    [
+     "return",
+     13005,
+     1
+    ],
+    [
+     "return_money",
+     5,
+     0,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [],
+    "money": {
+     "copper": 6,
+     "platinum": 1
+    },
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "1"
+      }
+     }
+    }
+   },
+   "trace": [
+    [
+     "return_money",
+     6,
+     0,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      1001,
+      1
+     ],
+     [
+      1002,
+      1
+     ],
+     [
+      1002,
+      1
+     ]
+    ],
+    "money": {},
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "1"
+      }
+     }
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "A full set."
+    ],
+    [
+     "quest.givecash",
+     1,
+     2,
+     3,
+     4
+    ],
+    [
+     "npc:CastSpell",
+     278,
+     101
+    ],
+    [
+     "client:AssignTask",
+     55
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      1001,
+      1
+     ],
+     [
+      1002,
+      1
+     ],
+     [
+      1002,
+      1
+     ],
+     [
+      13005,
+      1
+     ]
+    ],
+    "money": {},
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "1"
+      }
+     }
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "A full set."
+    ],
+    [
+     "quest.givecash",
+     1,
+     2,
+     3,
+     4
+    ],
+    [
+     "npc:CastSpell",
+     278,
+     101
+    ],
+    [
+     "client:AssignTask",
+     55
+    ],
+    [
+     "return",
+     13005,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      1001,
+      1
+     ],
+     [
+      1002,
+      1
+     ],
+     [
+      1002,
+      1
+     ]
+    ],
+    "money": {
+     "copper": 1
+    },
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "1"
+      }
+     }
+    }
+   },
+   "trace": [
+    [
+     "return",
+     1001,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ],
+    [
+     "return_money",
+     1,
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      1001,
+      1
+     ],
+     [
+      1002,
+      1
+     ]
+    ],
+    "money": {},
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "1"
+      }
+     }
+    }
+   },
+   "trace": [
+    [
+     "return",
+     1001,
+     1
+    ],
+    [
+     "return",
+     1002,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      13005,
+      1
+     ]
+    ],
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "1"
+      }
+     }
+    }
+   },
+   "trace": [
+    [
+     "return",
+     13005,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "unset": {
+     "client": [
+      "faction_level"
+     ]
+    },
+    "vars": {
+     "text": "Hail, Test NPC"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "unset": {
+     "client": [
+      "faction_level"
+     ]
+    },
+    "vars": {
+     "text": "hail"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "unset": {
+     "client": [
+      "faction_level"
+     ]
+    },
+    "vars": {
+     "text": "I want to hail now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "unset": {
+     "client": [
+      "faction_level"
+     ]
+    },
+    "vars": {
+     "text": "dog ?"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "unset": {
+     "client": [
+      "faction_level"
+     ]
+    },
+    "vars": {
+     "text": "I want to dog ? now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "unset": {
+     "client": [
+      "faction_level"
+     ]
+    },
+    "vars": {
+     "text": "cats"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "unset": {
+     "client": [
+      "faction_level"
+     ]
+    },
+    "vars": {
+     "text": "I want to cats now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "unset": {
+     "client": [
+      "faction_level"
+     ]
+    },
+    "vars": {
+     "text": "secret"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "unset": {
+     "client": [
+      "faction_level"
+     ]
+    },
+    "vars": {
+     "text": "I want to secret now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "unset": {
+     "client": [
+      "faction_level"
+     ]
+    },
+    "vars": {
+     "text": "xyzzy"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "level": 19
+     }
+    },
+    "vars": {
+     "text": "Hail, Test NPC"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "level": 19
+     }
+    },
+    "vars": {
+     "text": "hail"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "level": 19
+     }
+    },
+    "vars": {
+     "text": "I want to hail now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "level": 19
+     }
+    },
+    "vars": {
+     "text": "dog ?"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "level": 19
+     }
+    },
+    "vars": {
+     "text": "I want to dog ? now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "level": 19
+     }
+    },
+    "vars": {
+     "text": "cats"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "level": 19
+     }
+    },
+    "vars": {
+     "text": "I want to cats now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "level": 19
+     }
+    },
+    "vars": {
+     "text": "secret"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "level": 19
+     }
+    },
+    "vars": {
+     "text": "I want to secret now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "level": 19
+     }
+    },
+    "vars": {
+     "text": "xyzzy"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "level": 20
+     }
+    },
+    "vars": {
+     "text": "Hail, Test NPC"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "level": 20
+     }
+    },
+    "vars": {
+     "text": "hail"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "level": 20
+     }
+    },
+    "vars": {
+     "text": "I want to hail now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "level": 20
+     }
+    },
+    "vars": {
+     "text": "dog ?"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "level": 20
+     }
+    },
+    "vars": {
+     "text": "I want to dog ? now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "level": 20
+     }
+    },
+    "vars": {
+     "text": "cats"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "level": 20
+     }
+    },
+    "vars": {
+     "text": "I want to cats now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "level": 20
+     }
+    },
+    "vars": {
+     "text": "secret"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "level": 20
+     }
+    },
+    "vars": {
+     "text": "I want to secret now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "level": 20
+     }
+    },
+    "vars": {
+     "text": "xyzzy"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "level": 21
+     }
+    },
+    "vars": {
+     "text": "Hail, Test NPC"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "level": 21
+     }
+    },
+    "vars": {
+     "text": "hail"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "level": 21
+     }
+    },
+    "vars": {
+     "text": "I want to hail now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "level": 21
+     }
+    },
+    "vars": {
+     "text": "dog ?"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "level": 21
+     }
+    },
+    "vars": {
+     "text": "I want to dog ? now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "level": 21
+     }
+    },
+    "vars": {
+     "text": "cats"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "level": 21
+     }
+    },
+    "vars": {
+     "text": "I want to cats now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "level": 21
+     }
+    },
+    "vars": {
+     "text": "secret"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "level": 21
+     }
+    },
+    "vars": {
+     "text": "I want to secret now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "level": 21
+     }
+    },
+    "vars": {
+     "text": "xyzzy"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "class": 7
+     }
+    },
+    "vars": {
+     "text": "Hail, Test NPC"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "class": 7
+     }
+    },
+    "vars": {
+     "text": "hail"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "class": 7
+     }
+    },
+    "vars": {
+     "text": "I want to hail now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "class": 7
+     }
+    },
+    "vars": {
+     "text": "dog ?"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "class": 7
+     }
+    },
+    "vars": {
+     "text": "I want to dog ? now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "class": 7
+     }
+    },
+    "vars": {
+     "text": "cats"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "class": 7
+     }
+    },
+    "vars": {
+     "text": "I want to cats now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "class": 7
+     }
+    },
+    "vars": {
+     "text": "secret"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "class": 7
+     }
+    },
+    "vars": {
+     "text": "I want to secret now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "class": 7
+     }
+    },
+    "vars": {
+     "text": "xyzzy"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "class": 1
+     }
+    },
+    "vars": {
+     "text": "Hail, Test NPC"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "class": 1
+     }
+    },
+    "vars": {
+     "text": "hail"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "class": 1
+     }
+    },
+    "vars": {
+     "text": "I want to hail now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "class": 1
+     }
+    },
+    "vars": {
+     "text": "dog ?"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "class": 1
+     }
+    },
+    "vars": {
+     "text": "I want to dog ? now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "class": 1
+     }
+    },
+    "vars": {
+     "text": "cats"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "class": 1
+     }
+    },
+    "vars": {
+     "text": "I want to cats now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "class": 1
+     }
+    },
+    "vars": {
+     "text": "secret"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "class": 1
+     }
+    },
+    "vars": {
+     "text": "I want to secret now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "class": 1
+     }
+    },
+    "vars": {
+     "text": "xyzzy"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {}
+     }
+    },
+    "vars": {
+     "text": "Hail, Test NPC"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {}
+     }
+    },
+    "vars": {
+     "text": "hail"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {}
+     }
+    },
+    "vars": {
+     "text": "I want to hail now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {}
+     }
+    },
+    "vars": {
+     "text": "dog ?"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {}
+     }
+    },
+    "vars": {
+     "text": "I want to dog ? now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {}
+     }
+    },
+    "vars": {
+     "text": "cats"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {}
+     }
+    },
+    "vars": {
+     "text": "I want to cats now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {}
+     }
+    },
+    "vars": {
+     "text": "secret"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {}
+     }
+    },
+    "vars": {
+     "text": "I want to secret now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {}
+     }
+    },
+    "vars": {
+     "text": "xyzzy"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "1"
+      }
+     }
+    },
+    "vars": {
+     "text": "Hail, Test NPC"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "1"
+      }
+     }
+    },
+    "vars": {
+     "text": "hail"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "1"
+      }
+     }
+    },
+    "vars": {
+     "text": "I want to hail now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "1"
+      }
+     }
+    },
+    "vars": {
+     "text": "dog ?"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "1"
+      }
+     }
+    },
+    "vars": {
+     "text": "I want to dog ? now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "1"
+      }
+     }
+    },
+    "vars": {
+     "text": "cats"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "The cats are in the yard."
+    ],
+    [
+     "client:Message",
+     15,
+     "You hear purring."
+    ],
+    [
+     "client:SetBucket",
+     "gates_cats",
+     "seen"
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "1"
+      }
+     }
+    },
+    "vars": {
+     "text": "I want to cats now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "The cats are in the yard."
+    ],
+    [
+     "client:Message",
+     15,
+     "You hear purring."
+    ],
+    [
+     "client:SetBucket",
+     "gates_cats",
+     "seen"
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "1"
+      }
+     }
+    },
+    "vars": {
+     "text": "secret"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "1"
+      }
+     }
+    },
+    "vars": {
+     "text": "I want to secret now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "1"
+      }
+     }
+    },
+    "vars": {
+     "text": "xyzzy"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "other"
+      }
+     }
+    },
+    "vars": {
+     "text": "Hail, Test NPC"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "other"
+      }
+     }
+    },
+    "vars": {
+     "text": "hail"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "other"
+      }
+     }
+    },
+    "vars": {
+     "text": "I want to hail now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "other"
+      }
+     }
+    },
+    "vars": {
+     "text": "dog ?"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "other"
+      }
+     }
+    },
+    "vars": {
+     "text": "I want to dog ? now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "other"
+      }
+     }
+    },
+    "vars": {
+     "text": "cats"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "other"
+      }
+     }
+    },
+    "vars": {
+     "text": "I want to cats now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "other"
+      }
+     }
+    },
+    "vars": {
+     "text": "secret"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "other"
+      }
+     }
+    },
+    "vars": {
+     "text": "I want to secret now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "other"
+      }
+     }
+    },
+    "vars": {
+     "text": "xyzzy"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "0"
+      }
+     }
+    },
+    "vars": {
+     "text": "Hail, Test NPC"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "0"
+      }
+     }
+    },
+    "vars": {
+     "text": "hail"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "0"
+      }
+     }
+    },
+    "vars": {
+     "text": "I want to hail now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "0"
+      }
+     }
+    },
+    "vars": {
+     "text": "dog ?"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "0"
+      }
+     }
+    },
+    "vars": {
+     "text": "I want to dog ? now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "0"
+      }
+     }
+    },
+    "vars": {
+     "text": "cats"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "0"
+      }
+     }
+    },
+    "vars": {
+     "text": "I want to cats now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "0"
+      }
+     }
+    },
+    "vars": {
+     "text": "secret"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "0"
+      }
+     }
+    },
+    "vars": {
+     "text": "I want to secret now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "0"
+      }
+     }
+    },
+    "vars": {
+     "text": "xyzzy"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "2"
+      }
+     }
+    },
+    "vars": {
+     "text": "Hail, Test NPC"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "2"
+      }
+     }
+    },
+    "vars": {
+     "text": "hail"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "2"
+      }
+     }
+    },
+    "vars": {
+     "text": "I want to hail now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "2"
+      }
+     }
+    },
+    "vars": {
+     "text": "dog ?"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "2"
+      }
+     }
+    },
+    "vars": {
+     "text": "I want to dog ? now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "2"
+      }
+     }
+    },
+    "vars": {
+     "text": "cats"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "2"
+      }
+     }
+    },
+    "vars": {
+     "text": "I want to cats now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "2"
+      }
+     }
+    },
+    "vars": {
+     "text": "secret"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "2"
+      }
+     }
+    },
+    "vars": {
+     "text": "I want to secret now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "globals": {
+       "gates_dogs": "2"
+      }
+     }
+    },
+    "vars": {
+     "text": "xyzzy"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "buckets": {}
+     }
+    },
+    "vars": {
+     "text": "Hail, Test NPC"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "buckets": {}
+     }
+    },
+    "vars": {
+     "text": "hail"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "buckets": {}
+     }
+    },
+    "vars": {
+     "text": "I want to hail now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "buckets": {}
+     }
+    },
+    "vars": {
+     "text": "dog ?"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "buckets": {}
+     }
+    },
+    "vars": {
+     "text": "I want to dog ? now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "buckets": {}
+     }
+    },
+    "vars": {
+     "text": "cats"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "buckets": {}
+     }
+    },
+    "vars": {
+     "text": "I want to cats now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "buckets": {}
+     }
+    },
+    "vars": {
+     "text": "secret"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "buckets": {}
+     }
+    },
+    "vars": {
+     "text": "I want to secret now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "buckets": {}
+     }
+    },
+    "vars": {
+     "text": "xyzzy"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "buckets": {
+       "gates_cats": "seen"
+      }
+     }
+    },
+    "vars": {
+     "text": "Hail, Test NPC"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "buckets": {
+       "gates_cats": "seen"
+      }
+     }
+    },
+    "vars": {
+     "text": "hail"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "buckets": {
+       "gates_cats": "seen"
+      }
+     }
+    },
+    "vars": {
+     "text": "I want to hail now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "buckets": {
+       "gates_cats": "seen"
+      }
+     }
+    },
+    "vars": {
+     "text": "dog ?"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "buckets": {
+       "gates_cats": "seen"
+      }
+     }
+    },
+    "vars": {
+     "text": "I want to dog ? now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "buckets": {
+       "gates_cats": "seen"
+      }
+     }
+    },
+    "vars": {
+     "text": "cats"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "buckets": {
+       "gates_cats": "seen"
+      }
+     }
+    },
+    "vars": {
+     "text": "I want to cats now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "buckets": {
+       "gates_cats": "seen"
+      }
+     }
+    },
+    "vars": {
+     "text": "secret"
+    }
+   },
+   "trace": [
+    [
+     "quest.say",
+     "You found the secret."
+    ],
+    [
+     "quest.delglobal",
+     "gates_dogs"
+    ],
+    [
+     "client:DeleteBucket",
+     "gates_cats"
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "buckets": {
+       "gates_cats": "seen"
+      }
+     }
+    },
+    "vars": {
+     "text": "I want to secret now"
+    }
+   },
+   "trace": [
+    [
+     "quest.say",
+     "You found the secret."
+    ],
+    [
+     "quest.delglobal",
+     "gates_dogs"
+    ],
+    [
+     "client:DeleteBucket",
+     "gates_cats"
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "buckets": {
+       "gates_cats": "seen"
+      }
+     }
+    },
+    "vars": {
+     "text": "xyzzy"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "buckets": {
+       "gates_cats": "other"
+      }
+     }
+    },
+    "vars": {
+     "text": "Hail, Test NPC"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "buckets": {
+       "gates_cats": "other"
+      }
+     }
+    },
+    "vars": {
+     "text": "hail"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "buckets": {
+       "gates_cats": "other"
+      }
+     }
+    },
+    "vars": {
+     "text": "I want to hail now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "buckets": {
+       "gates_cats": "other"
+      }
+     }
+    },
+    "vars": {
+     "text": "dog ?"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "buckets": {
+       "gates_cats": "other"
+      }
+     }
+    },
+    "vars": {
+     "text": "I want to dog ? now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "buckets": {
+       "gates_cats": "other"
+      }
+     }
+    },
+    "vars": {
+     "text": "cats"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "buckets": {
+       "gates_cats": "other"
+      }
+     }
+    },
+    "vars": {
+     "text": "I want to cats now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "buckets": {
+       "gates_cats": "other"
+      }
+     }
+    },
+    "vars": {
+     "text": "secret"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "buckets": {
+       "gates_cats": "other"
+      }
+     }
+    },
+    "vars": {
+     "text": "I want to secret now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "buckets": {
+       "gates_cats": "other"
+      }
+     }
+    },
+    "vars": {
+     "text": "xyzzy"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "gm": 1
+     }
+    },
+    "vars": {
+     "text": "Hail, Test NPC"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "gm": 1
+     }
+    },
+    "vars": {
+     "text": "hail"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "gm": 1
+     }
+    },
+    "vars": {
+     "text": "I want to hail now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "gm": 1
+     }
+    },
+    "vars": {
+     "text": "dog ?"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "gm": 1
+     }
+    },
+    "vars": {
+     "text": "I want to dog ? now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "gm": 1
+     }
+    },
+    "vars": {
+     "text": "cats"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "gm": 1
+     }
+    },
+    "vars": {
+     "text": "I want to cats now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "gm": 1
+     }
+    },
+    "vars": {
+     "text": "secret"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "gm": 1
+     }
+    },
+    "vars": {
+     "text": "I want to secret now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "gm": 1
+     }
+    },
+    "vars": {
+     "text": "xyzzy"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "gm": 0
+     }
+    },
+    "vars": {
+     "text": "Hail, Test NPC"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "gm": 0
+     }
+    },
+    "vars": {
+     "text": "hail"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "gm": 0
+     }
+    },
+    "vars": {
+     "text": "I want to hail now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Greetings, Tester. Ask about [dogs] or [the cats]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "gm": 0
+     }
+    },
+    "vars": {
+     "text": "dog ?"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "gm": 0
+     }
+    },
+    "vars": {
+     "text": "I want to dog ? now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Shout",
+     "Dogs everywhere!"
+    ],
+    [
+     "quest.setglobal",
+     "gates_dogs",
+     "1",
+     0,
+     "F"
+    ],
+    [
+     "eq.signal",
+     1234,
+     7
+    ],
+    [
+     "eq.set_timer",
+     "bark",
+     1500
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "gm": 0
+     }
+    },
+    "vars": {
+     "text": "cats"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "gm": 0
+     }
+    },
+    "vars": {
+     "text": "I want to cats now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "gm": 0
+     }
+    },
+    "vars": {
+     "text": "secret"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "gm": 0
+     }
+    },
+    "vars": {
+     "text": "I want to secret now"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "say",
+    "state": {
+     "client": {
+      "gm": 0
+     }
+    },
+    "vars": {
+     "text": "xyzzy"
+    }
+   },
+   "trace": []
+  }
+ ],
+ "script": "test/Data_Gates.lua",
+ "source": "lua"
+}

@@ -1,0 +1,30 @@
+# Hailstorm db-main settings for the test server (docs/server/hot-patch-ops.md 12.2, slice D5-9).
+#
+# Not applied by itself: `d5_9_db_settings.sh install <test-server dir>` copies this file to
+# <test-server>/docker-compose.override.yml (which `docker compose` reads beside docker-compose.yml) and db-main.cnf
+# to <test-server>/db/db-main.cnf. The settings take effect when the db container is recreated
+# (`d5_9_db_settings.sh restart`), which restarts MariaDB: the owner chooses that window.
+#
+# What it changes on the `db` service:
+#   * command: the same flags as today without --innodb_flush_log_at_trx_commit=2 (the command line would win over
+#     the config file);
+#   * db-main.cnf in /etc/mysql/conf.d (durability, binary log, max_connections 500);
+#   * a volume of its own for the binary log, hst-db-binlog at /var/lib/mysql-binlog. A new named volume is owned by
+#     root, so the entrypoint gives it to the mysql user before MariaDB's own entrypoint starts.
+services:
+  db:
+    entrypoint:
+      - sh
+      - -c
+      - 'chown mysql:mysql /var/lib/mysql-binlog && exec docker-entrypoint.sh "$$@"'
+      - docker-entrypoint.sh
+    command:
+      - --max_allowed_packet=256M
+      - --innodb_buffer_pool_size=1G
+      - --innodb_log_file_size=512M
+    volumes:
+      - hst-db-binlog:/var/lib/mysql-binlog
+      - ./db/db-main.cnf:/etc/mysql/conf.d/90-hailstorm-db-main.cnf:ro
+
+volumes:
+  hst-db-binlog:

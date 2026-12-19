@@ -1,0 +1,20 @@
+# Zone state, slice S5-2, after zs_zone.quest and with ZoneState:AllowLoadCommand on: the zone booted fresh (new uid
+# era, timers and doors from content); zone_state/zs_zone_a is loaded into it in place. zs_zone.sh reads the "chat:"
+# lines: each section of the file against the zone after the load, the digests, and the differences left.
+zone @ZONE@
+wait 8
+say #zonestate digest
+wait 2
+say #zonestate load zs_zone_a
+wait 4
+expect-chat zonestate load done
+say #zonestate digest
+wait 2
+expect-chat zonestate digest
+say #zonestate diff zs_zone_a
+wait 3
+expect-chat zonestate diff
+say #zonestate verify
+wait 3
+expect-chat zonestate verify passed
+camp

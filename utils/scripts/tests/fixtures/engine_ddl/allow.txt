@@ -1,0 +1,11 @@
+# fixture allowlist
+entry	good_table	x
+entry	content_t.extra	x
+entry	templ_table	x
+entry	replaced_t.extra	x
+entry	gone_table	stale
+outside	world/cli/tool.cpp	an offline tool
+outside	world/gone.cpp	stale
+entry	player_t.copy	x
+entry	player_t.after	x
+entry	player_t.drop	x

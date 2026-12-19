@@ -1,0 +1,6 @@
+# Quest data slice Q5, live: #content status reports the published quests (and drift, which quest_publish.sh looks
+# for in the answer).
+stop-on-fail
+say #content status
+wait 5
+expect-chat Quest data

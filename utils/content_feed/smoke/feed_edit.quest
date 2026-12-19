@@ -1,0 +1,20 @@
+# Content feed, live: unapplied edits are not seen; after #content apply the client has them without zoning.
+# Before it: run edit.sql on the content database (not applied). After it: restore.sql, then feed_restore.quest.
+# Played by the Hailstone client's playprobe (--quest), with a GM character of status 255.
+expect-content-version any
+expect-spell-name 3 Summon Corpse
+expect-zone-name 2 North Qeynos
+expect-base-hp 10 1 250
+expect-skill-cap 1 0 10 75
+say #content status
+expect-chat version
+say #content apply
+wait 10
+expect-content-version any
+expect-spell-name 3 Feed Test Spell
+expect-dbstr 6 3 Feed test text
+expect-zone-name 2 North Feedtown
+expect-base-hp 10 1 251
+expect-skill-cap 1 0 10 76
+say #find spell 3
+expect-chat Feed Test Spell

@@ -1,0 +1,8 @@
+# Slice R7, live: applies buff_setup.sql (the test buff %SPELL%, +100 maximum hp). Played by playprobe (--quest)
+# through buff.sh with a GM character of status 255.
+stop-on-fail
+say #content apply registry buff setup
+wait 10
+expect-chat zones took it
+say #find spell %SPELL%
+expect-chat Registry Buff Test

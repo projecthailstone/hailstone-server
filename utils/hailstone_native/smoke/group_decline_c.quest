@@ -1,0 +1,15 @@
+# Group invites, live (slice N2): C, who joins B's group. See group_decline_a.quest for the timeline.
+zone qeytoqrg
+wait 40
+# 2. S+5 (about T0+25): B's invite; accept it.
+group-wait-invite
+group-answer yes
+wait 5
+expect-group-member %B%
+# 2-3. C stays in B's group through B's decline of A's invite (S+20) and B's forged reason 2 decline (S+40).
+#    Checked at S+50, 25 s before B leaves at S+75.
+wait 40
+expect-group-member %B%
+# B leaves at S+75 and the group disbands; leave too in case it did not.
+wait 35
+group-leave

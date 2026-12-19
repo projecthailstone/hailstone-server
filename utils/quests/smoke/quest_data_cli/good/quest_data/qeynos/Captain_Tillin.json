@@ -1,0 +1,50 @@
+{
+	"format": 1,
+	"name": "qeynos/Captain_Tillin",
+	"title": "Gnoll bounty",
+	"return_items": "always",
+	"enabled": true,
+	"notes": "",
+	"say": [
+		{
+			"keywords": [{"match": "contains", "text": "hail"}],
+			"stop": true,
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "say", "text": "Hail, {name}! Spend your time wisely in the city of Qeynos."}
+			]
+		}
+	],
+	"trade": [
+		{
+			"items": [{"item": 13915, "count": 4}],
+			"money": {"platinum": 0, "gold": 0, "silver": 0, "copper": 0},
+			"stop": true,
+			"conditions_when": "before",
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "say", "text": "Very good! One less gnoll the people of Qeynos need to fear."},
+				{"kind": "item", "form": "client", "item": 10070},
+				{"kind": "item", "form": "client", "item": 10070},
+				{"kind": "item", "form": "client", "item": 10070},
+				{"kind": "item", "form": "client", "item": 10070},
+				{"kind": "ding"},
+				{"kind": "faction", "form": "client", "faction": 219, "value": 4, "temp": 0},
+				{"kind": "exp", "amount": 28000}
+			]
+		},
+		{
+			"items": [{"item": 18912, "count": 1}],
+			"money": {"platinum": 0, "gold": 0, "silver": 0, "copper": 0},
+			"stop": true,
+			"conditions_when": "before",
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "say", "text": "So, an assassin has been sent to Qeynos!"},
+				{"kind": "ding"},
+				{"kind": "exp", "amount": 500},
+				{"kind": "cash_random", "form": "client", "copper": 10, "silver": 10, "gold": 10, "platinum": 10}
+			]
+		}
+	]
+}

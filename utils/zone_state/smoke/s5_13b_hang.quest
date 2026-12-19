@@ -1,0 +1,24 @@
+# Slice S5-13b live test (docs/server/zone-state.md 16.15, 16.16): a long tick no longer stops the zone. Played by
+# playprobe (--quest), a GM of status 255; s5_13b_retake.sh fills in @ZONE@, @HANG@ and @HANG_WAIT@. The zone runs at
+# Hailstorm:UnitMode 2 with ZoneState:AllowFaultCommands on (the script sets both for the run only):
+#  1. the GM enters @ZONE@ (the process the script started by hand, its owner) and sees its lease held;
+#  2. #zonestate hang @HANG@ spins the zone thread for @HANG@ s, longer than ZoneState:OwnerLeaseMS (3 s), so the
+#     lease lapses; nobody takes the zone, so at the next tick the zone takes its lease again and runs on;
+#  3. the lease is held again and the GM is still in the zone.
+stop-on-fail
+zone @ZONE@
+wait 5
+say #zonestate owner
+wait 2
+expect-chat held (last renewal
+say #zonestate hang @HANG@
+wait @HANG_WAIT@
+expect-chat hang over
+say #zonestate owner
+wait 2
+expect-chat held (last renewal
+wait 5
+say #zonestate owner
+wait 2
+expect-chat held (last renewal
+camp

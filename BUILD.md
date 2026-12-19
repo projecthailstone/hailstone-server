@@ -1,0 +1,41 @@
+# Building Hailstone Server
+
+Run these commands from the repository root. Use Linux with a C++20 toolchain,
+CMake 3.20 or newer, Ninja, Git, UUID development headers, Python 3 and the
+standard vcpkg prerequisites. Node.js 22.12 or newer and npm build the dashboard.
+The first vcpkg install may download packages. The dashboard uses vendored npm
+packages for Linux x64 with glibc. Other host platforms default to building without the
+dashboard. The server runtime requires Linux facilities including eventfd and pthreads.
+Use the pinned static libuv for zone hosts. The retained-loop cleanup uses its Linux
+platform cleanup routine, so rerun the descriptor regression on an io_uring-enabled
+kernel when changing libuv.
+
+```sh
+git submodule update --init --recursive
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DEQEMU_BUILD_TESTS=ON
+cmake --build build --parallel 6
+utils/scripts/hs_test_offline.sh
+```
+
+The two pinned submodules are vcpkg and websocketpp. Leave `VCPKG_ROOT` unset
+to use the pinned toolchain. To omit the dashboard, configure with
+`-DHAILSTORM_BUILD_ADMIN_GUI=OFF`. Build flags retain their established names.
+Use a fresh build directory when moving between checkouts. The offline test script creates a temporary runtime with opcode files and
+writable log and shared directories. It disables database integration tests.
+Run those separately with a disposable schema. See [the test host template](utils/test-server/README.md) and [the cluster harness](utils/cluster/README.md).
+
+The default build writes server programs to `build/bin`. A running installation
+also needs its own database, configuration, game data, maps and quests.
+See [database setup](docs/server/databases.md) and the
+[cutover runbook](docs/server/runbook-cutover.md) before deploying.
+
+## Source checks
+
+```sh
+python3 -m unittest discover -s utils/scripts/tests
+python3 utils/scripts/hs_offthread.py --check
+python3 utils/scripts/migration_lint.py replaced --check
+python3 utils/scripts/migration_lint.py --track all
+python3 utils/scripts/engine_ddl_lint.py
+python3 utils/scripts/struct_abi.py content-layout --check common/content_layout_hash.h
+```

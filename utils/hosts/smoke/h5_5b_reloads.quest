@@ -1,0 +1,59 @@
+# Slice H5-5b, live (docs/server/zone-hosts.md 3.10, H5-5b): the reload broadcasts, from a GM in @ZR@. World sends
+# each to every zone, so every zone thread of the TSan host applies it at once: the host-shared parts (log settings,
+# player event settings, the quest store, the profanity list) once per host, the per-zone parts (commands, rules,
+# variables, content flags, data buckets, titles, zone points, emotes, blocked spells, tasks, maps) on each zone
+# thread. `#reload opcodes global` is refused by every zone of a host with more than one zone thread. `#profanity
+# reload` rereads the list on this zone thread and world broadcasts the refresh (ServerOP_RefreshCensorship) to the
+# host, which rereads it once. Run 1: @ZR@ is the host's first zone; run 2 (20 zones, no client on the host): a zone
+# outside the host. h5_5b.sh counts each zone log's "Reloading [" lines. Ends in @ZR@.
+stop-on-fail
+zone @ZR@
+say #reload quest global
+wait 5
+expect-chat attempting to reload [quest] globally
+say #reload logs global
+wait 3
+expect-chat attempting to reload [logs] globally
+say #reload commands global
+wait 3
+expect-chat attempting to reload [commands] globally
+say #reload rules global
+wait 3
+expect-chat attempting to reload [rules] globally
+say #reload variables global
+wait 3
+expect-chat attempting to reload [variables] globally
+say #reload content_flags global
+wait 3
+expect-chat attempting to reload [content flags] globally
+say #reload data_buckets_cache global
+wait 3
+expect-chat attempting to reload [data buckets cache] globally
+say #reload titles global
+wait 3
+expect-chat attempting to reload [titles] globally
+say #reload zone_points global
+wait 3
+expect-chat attempting to reload [zone points] globally
+say #reload npc_emotes global
+wait 3
+expect-chat attempting to reload [npc emotes] globally
+say #reload blocked_spells global
+wait 3
+expect-chat attempting to reload [blocked spells] globally
+say #reload tasks global
+wait 3
+expect-chat attempting to reload [tasks] globally
+say #reload maps global
+wait 5
+expect-chat attempting to reload [maps] globally
+say #reload opcodes global
+wait 3
+expect-chat attempting to reload [opcodes]
+say #profanity reload
+wait 3
+expect-chat reloaded the profanity list
+# commands and quests still run after the broadcasts
+say #rules current
+wait 1
+expect-chat currently running rule set

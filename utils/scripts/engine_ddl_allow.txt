@@ -1,0 +1,44 @@
+# The DDL the code may run (docs/server/hot-patch-ops.md 5.4, slice D5-3b), checked by engine_ddl_lint.py. One line
+# each, tab separated:
+#   entry    <registry name>  <who runs it>
+#   outside  <file>           <why its DDL is not an ordinary process changing the schema at boot>
+# The entries are the step 4 engine tables (25 CREATE TABLE and 8 ADD COLUMN statements, less the 2 that custom
+# migration 14 runs) and eqemu_logsys's 2 stock tables, as of D5-3b. The list is frozen: a new table or column is a
+# custom migration with phase expand, never a new entry. A line that matches nothing fails.
+
+entry	discord_webhooks	common/eqemu_logsys.cpp (world, UCS, login, tools; not zone), when missing
+entry	logsys_categories	common/eqemu_logsys.cpp (world, UCS, login, tools; not zone), when missing
+entry	runtime_data_buckets	common/data_bucket.cpp DataBucket::PrepareTables (world)
+entry	hs_content_meta	common/content_feed.cpp Feed::EnsureTables (world, hs-control)
+entry	hs_content_feed	common/content_feed.cpp Feed::EnsureTables
+entry	hs_content_meta.registry	common/content_feed.cpp Feed::EnsureTables (applied_by, registry_version, build_hash)
+entry	hs_content_versions	common/content_feed.cpp Feed::EnsureTables
+entry	hs_content_history	common/content_feed.cpp Feed::EnsureTables
+entry	hs_content_meta.history_from	common/content_feed.cpp Feed::EnsureTables (history_from)
+entry	quest_scripts	common/database/script_store.cpp ScriptStore::EnsureTable (world, zone, hs-control)
+entry	quest_scripts.columns	common/database/script_store.cpp ScriptStore::EnsureTable (attach, attach_sum, handlers, data_name)
+entry	hs_audit_log	common/hs_audit.cpp hs::audit::EnsureTable (world, hs-control); D5-9 moves its creation to a privileged user
+entry	hs_quest	common/quest_data_store.cpp hs::quests::data::EnsureTables (world, hs-control)
+entry	hs_quest_rule	common/quest_data_store.cpp hs::quests::data::EnsureTables
+entry	hs_quest_keyword	common/quest_data_store.cpp hs::quests::data::EnsureTables
+entry	hs_quest_handin	common/quest_data_store.cpp hs::quests::data::EnsureTables
+entry	hs_quest_cond	common/quest_data_store.cpp hs::quests::data::EnsureTables
+entry	hs_quest_action	common/quest_data_store.cpp hs::quests::data::EnsureTables
+entry	hs_quest_published	common/quest_data_domain.cpp hs::quests::data::EnsurePublishedTable (world, hs-control)
+entry	hs_change_sets	common/content_changes.cpp hs::content::changes::EnsureTables (hs-control)
+entry	hs_change_set_rows	common/content_changes.cpp hs::content::changes::EnsureTables
+entry	hs_admin_accounts	hs-control/auth/store.cpp SqlAuthStore::EnsureTables (hs-control)
+entry	hs_admin_tokens	hs-control/auth/store.cpp SqlAuthStore::EnsureTables
+entry	hs_admin_sessions	hs-control/auth/store.cpp SqlAuthStore::EnsureTables
+entry	hailstone_addon_migrations	zone/addon_host.cpp AddonHost::EnsureTables (zone, first add-on load)
+entry	hailstone_addon_settings	zone/addon_host.cpp AddonHost::EnsureTables
+entry	hailstone_addon_policy	zone/addon_host.cpp AddonHost::EnsureTables
+entry	hailstone_addon_state	zone/addon_host.cpp AddonHost::EnsureTables
+
+outside	common/database/database_update.cpp	the migration runner itself: db_version's bots_version and custom_version columns (stock), only in RunUpdates
+outside	common/database/migration_runner.cpp	the migration runner's own table, hs_migrations_applied (step5-plan.md 1.6: made by the runner first thing)
+outside	common/database/database_dump_service.cpp	text written into a dump file, never run
+outside	world/cli/cli_database_split.cpp	world database:split, an offline command (hot-patch-ops.md 5.1: offline phase)
+outside	common/database/db_grants.cpp	text world database:grants prints for an administrator to run (the privileged creation of hs_audit_log, hot-patch-ops.md 12.6), never run by a process
+outside	world/cli/cli_bots_disable.cpp	world bots:disable, an offline admin command that drops the bot tables
+outside	world/cli/cli_mercs_disable.cpp	world mercs:disable, an offline admin command that drops the merc tables

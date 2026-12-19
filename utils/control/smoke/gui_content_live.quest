@@ -1,0 +1,13 @@
+# A content edit made through the GUI's API path, live in game (docs/server/management.md slice M8), played by
+# gui_content_live.sh. Any character: spell names come from the content feed (expect-spell-name waits up to 60 s).
+zone @ZONE@
+wait 3
+# marker 1: spell 3 as it is before the test
+expect-spell-name 3 @OLD@
+wait 30
+# gui_content_live.sh: the developer's change set (spell 3 renamed in the row form's partial put, rebased after the
+# owner's change to another column) is submitted, approved and published by the owner
+# marker 2
+expect-spell-name 3 GUI Test Spell
+# gui_content_live.sh reverts both change sets
+expect-spell-name 3 @OLD@

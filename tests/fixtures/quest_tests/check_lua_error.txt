@@ -1,0 +1,3 @@
+QTEST-RESULT {"cases": 4, "compared": 4, "failed": [{"case": {"event": "say", "vars": {"text": "runner"}}, "expected": [["npc:Say", "The runner records what I say."]], "got": [["error", "run", "attempt to index a nil value (local 'broken')"]]}], "failed_count": 1, "mode": "check", "passed": 3, "problem": null, "script": "test/M5_Probe.lua"}
+FAIL test/M5_Probe.lua: 1 case(s)
+0 passed, 1 failed

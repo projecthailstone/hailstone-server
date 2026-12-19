@@ -1,0 +1,44 @@
+# Slice H5-3b, live (docs/server/zone-hosts.md H5-3b): the function-local singletons (the quest Lua parser, the
+# rules, the content service, the movement manager, petitions, the event scheduler, quest data, achievements and the
+# Hailstorm feature caches) are thread_local, one per zone thread. On today's single-zone processes the zone thread
+# is the main thread, so nothing may change: the rules world's reload sends reach the zone's own rule set, a quest
+# reload builds the zone's own Lua state, and NPCs keep moving. Played by playprobe through h5_3b.sh (or the
+# client's tools/live_smoke.sh with this file); a GM character of status 255.
+stop-on-fail
+zone qeynos2
+say #rules current
+wait 1
+expect-chat currently running rule set
+say #rules get Zone:UpdateWhoTimer
+wait 1
+expect-chat zone:updatewhotimer has a value of
+# world's reload message, handled on the zone thread: its RuleManager
+say #reload rules
+wait 3
+expect-chat attempting to reload [rules]
+say #rules get Zone:UpdateWhoTimer
+wait 1
+expect-chat zone:updatewhotimer has a value of
+# a quest reload: the zone thread's LuaParser closes and opens its state (encounters released first)
+say #reload quest
+wait 4
+expect-chat attempting to reload [quest]
+say #rules current
+wait 1
+expect-chat currently running rule set
+# movement: a spawned NPC is added to the zone thread's MobMovementManager (and removed again by the kill)
+say #spawn Smoke_Walker 1 5 0 1000
+wait 2
+near Smoke_Walker
+say #rules current
+wait 1
+expect-chat currently running rule set
+kill Smoke_Walker
+# another zone process: its own singletons, the same answers
+zone qeynos
+say #rules get Zone:UpdateWhoTimer
+wait 1
+expect-chat zone:updatewhotimer has a value of
+say #reload quest
+wait 4
+expect-chat attempting to reload [quest]

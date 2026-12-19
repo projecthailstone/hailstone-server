@@ -1,0 +1,10 @@
+# Zone state, slice S5-2, optional (FAULTS=1 in zs_zone.sh): with ZoneState:AllowFaultCommands on, `hang 5` spins the
+# zone thread for 5 s and returns; `crash` then takes this zone's process down with a SIGSEGV (the probe loses the
+# zone). Played by a GM of status 255. Run it only where a zone process may crash: the launcher starts a new one.
+zone @ZONE@
+wait 6
+say #zonestate hang 5
+wait 9
+expect-chat hang over
+say #zonestate crash
+wait 8

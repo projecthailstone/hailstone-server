@@ -1,0 +1,11 @@
+# Slice H5-5a, live: @Z2@ started again on the same host (control FIFO `start`), on the port it gave back: the player
+# zones into it and out again. Ends in @Z1@.
+stop-on-fail
+zone @Z1@
+zone @Z2@
+say #spawn Smoke_ZoneHostBack 1 5 0 1000
+wait 2
+near Smoke_ZoneHostBack
+kill Smoke_ZoneHostBack
+zone @Z3@
+zone @Z1@

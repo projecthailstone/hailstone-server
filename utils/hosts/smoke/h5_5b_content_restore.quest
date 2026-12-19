@@ -1,0 +1,8 @@
+# Slice H5-5b, live: the reverse of h5_5b_content.quest, after utils/content_registry/smoke/cap_restore.sql. The apply
+# comes before stop-on-fail, so the content is put back even when h5_5b_content.quest failed.
+say #content apply registry h5-5b tsan host restore
+wait 10
+stop-on-fail
+expect-chat zones took it
+say #find item 1001
+expect-chat cloth cap

@@ -1,0 +1,18 @@
+# Quest change sets through hs-control (docs/server/management.md slice M4b), played by quest_live.sh: a script
+# published by `hsctl quests put` is live in the zone without a reload by hand, a second version replaces it, and a
+# revert puts the first back. The script is a version-0 player script for @ZONE@ answering "controltest".
+zone @ZONE@
+wait 3
+say controltest
+wait 3
+expect-chat Control test one
+# marker 1 passed: quest_live.sh publishes v2 (change set B); world adopts and every zone reloads its quests
+wait 20
+say controltest
+wait 3
+expect-chat Control test two
+# marker 2 passed: quest_live.sh reverts B and publishes the revert (change set C)
+wait 20
+say controltest
+wait 3
+expect-chat Control test one

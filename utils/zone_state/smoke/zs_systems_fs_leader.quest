@@ -1,0 +1,29 @@
+# Zone state, slice S5-10 (zone-state.md 16.3): a fellowship invitation survives a save and load. The leader's side,
+# a GM of status 255, run at the same time as zs_systems_fs_member.quest (zs_systems.sh starts the member first).
+#  1. a fellowship is made and @MEMBER@ invited (the member's prompt opens);
+#  2. the state is saved to zone_state/zs_sys_b with the invitation open;
+#  3. the member declines (the server drops the invitation), then the state is loaded in place: the invitation is
+#     open again on the server, so a second invite is refused with "is already considering an invitation";
+#  4. the fellowship is ended (which drops the invitation).
+zone @ZONE@
+wait 12
+fs-create
+wait 2
+fs-invite @MEMBER@
+wait 2
+say #zonestate save zs_sys_b
+wait 3
+expect-chat zonestate saved
+wait 14
+say #zonestate diff zs_sys_b
+wait 3
+expect-chat zonestate diff
+say #zonestate load zs_sys_b
+wait 4
+expect-chat zonestate load done
+fs-invite @MEMBER@
+wait 2
+expect-chat is already considering an invitation
+fs-end
+wait 2
+camp

@@ -1,0 +1,84 @@
+{
+ "server": {
+  "zones": {
+   "defaultstatus": "0",
+   "ports": {
+    "low": "7000",
+    "high": "7049"
+   }
+  },
+  "qsdatabase": {
+   "db": "peq",
+   "host": "db",
+   "port": "3306",
+   "username": "<fixture-user>",
+   "password": "<SENTINEL-DB>"
+  },
+  "ucs": {
+   "host": "10.9.8.7",
+   "port": "7778"
+  },
+  "world": {
+   "api": {
+    "enabled": false
+   },
+   "address": "10.9.8.7",
+   "localaddress": "10.9.8.7",
+   "loginserver1": {
+    "port": "5998",
+    "account": "",
+    "password": "<SENTINEL-LS>",
+    "host": "127.0.0.1",
+    "legacy": "0"
+   },
+   "tcp": {
+    "ip": "0.0.0.0",
+    "port": "9001"
+   },
+   "telnet": {
+    "ip": "0.0.0.0",
+    "port": "9000",
+    "enabled": "true"
+   },
+   "key": "SENTINEL_WORLD_KEY_q9",
+   "shortname": "fixture",
+   "longname": "Fixture"
+  },
+  "database": {
+   "db": "peq",
+   "host": "db",
+   "port": "3306",
+   "username": "<fixture-user>",
+   "password": "<SENTINEL-DB>"
+  },
+  "files": {
+   "opcodes": "assets/opcodes/opcodes.conf"
+  },
+  "directories": {
+   "logs": "logs/"
+  }
+ },
+ "web-admin": {
+  "version": "1.0.0",
+  "launcher": {
+   "runSharedMemory": true,
+   "runLoginserver": true,
+   "runQueryServ": false,
+   "runUcs": true,
+   "isRunning": false,
+   "minZoneProcesses": 5,
+   "updateOpcodesOnStart": false,
+   "deleteLogFilesOlderThanDays": 7
+  },
+  "quests": {
+   "hotReload": false
+  },
+  "serverCodePath": "/src/"
+ },
+ "spire": {
+  "encryption_key": "SENTINEL_SPIRE_KEY_q9",
+  "http_port": 3000,
+  "launcher_start": true,
+  "disable_auto_updates": true
+ }
+}

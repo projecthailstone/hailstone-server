@@ -1,0 +1,6 @@
+# Slice ZX, live (docs/server/zone-hosts.md ZX): a player comes into the static zone and leaves again. Played by
+# playprobe through zx_exit.sh; a GM character of status 255. The zone (ZX_ZONE, default qeynos2) must be booted as a
+# static zone by zx_exit.sh, not by a dynamic zone process.
+stop-on-fail
+zone qeynos2
+wait 5

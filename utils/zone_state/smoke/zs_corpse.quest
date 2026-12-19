@@ -1,0 +1,38 @@
+# Zone state, slice S5-6 (docs/server/zone-state.md 16.7): corpses, auras and beacons saved by #zonestate. Played
+# by playprobe (--quest), a GM of status 255, after zs_zone_rules.quest turned both ZoneState rules on. zs_corpse.sh
+# fills in @ZONE@ and @OTHER@ and reads the "chat:" lines.
+#  1. zs_corpse_player.lua spawns a quest NPC with loot and coin, the GM kills it (an NPC corpse), sets a variable on the
+#     corpse, adds itself as a looter and locks it; the GM makes an aura;
+#  2. #zonestate corpses (the corpse and the aura); verify passes (with its load in place);
+#  3. the GM casts a rain spell (a beacon); #zonestate corpses; the state is saved to zone_state/zs_corpse_a;
+#  4. the zone is shut down from another zone, so the next visit boots it fresh.
+zone @ZONE@
+wait 5
+say #reload quest
+wait 6
+say zs_corpse setup
+wait 3
+expect-chat zs_corpse setup done
+say zs_corpse aura
+wait 3
+expect-chat zs_corpse aura done
+say #zonestate corpses
+wait 2
+expect-chat zonestate corpses
+say #zonestate verify
+wait 4
+expect-chat zonestate verify passed
+say #zonestate size
+wait 2
+say zs_corpse rain
+wait 1
+say #zonestate corpses
+wait 1
+say #zonestate save zs_corpse_a
+wait 2
+expect-chat zonestate saved
+zone @OTHER@
+wait 5
+say #zoneshutdown zone @ZONE@
+wait 15
+camp

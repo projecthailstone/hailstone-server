@@ -1,0 +1,9 @@
+# While busy.sh holds GET_LOCK('hs_content_publish') on another connection (docs/server/management.md slice 3):
+# #content apply is answered at once with "being published", and world keeps serving: the probe zones twice
+# (qeynos, then qeynos2) and still has the feed. A GM character of status 255.
+say #content apply
+wait 3
+expect-chat being published
+zone qeynos
+zone qeynos2
+expect-content-version any

@@ -1,0 +1,13 @@
+# After published.sh put the content back through hs-control (restore.sql, content:publish, content published): the
+# client already follows it, and a GM's #content apply has nothing of its own to do.
+expect-content-version any
+expect-spell-name 3 Summon Corpse
+expect-zone-name 2 North Qeynos
+expect-base-hp 10 1 250
+expect-skill-cap 1 0 10 75
+say #content apply
+wait 10
+expect-chat Content unchanged
+say #find spell 3
+wait 2
+expect-chat Summon Corpse

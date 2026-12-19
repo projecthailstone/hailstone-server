@@ -1,0 +1,16 @@
+# Edits reach players at #content apply, without #rq or zoning
+# After data_v1.quest and `data_probe.py v2 QUESTS | mariadb <content db>`: Tillin's 1-fang rule replies
+# "Data probe v2" and rewards 13305 instead of 10070; not applied.
+stop-on-fail
+zone qeynos
+expect-no-item 13305
+say #si 13915
+give Captain_Tillin 13915
+expect-chat One less gnoll
+expect-no-item 13305
+say #content apply
+wait 10
+say #si 13915
+give Captain_Tillin 13915
+expect-chat Data probe v2
+expect-item 13305

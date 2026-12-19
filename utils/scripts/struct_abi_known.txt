@@ -1,0 +1,4 @@
+# Structs known to have grown, which struct_abi.py reports as "known grown" instead of failing (hot-patch-ops.md 4.2,
+# slice D5-2a). One line each, tab separated: the struct, its size in the newer commit, the reason. An entry covers that
+# size only, so a later change to the same struct is checked again.
+ServerZoneIncomingClient_Struct	143	C5-1 added hailstone_session and hailstone_local; world and zones restart together (content-feed.md, step5-plan.md 1.3)

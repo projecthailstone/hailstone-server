@@ -1,0 +1,125 @@
+set(world_sources
+	achievement_state_update_manager.cpp
+	adventure.cpp
+	adventure_manager.cpp
+	cli/cli_bots_disable.cpp
+	cli/cli_bots_enable.cpp
+	cli/cli_copy_character.cpp
+	cli/cli_database_concurrency.cpp
+	cli/cli_database_content_reader.cpp
+	cli/cli_database_dump.cpp
+	cli/cli_database_grants.cpp
+	cli/cli_database_split.cpp
+	cli/cli_content_export.cpp
+	cli/cli_content_registry.cpp
+	cli/cli_quest_data.cpp
+	cli/cli_policy.cpp
+	cli/cli_quests.cpp
+	cli/cli_database_get_schema.cpp
+	cli/cli_database_set_account_status.cpp
+	cli/cli_database_updates.cpp
+	cli/cli_database_version.cpp
+	cli/cli_etl_get_settings.cpp
+	cli/cli_events_summaries.cpp
+	cli/cli_mercs_disable.cpp
+	cli/cli_mercs_enable.cpp
+	cli/cli_test.cpp
+	cli/cli_test_colors.cpp
+	cli/cli_test_expansion.cpp
+	cli/cli_test_repository.cpp
+	cli/cli_test_repository_2.cpp
+	cli/cli_test_string_benchmark.cpp
+	cli/cli_version.cpp
+	client.cpp
+	cliententry.cpp
+	clientlist.cpp
+	console.cpp
+	dynamic_zone.cpp
+	dynamic_zone_manager.cpp
+	eqemu_api_world_data_service.cpp
+	lfplist.cpp
+	login_server.cpp
+	login_server_list.cpp
+	main.cpp
+	queryserv.cpp
+	shared_task_manager.cpp
+	shared_task_world_messaging.cpp
+	trophy_tribute.cpp
+	ucs.cpp
+	web_interface.cpp
+	web_interface_eqw.cpp
+	wguild_mgr.cpp
+	world_boot.cpp
+	world_content_feed.cpp
+	world_cluster.cpp
+	zone_host_link.cpp
+	world_control_link.cpp
+	world_leader.cpp
+	world_warm.cpp
+	world_guild_invites.cpp
+	world_config.cpp
+	world_console_connection.cpp
+	world_event_scheduler.cpp
+	world_server_cli.cpp
+	worlddb.cpp
+	zonelist.cpp
+	zoneserver.cpp
+)
+
+set(world_headers
+	achievement_state_update_manager.h
+	adventure.h
+	adventure_manager.h
+	adventure_template.h
+	client.h
+	cliententry.h
+	clientlist.h
+	console.h
+	dynamic_zone.h
+	dynamic_zone_manager.h
+	eqemu_api_world_data_service.h
+	lfplist.h
+	login_server.h
+	login_server_list.h
+	queryserv.h
+	shared_task_manager.h
+	shared_task_world_messaging.h
+	trophy_tribute.h
+	ucs.h
+	web_interface.h
+	web_interface_eqw.h
+	wguild_mgr.h
+	world_boot.h
+	world_content_feed.h
+	world_cluster.h
+	zone_host_link.h
+	world_control_link.h
+	world_leader.h
+	world_warm.h
+	world_guild_invites.h
+	world_config.h
+	world_console_connection.h
+	world_event_scheduler.h
+	world_server_cli.h
+	world_tcp_connection.h
+	worlddb.h
+	zonelist.h
+	zoneserver.h
+)
+
+source_group("cli" REGULAR_EXPRESSION "cli/.*")
+
+add_executable(world ${world_sources} ${world_headers})
+
+target_compile_definitions(world PRIVATE WORLD)
+
+target_link_libraries(world common)
+
+if(EQEMU_BUILD_PCH)
+	target_precompile_headers(world PRIVATE ../common/pch/std-pch.h)
+endif()
+
+install(TARGETS world RUNTIME DESTINATION ${CMAKE_INSTALL_PREFIX}/bin)
+
+set(EXECUTABLE_OUTPUT_PATH ${PROJECT_BINARY_DIR}/bin)
+set_property(TARGET world PROPERTY FOLDER executables/servers)

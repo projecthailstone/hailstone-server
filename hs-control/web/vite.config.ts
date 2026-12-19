@@ -1,0 +1,21 @@
+import { svelte } from '@sveltejs/vite-plugin-svelte';
+import { defineConfig } from 'vitest/config';
+
+// hs-control serves index.html and assets/ (management.md, "Web GUI"); the build output directory is given by the
+// CMake build (tools/build.cmake). Everything is bundled: the GUI works through a tunnel with no internet.
+export default defineConfig({
+	plugins: [svelte()],
+	base: '/',
+	build: {
+		assetsDir: 'assets',
+		sourcemap: false,
+		target: 'es2022',
+		// no inline <script> or data: URLs: hs-control's CSP is script-src 'self'
+		modulePreload: { polyfill: false },
+		assetsInlineLimit: 0,
+	},
+	test: {
+		environment: 'node',
+		include: ['src/**/*.test.ts'],
+	},
+});

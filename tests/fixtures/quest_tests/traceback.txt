@@ -1,0 +1,7 @@
+Traceback (most recent call last):
+  File "/src/.worktrees/s4-m5/build/tools/quest-runner/qtest.py", line 821, in <module>
+    main()
+  File "/src/.worktrees/s4-m5/build/tools/quest-runner/qtest.py", line 812, in main
+    src = open(os.path.join(root, args[0]), encoding="latin-1").read()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/src/.worktrees/s4-m5/build/m5gen/test/Missing.lua'

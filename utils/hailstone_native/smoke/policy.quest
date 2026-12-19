@@ -1,0 +1,18 @@
+# Slice N8a, live, step 1 (policy.sh runs policy_edit.sql first): edits of hs_client_policy that are not applied are
+# not seen; after #content apply they are in the fed policy text (domain 6), without zoning.
+# Played by the Hailstone client's playprobe (--quest), with a GM of status 255. expect-policy / expect-no-policy are
+# slice-0 (N0) verbs; #content status's "policy: 1 rows" checks the same on the server side.
+wait 3
+expect-no-policy vanilla = on
+expect-no-policy npc_level = off
+say #content status
+expect-chat Client policy:
+say #content apply
+# world answers when the apply is done (a second or more): wait for it before the chat check
+wait 5
+expect-chat Content applied
+wait 10
+expect-policy vanilla = on
+expect-policy npc_level = off
+say #content status
+expect-chat policy: 1 rows

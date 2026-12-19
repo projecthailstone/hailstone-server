@@ -1,0 +1,65 @@
+# Slice H5-3d, live (docs/server/zone-hosts.md H5-3d, 3.10): class V data is one copy per zone thread (skill caps,
+# evolving items, the zone store, tasks, titles, tributes, corpse decay times, horses, the command and opcode handler
+# tables, the saylink cache), and the host-shared objects (the quest script store, the log settings, the profanity
+# list) are reloaded once per host and read as snapshots. On today's single-zone processes the zone thread is the main
+# thread, so every reload must work exactly as before. Played by playprobe through h5_3d.sh (or the client's
+# tools/live_smoke.sh with this file); a GM character of status 255. The global reloads reach every zone process.
+stop-on-fail
+zone qeynos2
+# saylinks: #reload with no argument lists every reload type with two saylinks each, made through this zone thread's
+# saylink cache and connection. playprobe cannot click a saylink, so the next say only sends the command a click would
+# run; the click itself (the saylink id resolved to its phrase on a zone thread) is checked by `zone tests:zone-threads`
+say #reload
+wait 2
+expect-chat #reload titles - reloads titles
+say #reload titles
+wait 3
+expect-chat attempting to reload [titles]
+# the command tables are this zone thread's own: rebuilt by its command_init, and commands still run after it
+say #reload commands global
+wait 3
+expect-chat attempting to reload [commands] globally
+say #rules current
+wait 1
+expect-chat currently running rule set
+# the quest script store: one host load, the zone's parser reads the snapshot; quests run afterwards
+say #reload quest global
+wait 5
+expect-chat attempting to reload [quest] globally
+# the host-shared log settings
+say #reload logs global
+wait 3
+expect-chat attempting to reload [logs] globally
+# class V reloads, each on the zone's own copy
+say #reload skill_caps
+wait 2
+expect-chat attempting to reload [skill caps]
+say #reload tasks
+wait 2
+expect-chat attempting to reload [tasks]
+say #reload zone_data
+wait 2
+expect-chat attempting to reload [zone data]
+# the opcode tables: with one zone thread per process the reload still runs (a host with more refuses it)
+say #reload opcodes
+wait 3
+expect-chat attempting to reload [opcodes]
+# the profanity list: an edit publishes a new snapshot here and world's refresh reloads it once in every other process.
+# Redaction is not seen here (say is never redacted and the sender gets no copy of its own shout or ooc): `zone
+# tests:zone-threads` checks that another zone thread redacts the word after the edit and not after the delete
+say #profanity add hsxsmoke
+wait 2
+expect-chat added 'hsxsmoke' to the profanity list
+# packets still decode after the opcode reload, and the zone store still routes a zoning after its reload
+zone qeynos
+say #profanity delete hsxsmoke
+wait 2
+expect-chat deleted 'hsxsmoke' from the profanity list
+say #spawn Smoke_ClassV 1 5 0 1000
+wait 2
+near Smoke_ClassV
+kill Smoke_ClassV
+zone qeynos2
+say #rules current
+wait 1
+expect-chat currently running rule set

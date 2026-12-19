@@ -1,0 +1,6 @@
+# Slice N8b, live, last step (min_build.sh runs min_build_restore.sql first): the policy as it was, applied.
+say #content apply
+expect-chat Content applied
+say #content status
+wait 3
+expect-no-chat min_build 99.0.0

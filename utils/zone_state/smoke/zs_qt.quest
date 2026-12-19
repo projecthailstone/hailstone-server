@@ -1,0 +1,45 @@
+# Zone state, slice S5-7 (docs/server/zone-state.md 16.5): quest timers saved by #zonestate. Played by playprobe
+# (--quest), a GM of status 255, after zs_zone_rules.quest turned both ZoneState rules on. zs_quest_timer.sh fills in
+# @ZONE@ and @OTHER@ and reads the "chat:" lines.
+#  1. zs_qt_player.lua spawns a quest NPC with a running quest timer, a paused one, and a queued signal;
+#  2. #zonestate timers lists them; #zonestate verify passes (with its load in place); the state is saved to
+#     zone_state/zs_qt_a and listed again;
+#  3. zs_qt rr: resumetimer while the timer runs restarts the real one; zs_qt late gives both NPCs timers the file has
+#     not, #zonestate load zs_qt_a in place, zs_qt check: the quest NPC's are the file's, the plain NPC's are gone;
+#  4. the zone is shut down from another zone well before the timer is due, so the next visit boots it fresh.
+zone @ZONE@
+wait 5
+say #reload quest
+wait 6
+say zs_qt setup
+wait 3
+expect-chat zs_qt setup done
+say #zonestate timers
+wait 2
+expect-chat zonestate timer owner
+say #zonestate verify
+wait 4
+expect-chat zonestate verify passed
+say #zonestate save zs_qt_a
+wait 3
+expect-chat zonestate saved
+say #zonestate timers
+wait 2
+expect-chat zonestate timers owners
+say zs_qt rr
+wait 2
+expect-chat zs_qt rr remaining
+say zs_qt late
+wait 2
+expect-chat zs_qt late done
+say #zonestate load zs_qt_a
+wait 4
+expect-chat zonestate load done
+say zs_qt check
+wait 2
+expect-chat zs_qt check:
+zone @OTHER@
+wait 5
+say #zoneshutdown zone @ZONE@
+wait 15
+camp

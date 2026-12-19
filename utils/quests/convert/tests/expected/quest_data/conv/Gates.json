@@ -1,0 +1,124 @@
+{
+	"format": 1,
+	"name": "conv/Gates",
+	"title": "",
+	"return_items": "rule",
+	"enabled": true,
+	"notes": "conditions: faction (both forms), level, class, class name, race, deity, GM, qglobals, buckets, tasks, spells",
+	"say": [
+		{
+			"keywords": [{"match": "contains", "text": "hail"}],
+			"stop": true,
+			"conditions": [
+				{"kind": "faction", "form": "client", "op": "le", "level": 4}
+			],
+			"actions": [
+				{"kind": "say", "form": "say", "text": "Friend!"}
+			]
+		},
+		{
+			"keywords": [{"match": "contains", "text": "hail"}],
+			"stop": true,
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "say", "text": "Go away."}
+			]
+		},
+		{
+			"keywords": [{"match": "contains", "text": "train"}],
+			"stop": true,
+			"conditions": [
+				{"kind": "level", "op": "ge", "value": 20},
+				{"kind": "class", "op": "eq", "class": 7}
+			],
+			"actions": [
+				{"kind": "say", "form": "say", "text": "Train hard."}
+			]
+		},
+		{
+			"keywords": [{"match": "contains", "text": "train"}],
+			"stop": true,
+			"conditions": [
+				{"kind": "level", "op": "lt", "value": 10}
+			],
+			"actions": [
+				{"kind": "say", "form": "say", "text": "Too young."}
+			]
+		},
+		{
+			"keywords": [{"match": "contains", "text": "blessing"}],
+			"stop": true,
+			"conditions": [
+				{"kind": "race", "form": "race", "op": "eq", "race": 1},
+				{"kind": "deity", "op": "ne", "deity": 201},
+				{"kind": "gm", "not": true, "value": true}
+			],
+			"actions": [
+				{"kind": "spell", "form": "npc_cast", "spell": 13}
+			]
+		},
+		{
+			"keywords": [{"match": "contains", "text": "token"}],
+			"stop": true,
+			"conditions": [
+				{"kind": "qglobal", "name": "conv_token", "op": "eq", "value": "1"}
+			],
+			"actions": [
+				{"kind": "qglobal_set", "form": "set", "name": "conv_token", "value": "2", "options": 5, "duration": "F"},
+				{"kind": "bucket_set", "key": "conv_seen", "value": "yes"}
+			]
+		},
+		{
+			"keywords": [{"match": "contains", "text": "token"}],
+			"stop": true,
+			"conditions": [
+				{"kind": "qglobal", "name": "conv_token", "op": "set"}
+			],
+			"actions": [
+				{"kind": "qglobal_delete", "name": "conv_token"},
+				{"kind": "bucket_delete", "key": "conv_seen"}
+			]
+		},
+		{
+			"keywords": [{"match": "contains", "text": "bucket"}],
+			"stop": true,
+			"conditions": [
+				{"kind": "bucket", "key": "conv_seen", "op": "eq", "value": "yes"}
+			],
+			"actions": [
+				{"kind": "say", "form": "message", "color": 15, "text": "You were seen."}
+			]
+		},
+		{
+			"keywords": [{"match": "contains", "text": "task"}],
+			"stop": true,
+			"conditions": [
+				{"kind": "task_activity", "task": 101, "activity": 2}
+			],
+			"actions": [
+				{"kind": "task_update", "task": 101, "activity": 2, "count": 1}
+			]
+		},
+		{
+			"keywords": [{"match": "contains", "text": "task"}],
+			"stop": true,
+			"conditions": [
+				{"kind": "task_active", "not": true, "task": 101}
+			],
+			"actions": [
+				{"kind": "task_assign", "task": 101}
+			]
+		},
+		{
+			"keywords": [{"match": "contains", "text": "spell"}],
+			"stop": true,
+			"conditions": [
+				{"kind": "spell_scribed", "spell": 200}
+			],
+			"actions": [
+				{"kind": "say", "form": "say", "text": "You know it."}
+			]
+		}
+	],
+	"trade": []
+}

@@ -1,0 +1,4 @@
+# Slice H5-5c, live: the player idles in @Z1@ while host_zones.sh kills the host (kill -9): the link goes, so this run
+# ends with the link closed before its last line (not a pass).
+zone @Z1@
+wait 240

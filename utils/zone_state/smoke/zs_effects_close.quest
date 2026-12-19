@@ -1,0 +1,27 @@
+# Slice WC review fix (docs/server/zone-state.md 16.13): Object::Close with an item still in the world container.
+# The item goes back to the inventory and the emptied container is written back (stock left its object_contents row
+# behind). zs_effects.sh checks the rows after the close, then kills the zone with kill -9 during the last wait (it
+# reads the pid from "#zonestate effects"); zs_effects_reopen.quest checks the same character finds the container empty
+# after the restart. zs_effects.sh fills in @ZONE@, @X@ @Y@ @Z@ and @ITEM@; this quest never reaches its end.
+zone @ZONE@
+wait 8
+goto @X@ @Y@ @Z@
+wait 2
+say #summonitem @ITEM@
+wait 2
+expect-item @ITEM@
+say #zonestate container open
+wait 2
+expect-chat zonestate container open
+say #zonestate container put 0
+wait 2
+expect-chat zonestate container put done
+say #zonestate container show
+wait 2
+expect-chat holds 1 item(s)
+say #zonestate container close
+wait 2
+expect-chat zonestate container close done
+say #zonestate effects 0 5
+wait 300
+camp

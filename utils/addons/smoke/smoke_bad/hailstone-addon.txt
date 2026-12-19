@@ -1,0 +1,6 @@
+hailstone-addon 1
+name smoke_bad
+kind server
+version 1.0.0
+description Runs past its time when asked: the host disables it and the zone goes on.
+caps commands

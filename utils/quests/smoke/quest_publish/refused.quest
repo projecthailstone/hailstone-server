@@ -1,0 +1,6 @@
+# Quest data slice Q5, live: an invalid quest draft refuses the whole apply. Played by quest_publish.sh, which also
+# finds the quest's name in the answer and checks that nothing was journaled or published.
+stop-on-fail
+say #content apply
+wait 10
+expect-chat Content not applied

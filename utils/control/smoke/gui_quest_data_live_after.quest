@@ -1,0 +1,8 @@
+# gui_quest_data_live.sh, after the revert is published and live: the greeting is as it was (@OLD@ is a literal piece
+# of its reply, taken from the document before the edit).
+stop-on-fail
+zone @ZONE@
+wait 3
+hail @NPC@
+wait 3
+expect-chat @OLD@

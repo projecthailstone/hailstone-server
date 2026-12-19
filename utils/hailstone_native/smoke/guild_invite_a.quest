@@ -1,0 +1,29 @@
+# Guild invitations across zones (docs/server/hailstone-native.md section 6, slice N3), the inviter A.
+# Played at the same time as guild_invite_b.quest by guild_invites.sh, which fills in @B@ (the invitee), @C@ (a
+# character that is offline meanwhile) and @GUILD@ (A's guild; A is its leader or has the invite permission).
+# A is in @ZONE_A@, B in @ZONE_B@ (another zone). A GM of status 255, so the cleanup can use #guild.
+stop-on-fail
+zone @ZONE_A@
+# B logs in meanwhile and leaves its guild, if any.
+wait 45
+# 1. Accept: B joins at the offered rank (8); A is told.
+guild-invite @B@
+expect-chat has joined the guild
+# B leaves the guild itself (guild_invite_b.quest) before the next invitation.
+wait 25
+# 2. Decline.
+guild-invite @B@
+expect-chat declined the guild invite
+wait 10
+# 3. B zones between the invitation and its answer: world still holds the invitation, so the accept counts.
+guild-invite @B@
+# B's zone change takes a while before it accepts.
+wait 25
+expect-chat has joined the guild
+wait 15
+# 4. Not online.
+guild-invite @C@
+expect-chat is not online
+# 5. Not a player at all.
+guild-invite Nobodyhereatall
+expect-chat is not online

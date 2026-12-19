@@ -1,0 +1,28 @@
+# Slice S5-11: the fresh @ZONE@ after zs_items_drop.quest. zs_items.sh fills in @ZONE@, @OTHER@, @ITEM@ and @COUNT@
+# (1 with ZoneState:PersistGroundItems on: the item is still there; 0 with it off: gone, as in stock EQEmu). With
+# @PICK@ "" (rule on) the item is picked up once: it is in the bags, off the ground, and still off the ground after one
+# more zone restart; with "# " (rule off) those steps are skipped.
+zone @ZONE@
+wait 8
+say zs_items count
+wait 2
+expect-chat zs_items count @COUNT@
+@PICK@pickup
+@PICK@wait 2
+@PICK@expect-item @ITEM@
+@PICK@say zs_items count
+@PICK@wait 2
+@PICK@expect-chat zs_items count 0
+@PICK@zone @OTHER@
+@PICK@wait 5
+@PICK@say #zoneshutdown zone @ZONE@
+@PICK@wait 15
+@PICK@zone @ZONE@
+@PICK@wait 8
+@PICK@say zs_items count
+@PICK@wait 2
+@PICK@expect-chat zs_items count 0
+say zs_items clean
+wait 2
+expect-chat zs_items clean: 0 left
+camp

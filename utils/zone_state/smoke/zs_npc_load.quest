@@ -1,0 +1,19 @@
+# Zone state, slice S5-3, after zs_npc.quest: the zone booted fresh (new uid era, the spawn points' loot rolled again,
+# no quest NPC); zone_state/zs_npc_a is loaded into it in place. zs_npc.sh reads the "chat:" lines: the NPCs with the
+# entity variable zs_npc before and after the load, each section against the file, and verify.
+zone @ZONE@
+wait 8
+say #zonestate npc var zs_npc
+wait 2
+say #zonestate load zs_npc_a
+wait 5
+expect-chat zonestate load done
+say #zonestate npc var zs_npc
+wait 2
+expect-chat zonestate npc
+say #zonestate diff zs_npc_a
+wait 3
+say #zonestate verify
+wait 4
+expect-chat zonestate verify passed
+camp

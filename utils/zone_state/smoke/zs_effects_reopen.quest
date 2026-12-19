@@ -1,0 +1,17 @@
+# Slice WC review fix: the fresh @ZONE@ after zs_effects_close.quest's kill -9. The same character reopens the world
+# container: the item it closed back into its inventory is not in the container a second time. zs_effects.sh then
+# checks the item is in the inventory once and object_contents has no row of the container. zs_effects.sh fills in
+# @ZONE@, @X@ @Y@ @Z@.
+zone @ZONE@
+wait 8
+goto @X@ @Y@ @Z@
+wait 2
+say #zonestate container open
+wait 2
+expect-chat zonestate container open
+say #zonestate container show
+wait 2
+expect-chat holds 0 item(s)
+say #zonestate container close
+wait 2
+camp

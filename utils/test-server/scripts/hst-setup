@@ -1,0 +1,150 @@
+#!/usr/bin/env bash
+# One-time setup of the runtime directory and database, run inside hailstorm-server:
+#   docker compose exec server hst-setup
+# Adapted from hailstone-test-server/scripts/hts-setup. Each step is skipped
+# when its result already exists, so it is safe to re-run. The database is
+# normally seeded beforehand from hts (see README.md); an empty database falls
+# back to a fresh PEQ import.
+set -euo pipefail
+cd /server
+
+sql() { mariadb -h db -u"$DB_USER" -p"$DB_PASSWORD" "$DB_NAME" "$@"; }
+say() { printf '\n== %s\n' "$*"; }
+
+[ -x /src/build/bin/world ] || { echo "no build: run hst-build first" >&2; exit 1; }
+
+say "runtime layout"
+mkdir -p assets/patches assets/opcodes logs shared
+# --- hs-node bin (D5-4b): hs-node runs the server from bin/, so bin/ must have hs-node and zonehost. A bin link that
+# has them (the build hs-cutover checked, e.g. /src/.worktrees/step5/build/bin) is kept; HS_BIN names another build.
+hs_bin=${HS_BIN:-}
+if [ -z "$hs_bin" ] && [ -L bin ] && [ -x bin/hs-node ] && [ -x bin/zonehost ]; then
+	hs_bin=$(readlink bin)
+fi
+ln -sfn "${hs_bin:-/src/build/bin}" bin
+if ! [ -x bin/hs-node ] || ! [ -x bin/zonehost ]; then
+	echo "bin -> $(readlink bin) has no hs-node or zonehost: build them, or HS_BIN=/src/.worktrees/<name>/build/bin hst-setup" >&2
+	exit 1
+fi
+# --- end hs-node bin (D5-4b)
+for f in patch_RoF.conf patch_RoF2.conf patch_SoD.conf patch_SoF.conf patch_Titanium.conf patch_UF.conf patch_TOB.conf \
+         opcodes.conf mail_opcodes.conf; do
+	[ -f "/src/utils/patches/$f" ] || continue
+	dir=assets/patches; case $f in *opcodes.conf) dir=assets/opcodes ;; esac
+	ln -sfn "/src/utils/patches/$f" "$dir/$f"
+done
+for f in login_opcodes.conf login_opcodes_sod.conf; do
+	ln -sfn "/src/loginserver/login_util/$f" "assets/opcodes/$f"
+done
+[ -d quests/.git ] || { echo "quests/ is missing (see README.md)" >&2; exit 1; }
+ln -sfn quests/plugins plugins
+ln -sfn quests/lua_modules lua_modules
+[ -d maps/base ] || { mkdir -p maps && unzip -q -o /downloads/maps.zip -d maps; }
+install -m 755 /downloads/spire/spire-linux-amd64 spire
+
+say "eqemu_config.json"
+if [ ! -f eqemu_config.json ]; then
+	jq -n \
+		--arg addr "$SERVER_ADDRESS" --arg longname "$SERVER_LONGNAME" --arg shortname "$SERVER_SHORTNAME" \
+		--arg key "$WORLD_KEY" --arg db "$DB_NAME" --arg user "$DB_USER" --arg pass "$DB_PASSWORD" \
+		--argjson minzones "${MIN_ZONE_PROCESSES:-5}" '
+	{ server: {
+		zones: { defaultstatus: "0", ports: { low: "7100", high: "7109" } },
+		database:   { host: "db", port: "3306", username: $user, password: $pass, db: $db },
+		qsdatabase: { host: "db", port: "3306", username: $user, password: $pass, db: $db },
+		ucs: { port: "7778", host: $addr },
+		world: {
+			loginserver1: { account: "", password: "", legacy: "0", host: "127.0.0.1", port: "5998" },
+			tcp:    { ip: "0.0.0.0", port: "9001" },
+			telnet: { ip: "0.0.0.0", port: "9000", enabled: "true" },
+			key: $key, shortname: $shortname, longname: $longname,
+			address: $addr, localaddress: $addr
+		},
+		files: { opcodes: "assets/opcodes/opcodes.conf", mail_opcodes: "assets/opcodes/mail_opcodes.conf" },
+		directories: {
+			patches: "assets/patches/", opcodes: "assets/opcodes/", maps: "maps/", quests: "quests/",
+			plugins: "plugins/", lua_modules: "lua_modules/", logs: "logs/", shared_memory: "shared/"
+		}
+	  },
+	  "web-admin": {
+		launcher: { isRunning: false, minZoneProcesses: 0 },
+		quests: { hotReload: true },
+		serverCodePath: "/src/"
+	  },
+	  spire: { http_port: 3000, launcher_start: false, disable_auto_updates: true }
+	}' > eqemu_config.json
+fi
+
+say "login.json"
+if [ ! -f login.json ]; then
+	jq --arg db "$DB_NAME" --arg user "$DB_USER" --arg pass "$DB_PASSWORD" '
+		.database = { host: "db", port: "3306", db: $db, user: $user, password: $pass }
+		| .client_configuration.titanium_opcodes = "assets/opcodes/login_opcodes.conf"
+		| .client_configuration.sod_opcodes = "assets/opcodes/login_opcodes_sod.conf"' \
+		/src/loginserver/login_util/login.json > login.json
+fi
+
+# --- hs-node (D5-4b): hailstorm.json's node block (hs-node runs the server), the zone hosts and world's fence.
+# Written by hs-cutover from hailstone-server/utils/node/cutover/cutover.json; only when hailstorm.json has no node block yet.
+say "hailstorm.json (hs-node's process table)"
+[ -f hailstorm.json ] || echo '{}' > hailstorm.json
+if ! jq -e 'has("node")' hailstorm.json >/dev/null; then
+	hs_sets=$(cat <<'HS_SETS_JSON'
+[
+	{"path": ["control", "host_port"], "value": 3011},
+	{"path": ["control", "host_listen"], "value": "127.0.0.1"},
+	{"path": ["zone_host", "defaults", "control"], "value": "127.0.0.1:3011"},
+	{"path": ["zone_host", "hosts", "1"], "value": {"machine": "hst", "address": "@SERVER_ADDRESS@", "local_address": "@LOCAL_ADDRESS@"}},
+	{"path": ["zone_host", "hosts", "2"], "value": {"machine": "hst", "address": "@SERVER_ADDRESS@", "local_address": "@LOCAL_ADDRESS@"}},
+	{"path": ["world", "leader", "fence"], "value": true},
+	{"path": ["node"], "value": {"id": "hst", "machine": "hst", "control": ["127.0.0.1:3011"], "ports": "7000-7099", "block": 25, "spare_blocks": 1, "hang_kill_ms": 3000, "crash_limit": 3, "crash_window_s": 300, "log_days": 14, "processes": [
+		{"name": "login", "bin": "bin/loginserver"},
+		{"name": "world", "bin": "bin/world", "ready_tcp": "127.0.0.1:9001", "stop_timeout_s": 30},
+		{"name": "ucs", "bin": "bin/ucs", "after": ["world"]},
+		{"name": "hs-control", "bin": "/bin/sh", "args": ["-c", "exec bin/hs-control --listen \"$(hostname -i | awk '{print $1}')\""], "ready_tcp": "127.0.0.1:3011", "stop_timeout_s": 15},
+		{"name": "zonehost-1", "bin": "bin/zonehost", "kind": "zonehost", "args": ["--host", "1", "--ports", "{ports}"], "ports": "block", "watchdog": true, "after": ["world"], "stop_timeout_s": 120},
+		{"name": "zonehost-2", "bin": "bin/zonehost", "kind": "zonehost", "args": ["--host", "2", "--ports", "{ports}"], "ports": "block", "watchdog": true, "after": ["world"], "stop_timeout_s": 120},
+		{"name": "spire", "bin": "spire", "args": ["http:serve", "--port", "3000"]}
+	]}}
+]
+HS_SETS_JSON
+)
+	hs_tmp=$(mktemp)
+	jq --arg addr "$SERVER_ADDRESS" --argjson sets "$hs_sets" '
+		reduce ($sets[] | .value |= walk(if . == "@SERVER_ADDRESS@" or . == "@LOCAL_ADDRESS@" then $addr else . end)) as $s
+			(.; setpath($s.path; $s.value))' hailstorm.json > "$hs_tmp"
+	cat "$hs_tmp" > hailstorm.json
+	rm -f "$hs_tmp"
+fi
+# --- end hs-node (D5-4b)
+
+say "database"
+until sql -e 'select 1' >/dev/null 2>&1; do echo "waiting for db"; sleep 2; done
+if [ "$(sql -N -e 'show tables' | wc -l)" -eq 0 ]; then
+	echo "empty database: importing a fresh PEQ dump (not the hts copy)"
+	tmp=$(mktemp -d)
+	unzip -q /downloads/peq-dump.zip -d "$tmp"
+	(cd "$tmp/peq-dump" && sql -e 'source create_all_tables.sql')
+	rm -rf "$tmp"
+	sql -e 'source /src/loginserver/login_util/login_schema.sql'
+fi
+sql -N -e 'select version, custom_version from db_version' | sed 's/^/db_version before: /'
+bin/world database:updates
+sql -N -e 'select version, custom_version from db_version' | sed 's/^/db_version after:  /'
+
+say "shared memory + zone data injection"
+bin/shared_memory > logs/setup-shared_memory.log 2>&1
+(timeout 180 bin/zone > logs/setup-zone.log 2>&1 &)
+for _ in $(seq 180); do grep -q "Entering sleep mode" logs/setup-zone.log 2>/dev/null && break; sleep 1; done
+pkill -x zone || true
+
+say "spire admin + test login account"
+./spire spire:init "$SPIRE_ADMIN_USER" "$SPIRE_ADMIN_PASSWORD" || true
+# TEST_ACCOUNT goes into SQL below: allow only a plain account name.
+[[ "$TEST_ACCOUNT" =~ ^[A-Za-z0-9_]{1,30}$ ]] || { echo "TEST_ACCOUNT must be letters, digits or _" >&2; exit 1; }
+if [ "$(sql -N -e "select count(*) from login_accounts where account_name='$TEST_ACCOUNT'")" -eq 0 ]; then
+	bin/loginserver login-user:create "$TEST_ACCOUNT" "$TEST_PASSWORD"
+fi
+
+touch .setup-done
+say "done: docker compose restart server   (starts hs-node, which runs login, world, ucs, the zone hosts, hs-control and Spire)"

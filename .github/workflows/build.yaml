@@ -1,0 +1,263 @@
+name: Build
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+jobs:
+  linux:
+    name: Linux
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          fetch-depth: 0 # the servertalk ABI check compares with the change's base commit
+
+      - name: Setup ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ${{ runner.os }}-ccache
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential ninja-build ccache uuid-dev
+
+      - name: Restore vcpkg Cache
+        uses: actions/cache@v5
+        with:
+          path: |
+            build/vcpkg_installed
+            submodules/vcpkg/downloads
+          key: ${{ runner.os }}-vcpkg-${{ hashFiles('vcpkg.json') }}
+          restore-keys: |
+            ${{ runner.os }}-vcpkg-${{ hashFiles('vcpkg.json') }}-
+            ${{ runner.os }}-vcpkg-
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DEQEMU_BUILD_TESTS=ON \
+            -DEQEMU_BUILD_LOGIN=ON \
+            -DEQEMU_BUILD_LUA=ON \
+            -DEQEMU_BUILD_CLIENT_FILES=ON
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Test
+        run: utils/scripts/hs_test_offline.sh
+
+      # Zone hosts (docs/server/zone-hosts.md slice H5-1): no unclassified writable global and no unlisted
+      # off-thread site in the zone program; the guard scripts' own tests.
+      - name: Zone host guards
+        run: |
+          python3 utils/scripts/hs_offthread.py --check
+          python3 utils/scripts/hs_globals.py --build build --check
+          python3 -m unittest discover -s utils/scripts/tests -p 'test_hs_*.py'
+
+      # Migrations and DDL run by code (docs/server/hot-patch-ops.md 5.3-5.4, slice D5-3b): every custom migration
+      # passes its phase's rules (utils/scripts/migration_lint_allow.txt excuses old ones), replaced_tables.txt is what
+      # a fresh scan of the code gives, and every DDL statement in the code is in the EnsureDdl registry
+      # (utils/scripts/engine_ddl_allow.txt) and passes the expand rules. Their tests run in "Zone host guards" above.
+      - name: Migration and DDL linters
+        run: |
+          python3 utils/scripts/migration_lint.py replaced --check
+          python3 utils/scripts/migration_lint.py --track all
+          python3 utils/scripts/engine_ddl_lint.py
+
+      # Servertalk ABI (docs/server/hot-patch-ops.md 4.2, slice D5-2a): since the change's base, no struct in
+      # common/servertalk.h moved, shrank or lost a field while the two windows overlap, and none grew without a
+      # SERVERTALK_VERSION bump (known grown structs: utils/scripts/struct_abi_known.txt); payloads from other headers
+      # and the frozen login-link structs and ServerOPs: utils/scripts/struct_abi_rules.txt
+      - name: Servertalk ABI
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            python3 utils/scripts/struct_abi.py "$BASE" HEAD
+          else
+            echo "no base commit to compare with (a new branch): skipped"
+          fi
+
+      # Content layout (docs/server/hot-patch-ops.md 4.5 item 1, slice D5-2b): common/content_layout_hash.h is the
+      # layout of EQ::ItemData and SPDat_Spell_Struct (and the structs they hold) as this commit has them, so a field
+      # moved or retyped without a size change still changes the content build hash
+      - name: Content layout hash
+        run: python3 utils/scripts/struct_abi.py content-layout --check common/content_layout_hash.h
+
+  # Zone hosts under ThreadSanitizer (docs/server/zone-hosts.md slices H5-2 and H5-5b), on every change to what
+  # builds the zone host, the unit tests or the TSan setup (TSAN_PATHS: zone/, common/, libs/ (Lua, luabind), tests/,
+  # hs-control/ and hs-node/ (linked into the tests), cmake/, submodules, the top-level CMakeLists.txt and
+  # CMakePresets.json, vcpkg.json, tsan.supp and the gate's scripts): every unit test in a TSan build (utils/scripts/hs_tsan_tests.sh; ZoneHostTest runs three stand-in
+  # zones on threads of one host, with stop, start and 50 cycles), and the TSan zone host (bin/zonehost) built and
+  # started far enough to parse its command line. The live host run (3 zones with playprobe clients, reloads, /find,
+  # WebSocket subscribers, stop and start; then 20 zones) needs the database, world and game files: the
+  # tsan-host job below, on the test machine's runner.
+  tsan:
+    name: TSan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Changes to the zone host or the TSan setup
+        id: changed
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          TSAN_PATHS: >-
+            zone common libs tests hs-control hs-node cmake submodules CMakeLists.txt CMakePresets.json vcpkg.json
+            utils/scripts/tsan.supp utils/scripts/hs_tsan_tests.sh utils/scripts/hs_ci_paths.py
+            .github/workflows/build.yaml
+        # TSAN_PATHS unquoted: one argument per path
+        run: python3 utils/scripts/hs_ci_paths.py "$BASE" HEAD $TSAN_PATHS >> "$GITHUB_OUTPUT"
+
+      - name: Setup ccache
+        if: steps.changed.outputs.run == 'true'
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ${{ runner.os }}-ccache-tsan
+
+      - name: Install dependencies
+        if: steps.changed.outputs.run == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential ninja-build ccache uuid-dev
+          # TSan's shadow memory does not fit the runner kernel's default 32 random mmap bits
+          sudo sysctl -w vm.mmap_rnd_bits=28
+
+      - name: Restore vcpkg Cache
+        if: steps.changed.outputs.run == 'true'
+        uses: actions/cache@v5
+        with:
+          path: |
+            build-tsan/vcpkg_installed
+            submodules/vcpkg/downloads
+          key: ${{ runner.os }}-vcpkg-tsan-${{ hashFiles('vcpkg.json') }}
+          restore-keys: |
+            ${{ runner.os }}-vcpkg-tsan-
+
+      - name: TSan unit tests and the TSan zone host
+        if: steps.changed.outputs.run == 'true'
+        env:
+          BUILD_JOBS: 4
+          HS_VCPKG_TOOLCHAIN: ${{ github.workspace }}/submodules/vcpkg/scripts/buildsystems/vcpkg.cmake
+          HS_VCPKG_INSTALLED: ${{ github.workspace }}/build-tsan/vcpkg_installed
+          HS_VCPKG_MANIFEST_INSTALL: 'ON'
+          HS_TSAN_TARGETS: tests zone
+        run: |
+          utils/scripts/hs_test_offline.sh --tsan
+          # the TSan runtime starts the host binary (a bad block is refused before any database or thread)
+          out=$(build-tsan/bin/zonehost --host ci --ports 7050 2>&1 || true)
+          echo "$out"
+          echo "$out" | grep -q -- '--ports' || { echo "the TSan zonehost did not answer its command line"; exit 1; }
+          ! echo "$out" | grep -q 'ThreadSanitizer'
+
+  # The live TSan host run (docs/server/zone-hosts.md H5-5b; utils/hosts/smoke/h5_5b.sh) on a self-hosted runner on
+  # the test machine (labels self-hosted, hailstorm-tsan; docker, the server container and playprobe there). Off
+  # until the owner sets the repository variable HS_TSAN_HOST_RUNNER to true (step5-plan.md section 5). Variables:
+  # HS_TSAN_HOST_LOGIN (playprobe's HOST[:PORT]), HS_TSAN_HOST_SRC (this checkout's path inside the container); the
+  # account is a GM test account in the secrets HS_PROBE_USER, HS_PROBE_PASS, HS_PROBE_CHAR; the content edit and
+  # restore need HS_CONTENT_MARIADB (the client command for the content database).
+  # The runner can `docker exec` into the test server's container, so it runs only code from this repository: a push
+  # here, or a pull request whose branch is in this repository. A pull request from a fork never reaches it (once the
+  # repository is public anyone can open one; step5-plan.md section 5 row 13).
+  tsan-host:
+    name: TSan zone host (live)
+    needs: tsan
+    if: >-
+      vars.HS_TSAN_HOST_RUNNER == 'true' &&
+      (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: [self-hosted, hailstorm-tsan]
+    timeout-minutes: 240
+    steps:
+      # the runner's work folder must be under the server checkout on the test machine, so the server container sees this
+      # checkout (under /src); HS_TSAN_HOST_SRC is its path there
+      - name: Checkout source
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Changes to the zone host, the TSan setup or the run
+        id: changed
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          TSAN_PATHS: >-
+            zone common libs tests hs-control hs-node cmake submodules CMakeLists.txt CMakePresets.json vcpkg.json
+            utils/scripts/tsan.supp utils/scripts/hs_tsan_tests.sh utils/scripts/hs_ci_paths.py
+            .github/workflows/build.yaml utils/hosts/smoke utils/content_registry/smoke
+            utils/scripts/hs_tsan_report.py utils/scripts/hs_ws_log.py
+        run: python3 utils/scripts/hs_ci_paths.py "$BASE" HEAD $TSAN_PATHS >> "$GITHUB_OUTPUT"
+
+      - name: TSan host run (3 zones with clients, then 20 zones)
+        if: steps.changed.outputs.run == 'true'
+        env:
+          SRC: ${{ vars.HS_TSAN_HOST_SRC }}
+          MARIADB: ${{ secrets.HS_CONTENT_MARIADB }}
+          H5_5B_LOGS: ${{ runner.temp }}/h5_5b
+          # values reach the script as environment only, never pasted into it (a quote or $ in a password stays as it is)
+          PROBE_LOGIN: ${{ vars.HS_TSAN_HOST_LOGIN }}
+          PROBE_USER: ${{ secrets.HS_PROBE_USER }}
+          PROBE_PASS: ${{ secrets.HS_PROBE_PASS }}
+          PROBE_CHAR: ${{ secrets.HS_PROBE_CHAR }}
+        run: |
+          mkdir -p "$H5_5B_LOGS"
+          utils/hosts/smoke/h5_5b.sh "$PROBE_LOGIN" "$PROBE_USER" "$PROBE_PASS" "$PROBE_CHAR"
+
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    env:
+      VCPKG_DOWNLOADS: ${{ github.workspace }}\submodules\vcpkg\downloads
+      VCPKG_BINARY_SOURCES: 'clear;files,${{ github.workspace }}\vcpkg_archives,readwrite'
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Enable long paths
+        run: git config --global core.longpaths true
+
+      - name: Setup MSVC environment
+        uses: TheMrMilchmann/setup-msvc-dev@v4
+        with:
+          arch: x64
+
+      - name: Restore vcpkg Cache
+        uses: actions/cache@v5
+        with:
+          path: |
+            ${{ env.VCPKG_DOWNLOADS }}
+            ${{ github.workspace }}/vcpkg_archives
+          key: ${{ runner.os }}-vcpkg-${{ hashFiles('vcpkg.json') }}
+          restore-keys: |
+            ${{ runner.os }}-vcpkg-
+
+      - name: Configure
+        shell: pwsh
+        run: |
+          cmake -S . -B build -G "Visual Studio 18 2026" -A x64 `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DEQEMU_BUILD_TESTS=ON `
+            -DEQEMU_BUILD_LOGIN=ON `
+            -DEQEMU_BUILD_LUA=ON `
+            -DEQEMU_BUILD_ZLIB=ON `
+            -DEQEMU_BUILD_CLIENT_FILES=ON
+
+      - name: Build
+        shell: pwsh
+        run: cmake --build build --config Release --target ALL_BUILD -- /m
+
+      - name: Test
+        working-directory: build
+        run: ./bin/Release/tests.exe

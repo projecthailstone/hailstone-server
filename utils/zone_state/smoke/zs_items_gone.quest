@@ -1,0 +1,20 @@
+# Slice S5-11: a persisted dropped item whose hs_ground_items row is gone. The zone boots and loads the item from its
+# row; zs_items.sh then deletes the row (zs_items_take_row.sql, as another owner of the zone or an admin would) once
+# this quest's "zs_items count 1" shows in the log, during the wait below. The pickup is refused before anything else
+# happens ("That item is no longer there."), the item is not handed out, and the object leaves the ground. zs_items.sh
+# fills in @ZONE@ and @ITEM@.
+zone @ZONE@
+wait 8
+say zs_items count
+wait 2
+expect-chat zs_items count 1
+wait 10
+pickup
+wait 2
+expect-chat That item is no longer there.
+expect-no-item @ITEM@
+wait 3
+say zs_items count
+wait 2
+expect-chat zs_items count 0
+camp

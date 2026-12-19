@@ -1,0 +1,24 @@
+# Slice S5-14 live test (docs/server/zone-state.md 13), character B: enters @ZONE@ once process 2 owns it.
+# Played by playprobe (--quest), a GM of status 255; s5_14_routing.sh fills in @ZONE@, @A@ and @B@ and starts it once
+# world logged process 2 as the zone's owner.
+#  1. B's zone-in lands on the owner: process 2 says it is the owner (world's zone.owner_changed);
+#  2. B's own tell and signal reach B (world routes them to the owner, where B is);
+#  3. B's tell and signal to A go to the owner too, where A is not: A (on process 1) sees neither (s5_14_a.quest).
+stop-on-fail
+zone @ZONE@
+wait 5
+say #zonestate owner
+wait 2
+expect-chat is the owner
+say s514 signal @B@
+wait 5
+expect-chat s514 signal 5140 seen by @B@
+say s514 tell @B@
+wait 5
+expect-chat s514 tell to @B@
+say s514 tell @A@
+wait 3
+say s514 signal @A@
+wait 5
+expect-no-chat s514 signal 5140 seen by @A@
+camp

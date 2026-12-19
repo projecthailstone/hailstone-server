@@ -1,0 +1,4 @@
+# Character online leases, slice W5-4a: the first session of leases.sh's second-login checks. It stays in game until
+# world drops it (the second login) or the probe's time runs out. Played by playprobe (--quest).
+wait 80
+camp

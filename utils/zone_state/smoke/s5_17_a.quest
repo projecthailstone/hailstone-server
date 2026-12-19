@@ -1,0 +1,58 @@
+# Slice S5-17 live test (docs/server/zone-state.md 7), the GM: a fight that moves between zone hosts.
+# Played by playprobe (--quest), a GM of status 255; s5_17_move.sh fills in @ZONE@ and @WAIT@ and runs each move when
+# it sees the "s517 PHASE" line before it (the probe waits @WAIT@ seconds there).
+#  1. the fight: an invulnerable quest NPC on the GM and its pet; a quest timer on the NPC, paused (disabled)
+#  2. phase abort: a move with fault refuse_format; the zone stays on the source; the NPC still fights
+#  3. phase move: the move with a tell and a cross-zone signal injected in the freeze; the GM sees a loading screen
+#     and is back in the same place; the NPC still on the GM and the pet; the paused timer still paused
+#  4. phase back: the move back in bytes mode (the other mode's timings); the NPC still engaged
+stop-on-fail
+zone @ZONE@
+wait 5
+say #reload quest
+wait 6
+say s517 setup
+wait 4
+expect-chat s517 setup done
+say #zonestate qtimer s517 600 pause
+wait 2
+expect-chat qtimer s517 on
+say #zonestate timers
+wait 2
+say s517 check
+wait 2
+expect-chat engaged 1
+say #zonestate owner
+wait 2
+say s517 phase abort
+wait @WAIT@
+say #zonestate owner
+wait 2
+say s517 check
+wait 2
+expect-chat engaged 1
+say s517 phase move
+wait @WAIT@
+say s517 invul
+wait 2
+say #zonestate owner
+wait 2
+say s517 check
+wait 2
+expect-chat engaged 1
+say #zonestate timers
+wait 2
+say #zonestate move
+wait 2
+say s517 phase back
+wait @WAIT@
+say s517 invul
+wait 2
+say s517 check
+wait 2
+expect-chat engaged 1
+say #zonestate timers
+wait 2
+say s517 phase done
+wait 2
+camp

@@ -1,0 +1,39 @@
+# keepalived as a container of the control stack (docs/server/hot-patch-ops.md 10.1, world-ha.md 11.1; slice
+# W5-10). Rendered by render.sh from @ENV_FILE@; merge it into the control stack's compose file (or pass it as a second
+# -f file). Not verified yet (D5-15, a second machine): host networking on Docker 29, and the image (Ubuntu 24.04 plus
+# `apt-get install keepalived iproute2`; keepalived is in no Hailstorm image today). runbook-world-ha.md 2 prefers
+# keepalived on the host (way A) until D5-15 has tried this.
+#
+# keepalived on the host instead (the package, HS_CONTROL_CONTAINER set): this file is not needed.
+#
+# The container does NOT share the control container's pid namespace: when that container stops or is recreated the
+# kernel SIGKILLs every process in its namespace, and a SIGKILLed keepalived leaves the address on the interface (the
+# same address on two machines once the other world leads). Without /proc of world's processes the check runs with
+# --proc off (HS_LEADER_CHECK_ARGS) and sees a killed leader by its heartbeat, under 3 s old; with two machines the
+# standby's 8 s wait is the longer one anyway. The command also removes an address a SIGKILLed keepalived left
+# before it starts.
+services:
+  keepalived:
+    image: @KEEPALIVED_IMAGE@
+    # the VRRP address goes on the machine's own interface
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+      - NET_BROADCAST
+      - NET_RAW
+    restart: unless-stopped
+    depends_on:
+      - @CONTROL_SERVICE@
+    volumes:
+      - ./keepalived/keepalived.conf:/etc/keepalived/keepalived.conf:ro
+      - ./keepalived/hs-leader-check:/etc/keepalived/hs-leader-check:ro
+      - ./keepalived/hs-keepalived-notify:/etc/keepalived/hs-keepalived-notify:ro
+      - ./keepalived/leader-check.env:/etc/keepalived/leader-check.env:ro
+      # the notify script's state file, read on the host as /run/hs-keepalived/state (as with keepalived on the host)
+      - /run/hs-keepalived:/run/hs-keepalived
+      # hs-node and the eqemu_config.json with the player DB's account, read-only
+      - @SERVER_DIR@:/server:ro
+    command:
+      - sh
+      - -c
+      - ip addr del @VIP@ dev @INTERFACE@ 2>/dev/null; exec keepalived --dont-fork --log-console --log-detail -f /etc/keepalived/keepalived.conf

@@ -1,0 +1,11 @@
+# A's part of guild_accept_forge.quest (slice N3): stand in the zone, invite C at rank 8, remove C, invite C again.
+stop-on-fail
+zone @ZONE_A@
+wait 75
+guild-invite @C@
+wait 30
+say #guild set @C@ 0
+# The second invitation, which C lets lapse.
+wait 10
+guild-invite @C@
+wait 60

@@ -1,0 +1,8 @@
+# Slice S5-13b live test, the moved case (docs/server/zone-state.md 16.16): the GM enters @ZONE@ and spins the zone
+# thread for @HANG@ s; while it spins (after its lease lapsed) s5_13b_retake.sh moves the zone's epoch in SQL, so the
+# zone finds its row moved after the tick and stops (abandon). The GM's link ends with the zone: nothing is expected
+# after the hang (the script reads the zone's own output).
+zone @ZONE@
+wait 5
+say #zonestate hang @HANG@
+wait @HANG_WAIT@

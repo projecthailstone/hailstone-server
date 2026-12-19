@@ -1,0 +1,22 @@
+# Client resume, slice C5-4b with the resume engine (ENGINE=1, after C5-4c): W watches S (reconnect_engine.quest)
+# through its four resumes: S stays in the group and nobody hears "has gone linkdead" until S's last blackout outlasts
+# the window. @QUIET@ covers the four resumes; @LOUD@ the last blackout and the hold's end. Played by playprobe
+# (--quest), a GM of status 255.
+zone @ZONE@
+goto @X@ @Y@ @Z@
+say #reload quest
+wait 6
+group-wait-invite
+group-answer yes
+expect-group-member @S@
+say c54b reset @S@
+expect-chat c54b reset @S@
+wait @QUIET@
+expect-no-chat has gone linkdead
+expect-group-member @S@
+say c54b counts @S@
+expect-chat c54b counts @S@ enter 0 connect 0 disconnect 0
+wait @LOUD@
+expect-chat has gone linkdead
+expect-no-group-member @S@
+camp

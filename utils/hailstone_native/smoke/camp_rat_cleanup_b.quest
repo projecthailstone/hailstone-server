@@ -1,0 +1,5 @@
+# Slice N8b, live, after step 1, character B (a GM): the NPC step 1 spawned goes (for information only: A's
+# linkdead self may have killed it).
+zone qeynos2
+near Camp_Forge_Rat
+say #depop

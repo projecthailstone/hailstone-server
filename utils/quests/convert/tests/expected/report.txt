@@ -1,0 +1,59 @@
+scripts: 34; NPC scripts with say or trade: 31
+  entirely data:                              10   32.3%
+  say and trade data, other Lua kept:          3    9.7%
+  say or trade data, the other kept Lua:       1    3.2%
+  nothing converts:                           17   54.8%
+handlers: say 11 of 22 convert (50.0%), trade 5 of 12 (41.7%)
+why handlers stay Lua:
+       1  say: an if/elseif chain followed by more statements
+       1  say: local variable
+       1  say: numfor statement
+       1  say: qglobal compared with P.n by ~= (the data compares ne as text)
+       1  say: qglobal compared without P.n to a number or by order
+       1  say: reply longer than 999 bytes
+       1  say: reply text is not a literal or template
+       1  say: test calls HasItem
+       1  say: test reads the global FindTomer
+       1  say: text has bytes outside printable ASCII
+       1  say: two keyword tests joined by and
+       1  trade: a faction local tested after an earlier rule changed the faction
+       1  trade: a qglobal tested after an earlier rule cleared the event's copy
+       1  trade: an if inside a hand-in branch
+       1  trade: conditions mixed between hand-ins
+       1  trade: else branch in trade
+       1  trade: hand-ins joined by and (a partial hand-in uses up the first one's items)
+       1  trade: plugin.try_tome_handins (kept as Lua: a trade rule cannot run on every trade)
+scripts not looked at:
+       2  not an NPC script
+       1  already uses quest data
+data      conv/Actions.lua
+data      conv/Check_Handin.lua
+data      conv/Gates.lua
+data      conv/Keywords.lua
+data+lua  conv/Nested_Gate.lua
+data      conv/Perl_Gates.lua
+data+lua  conv/Regex.lua
+data      conv/Say_Chain.lua
+data      conv/Say_Run.lua
+data      conv/Turn_In.lua
+data+lua  qeynos/Captain_Tillin.lua
+data      qeynos2/Aenia_Ghenson.lua
+none      refuse/And_Handins.lua  (trade: hand-ins joined by and (a partial hand-in uses up the first one's items))
+none      refuse/And_Keywords.lua  (say: two keyword tests joined by and)
+none      refuse/Bare_Global.lua  (say: test reads the global FindTomer)
+none      refuse/Chain_Then_More.lua  (say: an if/elseif chain followed by more statements)
+data      refuse/Class_Spelling.lua
+none      refuse/Cleared_Qglobal.lua  (trade: a qglobal tested after an earlier rule cleared the event's copy)
+none      refuse/Faction_Local.lua  (trade: a faction local tested after an earlier rule changed the faction)
+none      refuse/Latin1.lua  (say: text has bytes outside printable ASCII)
+none      refuse/Local_Var.lua  (say: local variable)
+none      refuse/Long_Reply.lua  (say: reply longer than 999 bytes)
+none      refuse/Loop.lua  (say: numfor statement)
+none      refuse/Mixed_Handin.lua  (trade: conditions mixed between hand-ins)
+none      refuse/Nested_Handin.lua  (trade: an if inside a hand-in branch)
+none      refuse/Number_Value.lua  (say: qglobal compared without P.n to a number or by order)
+none      refuse/Numeric_Ne.lua  (say: qglobal compared with P.n by ~= (the data compares ne as text))
+none      refuse/Random_Speech.lua  (say: reply text is not a literal or template)
+partial   refuse/Tome_Handins.lua  (trade: plugin.try_tome_handins (kept as Lua: a trade rule cannot run on every trade))
+none      refuse/Trade_Else.lua  (trade: else branch in trade)
+none      refuse/Unknown_Call.lua  (say: test calls HasItem)

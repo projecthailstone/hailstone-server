@@ -1,0 +1,13 @@
+# Slice H5-5b, live: @Z2@ started again on the TSan host (control FIFO `start`): the player zones into it, a spawn on
+# its new zone thread, and back to @Z1@. h5_5b.sh runs h5_5b_find.quest in @Z2@ just before it. Ends in @Z1@.
+stop-on-fail
+zone @Z1@
+zone @Z2@
+say #spawn Tsan_Back 1 5 0 1000
+wait 2
+near Tsan_Back
+kill Tsan_Back
+say #rules current
+wait 1
+expect-chat currently running rule set
+zone @Z1@

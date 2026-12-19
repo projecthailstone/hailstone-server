@@ -1,0 +1,25 @@
+# Slice N8c, live, step 1 (policy_c1.sh runs policy_edit.sql first), with a client carrying C1 (capability bit 1):
+# the rules the client plays by follow an apply without zoning (the fed policy, domain 6, not hailstone.cfg), and the
+# account status from OP_HailstoneSession (0x1442) is still held after 90 s idle (it no longer lapses after 60 s).
+# Played by the Hailstone client's playprobe (--quest), with a GM of status 255. expect-rule and
+# expect-account-status are slice-0 (N0) verbs; expect-account-status checks the status the connection gates GM
+# commands by.
+wait 3
+expect-account-status 255
+expect-no-policy vanilla = on
+say #content apply
+# world answers when the apply is done (a second or more): wait for it before the chat check
+wait 5
+expect-chat Content applied
+expect-policy vanilla = on
+expect-rule map.vanilla on
+expect-rule qol.npc_level off
+wait 90
+expect-account-status 255
+# a zone-in sends 0x1442 again; the status holds across it
+zone qeytoqrg
+wait 3
+expect-account-status 255
+expect-rule map.vanilla on
+zone qeynos2
+wait 3

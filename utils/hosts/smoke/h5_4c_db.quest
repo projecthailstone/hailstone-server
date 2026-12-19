@@ -1,0 +1,10 @@
+# Slice H5-4c, live: `#zonestate hang db 75` holds the zone thread of @ZONE@ in DB calls (SELECT SLEEP, in 5 s pieces)
+# for 75 s. The watchdog reports zone.db_stall at 10 s and does not abort at 60 s: the command returns and the zone
+# runs on. The client's link does not live through the stall (nothing acknowledges its packets for 75 s), so the quest
+# ends right after the command; h5_4c.sh reads "zonestate hang db over after" from the zone log and then plays
+# h5_4c_db_after.quest to see the zone answer again.
+stop-on-fail
+zone @ZONE@
+wait 6
+say #zonestate hang db 75
+wait 3

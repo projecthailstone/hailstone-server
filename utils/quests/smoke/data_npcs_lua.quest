@@ -1,0 +1,9 @@
+# Quest data slice Q10, live (data_npcs.sh steps 1 and 5): Captain Tillin's stock Lua (event_say and event_trade) is
+# what lists him in the Find window. The hail also loads his script before data_probe.py v1 replaces it in
+# quest_scripts (a script loads when its NPC first needs it, and would then read the stub).
+stop-on-fail
+zone qeynos
+hail Captain_Tillin
+expect-chat Spend your time wisely
+quest-npcs
+expect-quest-npc Captain_Tillin 3

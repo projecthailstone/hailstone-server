@@ -1,0 +1,142 @@
+#!/bin/bash
+# The backup container's supervisor (docs/server/hot-patch-ops.md 12.3 and 12.3.1, slice D5-10). Its jobs:
+#
+#   binary log stream   binlog_stream.sh run, kept running (restarted if it ever exits)
+#   LAN copy            ship.sh scheduled every LAN_EVERY_S seconds (LAN_METHOD rsync or restic)
+#   nightly dump        dump.sh scheduled once a day at DUMP_AT (the container's TZ); also at the daemon's start,
+#                       whatever the time, when the disk has no dump of the last 24 hours; it runs the LAN copy and
+#                       the retention when done
+#   restore test        restore_test.sh scheduled once a week (RESTORE_WEEKDAY at RESTORE_AT, the container's TZ;
+#                       slice D5-11): from the backup disk, or the LAN copy every RESTORE_LAN_EVERY_WEEKS-th week
+#   requests            hs_backup_runs rows POST backups/run left "requested", every REQUEST_POLL_S seconds:
+#                       dump -> dump.sh request <id>, archive -> ship.sh request <id>, restore_test ->
+#                       restore_test.sh request <id> --from <detail.from>; another kind is finished as failed; dump and
+#                       archive rows left running by a process that is gone (killed) are closed as failed (lib.sh
+#                       hsb_runs_close_orphans)
+#   retention           retention.sh apply, hourly
+#
+# The configuration is HS_BACKUP_CONF (/etc/hs-backup/backup.conf). Nothing is written until the backup disk's
+# marker ($BACKUP_DIR/.hs-backup-volume) is there: without it the daemon waits and says so every minute.
+set -u
+here=$(dirname "$(readlink -f "$0")")
+. "$here/lib.sh"
+hsb_load_config || { sleep 60; exit 2; }
+
+while ! hsb_check_volume; do
+	sleep 60
+done
+
+# ssh for the LAN target: the key copied where ssh accepts its mode, strict host keys, never a prompt
+hsb_write_ssh_config
+
+stale=$(hsb_runs_close_stale)
+case "$stale" in
+'') hsb_log daemon "WARNING hs_backup_runs not reachable (the database, the backup user's grants, or migration 27): runs are not recorded until it is" ;;
+0) ;;
+*) hsb_log daemon "$stale run(s) a previous daemon left running were closed as failed" ;;
+esac
+
+hsb_log daemon "backup disk $BACKUP_DIR ($(hsb_free_mb) MB free); database $DB_HOST:$DB_PORT; dump at $DUMP_AT; LAN copy: $LAN_METHOD${LAN_TARGET:+ to $LAN_TARGET} every ${LAN_EVERY_S}s"
+
+stream_pid=0
+start_stream() {
+	"$here/binlog_stream.sh" run &
+	stream_pid=$!
+}
+
+stopping=0
+shutdown() {
+	stopping=1
+	hsb_log daemon "stopping"
+	[ "$stream_pid" -gt 0 ] && kill -TERM "$stream_pid" 2>/dev/null
+	wait "$stream_pid" 2>/dev/null
+	# a dump or a copy still running is killed with the container; its row is closed at the next start
+	exit 0
+}
+trap shutdown TERM INT
+
+start_stream
+
+last_poll=0
+last_retention=0
+# no dump of the last 24 hours (a new disk, a machine that was off at DUMP_AT): one now, whatever the time
+dump_age=$(hsb_newest_dump_age "$BACKUP_DIR/dumps")
+start_dump=0
+if [ -z "$dump_age" ] || [ "$dump_age" -ge 86400 ]; then
+	start_dump=1
+	hsb_log daemon "no dump of the last 24 hours on the disk: one starts now"
+fi
+while [ "$stopping" = 0 ]; do
+	now=$(hsb_now)
+	if ! kill -0 "$stream_pid" 2>/dev/null; then
+		hsb_log daemon "the stream loop exited: starting it again"
+		start_stream
+	fi
+
+	if hsb_check_volume >/dev/null; then
+		# the LAN copy
+		if [ "$LAN_METHOD" != none ]; then
+			last_ship=$(cat "$BACKUP_DIR/state/last_ship_start" 2>/dev/null || echo 0)
+			if [ $((now - last_ship)) -ge "$LAN_EVERY_S" ]; then
+				echo "$now" >"$BACKUP_DIR/state/last_ship_start"
+				"$here/ship.sh" scheduled &
+			fi
+		fi
+
+		# the nightly dump: once a day, at DUMP_AT or later; at start when the disk has none of the last 24 hours
+		today=$(date +%F)
+		if [ "$start_dump" = 1 ]; then
+			start_dump=0
+			echo "$now" >"$BACKUP_DIR/state/last_dump_try"
+			"$here/dump.sh" scheduled &
+		elif hsb_past_dump_at; then
+			last_day=$(cat "$BACKUP_DIR/state/last_dump_day" 2>/dev/null || true)
+			last_try=$(cat "$BACKUP_DIR/state/last_dump_try" 2>/dev/null || echo 0)
+			# a failed dump is tried again after an hour, not every loop
+			if [ "$last_day" != "$today" ] && [ $((now - last_try)) -ge 3600 ]; then
+				echo "$now" >"$BACKUP_DIR/state/last_dump_try"
+				"$here/dump.sh" scheduled &
+			fi
+		fi
+
+		# the weekly restore test (once on its day, at RESTORE_AT or later; a failure waits for the next week: the
+		# alert says so)
+		last_restore=$(cat "$BACKUP_DIR/state/last_restore_day" 2>/dev/null || true)
+		if hsb_restore_due "$(date +%u)" "$(date +%H:%M)" "$last_restore" "$today"; then
+			echo "$today" >"$BACKUP_DIR/state/last_restore_day"
+			"$here/restore_test.sh" scheduled >/dev/null &
+		fi
+
+		# requests from hs-control
+		if [ $((now - last_poll)) -ge "$REQUEST_POLL_S" ]; then
+			last_poll=$now
+			for rid in $(hsb_runs_close_orphans); do
+				hsb_log daemon "run $rid was left running by a process that is gone: closed as failed"
+			done
+			while IFS=$'\t' read -r rid kind who src; do
+				[ -n "$rid" ] || continue
+				case "$kind" in
+				dump) HSB_WHO=$who "$here/dump.sh" request "$rid" & ;;
+				archive) HSB_WHO=$who "$here/ship.sh" request "$rid" & ;;
+				restore_test)
+					case "$src" in lan) ;; *) src=disk ;; esac
+					HSB_WHO=$who "$here/restore_test.sh" request "$rid" --from "$src" >/dev/null &
+					;;
+				*)
+					hsb_run_claim "$rid" && hsb_run_end "$rid" 0 "$(hsb_json error "this backup container does not run $kind")"
+					;;
+				esac
+			done < <(hsb_runs_requested)
+		fi
+
+		# retention, hourly
+		if [ $((now - last_retention)) -ge 3600 ]; then
+			last_retention=$now
+			"$here/retention.sh" apply | while read -r line; do hsb_log retention "$line"; done &
+		fi
+	fi
+
+	# the loop wakes every 5 s (sleep in the background so TERM is handled at once)
+	sleep 5 &
+	wait $! 2>/dev/null
+done

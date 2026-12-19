@@ -1,0 +1,15 @@
+# Zone state, slice S5-16 (docs/server/zone-state.md 16.14): the rules the players test needs, set in the DB and
+# reloaded everywhere, then the zone under test shut down so it boots with them (bots read theirs as a zone starts).
+# zs_players.sh fills in @LOAD@ (ZoneState:AllowLoadCommand), @BOTS@ (Bots:Enabled), @ZONE@ and @OTHER@. Played by
+# playprobe (--quest) as A, a GM of status 255.
+zone @OTHER@
+wait 5
+say #rules setdb ZoneState:AllowLoadCommand @LOAD@
+wait 2
+say #rules setdb Bots:Enabled @BOTS@
+wait 2
+say #reload rules global
+wait 4
+say #zoneshutdown zone @ZONE@
+wait 10
+camp

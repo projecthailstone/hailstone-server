@@ -1,0 +1,7 @@
+# Slice R3c, live: after a restart with nothing edited, world reused the published segments (restart.sh).
+# #find by name prints the id in brackets (by id it prints the link only).
+stop-on-fail
+say #content status
+expect-chat reused
+say #find item Cloth Cap
+expect-chat (1001)

@@ -1,0 +1,72 @@
+{
+	"format": 1,
+	"name": "conv/Perl_Gates",
+	"title": "",
+	"return_items": "rule",
+	"enabled": true,
+	"notes": "conv/Perl_Gates.pl: converted from Perl by utils/quests/convert/pl2lua.py\na gate around a group of keywords: its conditions are copied onto each rule; P.n(text) == N becomes ge and le\nconditions before and after a hand-in",
+	"say": [
+		{
+			"keywords": [{"match": "contains", "text": "hail"}],
+			"stop": false,
+			"conditions": [
+				{"kind": "faction", "form": "quest", "op": "le", "level": 5}
+			],
+			"actions": [
+				{"kind": "say", "form": "quest_say", "text": "Welcome, {name}."}
+			]
+		},
+		{
+			"keywords": [{"match": "contains", "text": "quest"}],
+			"stop": false,
+			"conditions": [
+				{"kind": "faction", "form": "quest", "op": "le", "level": 5},
+				{"kind": "qglobal", "name": "conv_step", "op": "ge", "value": 2}
+			],
+			"actions": [
+				{"kind": "say", "form": "quest_say", "text": "Go on, then."},
+				{"kind": "qglobal_set", "form": "tar", "name": "conv_step", "value": "3", "duration": "D1", "npc": "self", "char": "self", "zone": "self"}
+			]
+		},
+		{
+			"keywords": [{"match": "contains", "text": "ward"}],
+			"stop": true,
+			"conditions": [
+				{"kind": "faction", "form": "quest", "op": "le", "level": 5},
+				{"kind": "bucket", "key": "conv_ward", "op": "ge", "value": 3},
+				{"kind": "bucket", "key": "conv_ward", "op": "le", "value": 3}
+			],
+			"actions": [
+				{"kind": "say", "form": "quest_say", "text": "The ward holds."}
+			]
+		}
+	],
+	"trade": [
+		{
+			"items": [{"item": 20020, "count": 1}],
+			"money": {"platinum": 0, "gold": 0, "silver": 0, "copper": 0},
+			"stop": true,
+			"conditions_when": "before",
+			"conditions": [
+				{"kind": "faction", "form": "quest", "op": "le", "level": 3}
+			],
+			"actions": [
+				{"kind": "say", "form": "quest_say", "text": "For a friend."},
+				{"kind": "item", "form": "quest", "item": 20021}
+			]
+		},
+		{
+			"items": [{"item": 20022, "count": 1}],
+			"money": {"platinum": 0, "gold": 0, "silver": 0, "copper": 0},
+			"stop": true,
+			"conditions_when": "after",
+			"conditions": [
+				{"kind": "level", "op": "ge", "value": 30}
+			],
+			"actions": [
+				{"kind": "say", "form": "quest_say", "text": "You are ready."},
+				{"kind": "item", "form": "quest", "item": 20023}
+			]
+		}
+	]
+}

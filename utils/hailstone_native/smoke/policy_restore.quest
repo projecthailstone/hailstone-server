@@ -1,0 +1,9 @@
+# Slice N8a, live, step 4 (policy.sh runs policy_restore.sql first): the client follows the apply back, live.
+wait 3
+say #content apply
+# world answers when the apply is done (a second or more): wait for it before the chat check
+wait 5
+expect-chat Content applied
+wait 10
+expect-no-policy npc_lvl = off
+expect-no-policy vanilla = on

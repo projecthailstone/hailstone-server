@@ -1,0 +1,10 @@
+# Quest data slice Q10, live (data_npcs.sh step 4): after the draft was disabled (not applied yet). A disabled quest
+# has neither say nor trade, and the stub has no Lua handlers: Tillin leaves the list at the apply.
+stop-on-fail
+zone qeynos
+quest-npcs
+expect-quest-npc Captain_Tillin 2
+say #content apply
+wait 10
+expect-chat Content applied
+expect-no-quest-npc Captain_Tillin

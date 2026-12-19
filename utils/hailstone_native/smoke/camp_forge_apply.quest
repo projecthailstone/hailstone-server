@@ -1,0 +1,5 @@
+# Slice N8b, live, step 0 (camp_forge.sh runs camp_forge.sql first; character B, a GM): fast camp on, applied.
+say #content apply
+expect-chat Content applied
+say #content status
+expect-chat client_fast_camp on

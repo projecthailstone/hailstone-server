@@ -1,0 +1,7 @@
+# Slice H5-5c, live: the second player (USER2/CHAR2) zones through the host's zones while the first does, so two
+# zone-ins to a zone not yet up start it once (world's boot in progress). Ends in @Z1@.
+stop-on-fail
+zone @Z2@
+zone @Z3@
+zone @Z1@
+wait 5

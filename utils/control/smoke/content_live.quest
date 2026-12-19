@@ -1,0 +1,32 @@
+# Content change sets live (docs/server/management.md slice M6), played by content_live.sh. Before it: the content
+# developer's change set A (spell 3 renamed, a new loot table that drops @ITEM@ every time, and a new NPC type @NPC@
+# copied from one of the zone's NPCs, named Control_Loot_Test, carrying that loot table) was submitted, approved and
+# published by the owner, and is live. A GM character (#npctypespawn needs Steward status).
+zone @ZONE@
+say #gm on
+wait 3
+expect-spell-name 3 Control Test Spell
+say #find spell 3
+wait 2
+expect-chat Control Test Spell
+# a new NPC type and a new loot table: the zone reads the NPC type when it spawns, the loot after the Loot reload
+say #npctypespawn @NPC@
+wait 3
+kill Control_Loot_Test
+loot @ITEM@
+expect-item @ITEM@
+# marker 1 passed: content_live.sh publishes C (the NPC type renamed Control_Loot_Renamed). The zone held the old
+# row since the spawn above; the invalidation retires it, so the next spawn reads the new name.
+wait 30
+say #npctypespawn @NPC@
+wait 3
+kill Control_Loot_Renamed
+# marker 2 passed: content_live.sh publishes D with --repop (a new spawn group holding @NPC@ at a spawn point copied
+# from one of the zone's), and the zone repops: the NPC stands at that spawn point without a GM spawning it.
+wait 30
+kill control_loot_ren
+# marker 3 passed: content_live.sh reverts D (with --repop), C and A; spell 3 has its old name again
+wait 10
+expect-spell-name 3 Summon Corpse
+say #gm off
+wait 1

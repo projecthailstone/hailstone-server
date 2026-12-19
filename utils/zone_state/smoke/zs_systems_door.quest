@@ -1,0 +1,34 @@
+# Zone state, slice S5-10 (docs/server/zone-state.md 16.3): a door moved by a quest, saved. Played by playprobe
+# (--quest), a GM of status 255, with ZoneState:AllowLoadCommand on. zs_systems.sh fills in @ZONE@ and @OTHER@ and reads
+# the "chat:" lines.
+#  0. zs_systems_player.lua makes a door (eq.create_door: a made door, no content row; first, as create_door reloads
+#     every door from the content rows);
+#  1. zs_systems_player.lua moves, turns and enlarges the nearest plain door (Lua Door SetLocation, SetHeading, SetSize);
+#  2. #zonestate verify passes (with its load-in-place half: the door record now carries x, y, heading and size, and
+#     the made door's record every field);
+#  3. the state is saved to zone_state/zs_sys_a; the zone is shut down from another zone, so the next visit boots it
+#     fresh with the door at its content place.
+zone @ZONE@
+wait 5
+say #reload quest
+wait 6
+say zs_sys make
+wait 3
+expect-chat zs_sys created
+say zs_sys door
+wait 3
+expect-chat zs_sys moved
+say #zonestate verify
+wait 3
+expect-chat zonestate verify passed
+say #zonestate save zs_sys_a
+wait 3
+expect-chat zonestate saved
+say #zonestate size
+wait 2
+expect-chat zonestate size
+zone @OTHER@
+wait 5
+say #zoneshutdown zone @ZONE@
+wait 15
+camp

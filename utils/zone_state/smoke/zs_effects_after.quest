@@ -1,0 +1,28 @@
+# Slice S5-12: the fresh @ZONE@ after the kill -9 of zs_effects_put.quest. The item is in the world container (and only
+# there: zs_effects.sh checked the DB); it is taken out through the client's move path, the GM camps with it on the
+# cursor, and zs_effects.sh checks it is in the inventory once and gone from the container. zs_effects.sh fills in
+# @ZONE@, @X@ @Y@ @Z@ and @ITEM@; @NUKE@ is "" for the last run (the item is destroyed) or "# ".
+zone @ZONE@
+wait 8
+goto @X@ @Y@ @Z@
+wait 2
+say #zonestate container open
+wait 2
+expect-chat zonestate container open
+say #zonestate container show
+wait 2
+expect-chat slot 0 item @ITEM@
+say #zonestate container show
+wait 2
+expect-chat holds 1 item(s)
+say #zonestate container take 0
+wait 2
+expect-chat zonestate container take done
+say #zonestate container show
+wait 2
+expect-chat holds 0 item(s)
+@NUKE@say #nukeitem @ITEM@
+@NUKE@wait 2
+say #zonestate effects 0 5
+wait 2
+camp

@@ -1,0 +1,67 @@
+# Client resume, slice C5-2 (docs/server/client-resume.md 10 and 18, "resync.quest"): a same-session resync. Three
+# NPCs are spawned, one 800 units away (a far spawn: its own record); while the probe is under `silence 10` the GM
+# despawns one, and under a second `silence 10` moves another (#summon) and spawns a fourth. Then #resync: the new one
+# is there, the despawned one is not, the moved one is at its new place, the far one is there. Then the client-asked
+# limit through #resync ask: the first is sent, a second within Zone:ResumeRequestMinIntervalS is dropped.
+# resync.sh fills in @ZONE@, the coordinates and @WORK@, and turns the lines starting "#CR2 " into steps when the
+# probe has the client's merge (CR2, slice C5-2c): then the spawns nobody touched keep their incarnation.
+# Played by playprobe (--quest), a GM of status 255, with World:HailstoneResume on (bit 3 granted).
+stop-on-fail
+zone @ZONE@
+goto @X@ @Y@ @Z@
+resume status granted
+say #spawn ResyncGone 1 5 0 5000
+wait 2
+goto @MX@ @Y@ @Z@
+say #spawn ResyncMover 1 5 0 5000
+wait 2
+goto @FX@ @Y@ @Z@
+say #spawn ResyncFar 1 5 0 5000
+wait 2
+goto @X@ @Y@ @Z@
+wait 3
+expect-spawn ResyncGone
+expect-spawn ResyncMover
+expect-spawn ResyncFar
+spawn-dump @WORK@/before.txt
+spawn-mark
+# 1. despawned while the probe hears nothing (the stream's resends bring the delete later; the resync must agree)
+near ResyncGone
+silence 10
+say #depop
+wait 12
+# 2. moved and spawned while the probe hears nothing
+near ResyncMover
+goto @X@ @PY@ @Z@
+silence 10
+say #summon
+say #spawn ResyncNew 1 5 0 5000
+wait 12
+# 3. the resync (reason GM, every scope; the zone logs each record)
+say #resync all verbose
+wait 4
+expect-chat resync sent to
+spawn-dump @WORK@/after.txt
+expect-spawn ResyncNew
+expect-no-spawn ResyncGone
+expect-spawn ResyncFar
+expect-spawn ResyncMover
+#CR2 expect-spawns-kept ignore ResyncMover|ResyncNew|ResyncGone
+# 4. client-asked resyncs: one per Zone:ResumeRequestMinIntervalS (30 s)
+say #resync ask
+wait 3
+expect-chat resync ask sent
+say #resync ask
+wait 2
+expect-chat resync ask dropped: rate limited
+# clean up the test NPCs
+near ResyncNew
+say #depop
+wait 1
+near ResyncMover
+say #depop
+wait 1
+near ResyncFar
+say #depop
+wait 2
+camp

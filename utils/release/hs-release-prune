@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+# hs-release-prune: release retention (docs/server/hot-patch-ops.md 3.4, slice D5-1).
+#
+#   hs-release-prune [--keep <n>] [--keep-debug-days <d>] [--dry-run]
+#
+# Kept: every release a running process was started from (/proc/*/exe), the committed release ($HS_SERVER/current),
+# the previous committed release, the rollback target ($HS_SERVER/state/previous-release: a link or a file naming
+# it), and the newest <n> releases by release.json built_at (deploy.keep_releases in hailstorm.json, default 5).
+# A release that goes keeps its debug info for <d> days (deploy.keep_debug_days, default 90) in
+# $HS_SERVER/releases-debug/<name>/ so old core files can still be read; older debug folders go. Folders left by a
+# failed run (*.partial) are never touched: hs-release says what to do with them.
+#
+# hs-control runs this after each deploy commit (D5-6c); until then it is run by hand. Processes in other containers
+# are not visible in /proc here: on one machine every game process runs in the one container today. hs-node's
+# process table ($HS_SERVER/state/node.json, D5-4a) is read too: every release an entry names is kept.
+#
+# Environment: HS_SERVER (/server), HS_RELEASES ($HS_SERVER/releases), HS_PROC (/proc; tests point it elsewhere).
+set -euo pipefail
+
+HS_SERVER=${HS_SERVER:-/server}
+HS_RELEASES=${HS_RELEASES:-$HS_SERVER/releases}
+HS_PROC=${HS_PROC:-/proc}
+DEBUG_KEEP=$HS_SERVER/releases-debug
+
+die() { echo "hs-release-prune: $*" >&2; exit 1; }
+log() { echo "hs-release-prune: $*" >&2; }
+
+keep="" keep_debug_days="" dry=0
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--keep) keep=$2; shift 2 ;;
+		--keep-debug-days) keep_debug_days=$2; shift 2 ;;
+		--dry-run) dry=1; shift ;;
+		*) sed -n '2,20p' "$0" >&2; exit 2 ;;
+	esac
+done
+cfg=$HS_SERVER/hailstorm.json
+if [ -z "$keep" ]; then
+	keep=$( [ -f "$cfg" ] && jq -r '.deploy.keep_releases // empty' "$cfg" || true)
+	keep=${keep:-5}
+fi
+if [ -z "$keep_debug_days" ]; then
+	keep_debug_days=$( [ -f "$cfg" ] && jq -r '.deploy.keep_debug_days // empty' "$cfg" || true)
+	keep_debug_days=${keep_debug_days:-90}
+fi
+[[ "$keep" =~ ^[0-9]+$ ]] || die "--keep wants a number"
+[[ "$keep_debug_days" =~ ^[0-9]+$ ]] || die "--keep-debug-days wants a number"
+[ -d "$HS_RELEASES" ] || { log "no $HS_RELEASES: nothing to prune"; exit 0; }
+
+is_release_name() { [[ "$1" =~ ^[0-9a-f]{40}(-dev-[A-Za-z0-9-]+)?$ ]]; }
+
+# the release a path points into (a link to releases/<name> or releases/<name>/bin, or a file naming it)
+release_of() {
+	local p=$1 target
+	if [ -L "$p" ] || [ -d "$p" ]; then
+		target=$(readlink -f "$p" 2>/dev/null || true)
+	elif [ -f "$p" ]; then
+		target=$(head -n1 "$p")
+	else
+		return 0
+	fi
+	target=${target#"$(readlink -f "$HS_RELEASES")"/}
+	target=${target#"$HS_RELEASES"/}
+	target=${target%%/*}
+	is_release_name "$target" && echo "$target"
+	return 0
+}
+
+declare -A keep_set=()
+why() { keep_set[$1]="${keep_set[$1]:+${keep_set[$1]}, }$2"; }
+
+for n in $(release_of "$HS_SERVER/current"); do why "$n" current; done
+for n in $(release_of "$HS_SERVER/bin"); do why "$n" "bin link"; done
+for n in $(release_of "$HS_SERVER/state/previous-release"); do why "$n" previous; done
+for exe in "$HS_PROC"/[0-9]*/exe; do
+	t=$(readlink "$exe" 2>/dev/null || true)
+	t=${t% (deleted)}
+	case "$t" in
+		"$HS_RELEASES"/*|"$(readlink -f "$HS_RELEASES")"/*) ;;
+		*) continue ;;
+	esac
+	# the path a process was started from, whether or not it is still there
+	n=${t#"$(readlink -f "$HS_RELEASES")"/}
+	n=${n#"$HS_RELEASES"/}
+	n=${n%%/*}
+	if is_release_name "$n"; then why "$n" running; fi
+done
+# hs-node's process table (slice D5-4a): every entry that names a release, running or not, so a stopped or backing-off
+# process can still start from it (processes in other containers have their own state/node.json)
+if [ -f "$HS_SERVER/state/node.json" ]; then
+	for n in $(jq -r '.processes[]?.spec.release // empty' "$HS_SERVER/state/node.json" 2>/dev/null | sort -u); do
+		if is_release_name "$n"; then why "$n" "hs-node table"; fi
+	done
+fi
+
+# newest first by built_at, then name
+mapfile -t ordered < <(
+	for d in "$HS_RELEASES"/*/; do
+		d=${d%/}; n=${d##*/}
+		is_release_name "$n" || continue
+		b=$(jq -r '.built_at // ""' "$d/release.json" 2>/dev/null || true)
+		printf '%s\t%s\n' "$b" "$n"
+	done | sort -r | cut -f2
+)
+i=0
+for n in "${ordered[@]}"; do
+	if [ "$i" -lt "$keep" ]; then why "$n" "newest $keep"; fi
+	i=$((i + 1))
+done
+
+removed=0
+for n in "${ordered[@]}"; do
+	if [ -n "${keep_set[$n]:-}" ]; then
+		log "keep $n (${keep_set[$n]})"
+		continue
+	fi
+	log "remove $n"
+	removed=$((removed + 1))
+	[ "$dry" = 1 ] && continue
+	d=$HS_RELEASES/$n
+	chmod u+w "$d"
+	if [ -d "$d/debug" ]; then
+		mkdir -p "$DEBUG_KEEP"
+		chmod -R u+w "$d/debug"
+		rm -rf "$DEBUG_KEEP/$n"
+		mv -T "$d/debug" "$DEBUG_KEEP/$n"
+		touch "$DEBUG_KEEP/$n" # its age counts from now
+	fi
+	chmod -R u+w "$d"
+	rm -rf "$d"
+done
+
+# debug info of releases gone longer than keep_debug_days
+if [ -d "$DEBUG_KEEP" ]; then
+	while IFS= read -r d; do
+		n=${d##*/}
+		log "remove debug info of $n (older than $keep_debug_days days)"
+		[ "$dry" = 1 ] && continue
+		chmod -R u+w "$d"
+		rm -rf "$d"
+	done < <(find "$DEBUG_KEEP" -mindepth 1 -maxdepth 1 -type d -mtime +"$keep_debug_days")
+fi
+log "$removed release(s) removed$([ "$dry" = 1 ] && echo ' (dry run)')"

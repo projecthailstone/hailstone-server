@@ -1,0 +1,8 @@
+# Slice N8b, live, step 4, character A (status 50 to 100, GM flag off; fast camp off): /camp and wait the countdown
+# out; the client logs out 30 s after its OP_Camp, the zone's camp ends at 29 s (or is within its 4 s grace). The
+# camp finished, so A leaves at once (camp_gone_b.quest checks it). playprobe never fast camps by itself.
+zone qeynos2
+say #gm off
+wait 3
+camp
+wait 40

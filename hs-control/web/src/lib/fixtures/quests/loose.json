@@ -1,0 +1,30 @@
+{
+	"format": 1,
+	"name": "test/M9_Loose",
+	"title": "",
+	"return_items": "rule",
+	"enabled": true,
+	"notes": "",
+	"say": [
+		{
+			"keywords": [{"match": "contains", "text": "hail"}],
+			"stop": true,
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "say", "text": "Hi {name}."}
+			]
+		}
+	],
+	"trade": [
+		{
+			"items": [{"item": 10, "count": 3}, {"item": 20, "count": 1}],
+			"money": {"platinum": 0, "gold": 0, "silver": 0, "copper": 0},
+			"stop": true,
+			"conditions_when": "before",
+			"conditions": [],
+			"actions": [
+				{"kind": "exp", "amount": 1}
+			]
+		}
+	]
+}

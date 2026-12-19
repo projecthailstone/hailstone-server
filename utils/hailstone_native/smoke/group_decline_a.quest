@@ -1,0 +1,45 @@
+# Group invites, live (docs/server/hailstone-native.md section 6, slice N2): A, the inviter.
+# Played together with group_decline_b.quest and group_decline_c.quest by group_decline.sh, which starts the three
+# playprobes at once and fills in %A%, %B% and %C%. T0 is 40 s after start, when all three are in Qeynos Hills.
+# B and C keep step with A through group-wait-invite (S: B gets A's invite, about T0+20); A keeps step by time and
+# leaves at least 10 s around every event it checks, so a few seconds of drift between the logins do not matter.
+# Assumes Character:OnInviteReceiveAlreadyinGroupMessage is on (the default). Needs the N0 group verbs.
+zone qeytoqrg
+wait 40
+# 1. T0+5: B forges a decline (reason 3) naming A with no invite: dropped, A is told nothing.
+wait 15
+expect-no-chat rejects your offer
+# 2. T0+20: A invites B; B holds it open (S). S+5: B invites C, C accepts: B is grouped with C.
+#    S+20: B declines A's invite while grouped. The decline matches A's recorded invite, so A sees it, and B stays
+#    in its group (the old handler ungrouped the decliner here).
+wait 5
+group-invite %B%
+wait 30
+expect-chat rejects your offer
+# 3. S+40: B forges a reason 2 decline naming A; A's invite was already answered, so it is dropped.
+wait 25
+expect-no-chat already in another group
+# 4. T0+80: A invites B, who is grouped: the server refuses it with its own "already in another group" line and
+#    no invite reaches B.
+wait 5
+group-invite %B%
+wait 3
+expect-chat already in another group
+# 5. T0+150 (over a minute after A's last delivered invite): eleven invites in a minute; the eleventh is refused.
+#    Invites to a name not online go to world and count the same.
+wait 67
+group-invite Hsnobodyhere
+group-invite Hsnobodyhere
+group-invite Hsnobodyhere
+group-invite Hsnobodyhere
+group-invite Hsnobodyhere
+group-invite Hsnobodyhere
+group-invite Hsnobodyhere
+group-invite Hsnobodyhere
+group-invite Hsnobodyhere
+group-invite Hsnobodyhere
+wait 1
+expect-no-chat too quickly
+group-invite Hsnobodyhere
+wait 1
+expect-chat sending invites too quickly

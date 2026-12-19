@@ -1,0 +1,10 @@
+# Quest data live test cleanup: after `data_probe.py remove QUESTS | mariadb <content db>` (drafts deleted, the
+# original scripts back in quest_scripts). The apply tombstones both quests; the reload brings the Lua back.
+stop-on-fail
+zone qeynos
+say #content apply
+wait 10
+say #reload quest global
+wait 5
+hail Captain_Tillin
+expect-chat Spend your time wisely

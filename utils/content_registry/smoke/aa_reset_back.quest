@@ -1,0 +1,9 @@
+# Slice R5b, live: the reverse of aa_reset.quest, after aa_setup.sql (test ability 49990 enabled again, not applied
+# yet). The character logs in without the disabled ability in its table; the apply sends the ability (an ability that
+# comes back needs no reset, only its rows), and the rank is in the table again at cost 3, without a relog.
+stop-on-fail
+expect-no-aa 49990
+say #content apply registry aa reset back
+wait 10
+expect-chat zones took it
+expect-aa-cost 49990 3

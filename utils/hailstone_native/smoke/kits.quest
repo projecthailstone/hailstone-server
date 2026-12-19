@@ -1,0 +1,32 @@
+# Slice N7a, live: the kits come from hs_fellowship_kits, and a zone plays only what #content apply validated.
+# Before it: kits_check.sql returns no rows; then kits_edit.sql on the content database while the server runs (not
+# applied). After it: kits_restore.sql, then kits_restore.quest. Played by the Hailstone client's playprobe (--quest)
+# with a GM of status 255 in no fellowship. fs-kits-in is a slice-0 (N0) verb (the kits listed for one category's
+# mask bit). The camp needs one Fellowship Campfire Materials (70338, summoned below) and flat ground: start where
+# the character stands on a level floor.
+zone qeynos2
+wait 3
+say #rules set Fellowship:RejoinCooldownSeconds 0
+say #rules set Fellowship:CampsiteMinMembersInZone 1
+fs-create
+# the edit is not applied: the zone still offers the journaled list (34 illusions, 19 buffs, 1 general)
+fs-kits-in 6 34
+fs-kits-in 7 19
+fs-kits-in 1 1
+# a camp built with the kit about to be retired
+say #summonitem 70338
+wait 2
+fs-camp 7389
+wait 15
+expect-buff 7389
+# apply: the zone reloads the kits (domain 23) and the catalog drops the disabled kit
+say #content apply
+wait 5
+expect-chat Content applied
+fs-kits-in 6 33
+fs-kits-in 7 19
+# the camp built before keeps its buff
+wait 15
+expect-buff 7389
+fs-uncamp
+fs-end

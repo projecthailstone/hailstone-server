@@ -1,0 +1,61 @@
+# Client resume, slice C5-7 (docs/server/client-resume.md 11 and 18, "stall 15"): the client-asked resync after a
+# frame stall. The GM despawns one NPC and spawns another in the frame just before the probe's frame blocks for 15 s,
+# so the zone makes both changes while the probe is stalled. After the stall the client asks for a resync (kind 3,
+# reason 2 frame stalled; CR5, slice C5-7c) and its spawn table must match the zone's afterwards. A second stall inside
+# Zone:ResumeRequestMinIntervalS (30 s): its request is dropped.
+# The stall alone does not prove the resync repaired anything: playprobe's `stall` blocks the frame only, the session
+# keeps receiving, so the GM's OP_NewSpawn and OP_DeleteSpawn are applied after the stall in the ordinary way. Part 3
+# makes the table depend on the zone's records alone: once the request interval has passed it hands the client an
+# empty bracket (`resume inject-resync swept`, CR2: every spawn but its own is swept), asks again (reason 3), and then
+# StallNew can only be in the table through the zone's records, StallGone only if the zone wrongly sent it.
+# afk_stall.sh fills in @ZONE@, the coordinates and @WORK@. Before the client's trigger exists (CR5=0, the default
+# until C5-7c) it turns the "#ASK " lines into steps: `#resync ask 2` stands in for the client's request and takes the
+# same zone path (Client::AskResync, its log line and its rate limit). With a probe that has the client's merge (CR2=1,
+# slice C5-2c) it turns the "#CR2 " lines (part 3) into steps.
+# Played by playprobe (--quest), a GM of status 255, with World:HailstoneResume on (bit 3 granted).
+stop-on-fail
+zone @ZONE@
+goto @X@ @Y@ @Z@
+resume status granted
+say #spawn StallGone 1 5 0 5000
+wait 2
+goto @X@ @PY@ @Z@
+wait 3
+expect-spawn StallGone
+spawn-dump @WORK@/before.txt
+# 1. the changes and the stall: both commands leave in this frame, the zone runs them while the frame is blocked
+near StallGone
+say #depop
+say #spawn StallNew 1 5 0 5000
+stall 15
+wait 4
+#ASK say #resync ask 2
+#ASK wait 3
+#ASK expect-chat resync ask sent
+wait 2
+spawn-dump @WORK@/after_stall.txt
+expect-spawn StallNew
+expect-no-spawn StallGone
+# 2. a second stall inside the interval: its request is dropped
+stall 15
+wait 3
+#ASK say #resync ask 2
+#ASK wait 2
+#ASK expect-chat resync ask dropped: rate limited
+# 3. the table from the zone's records alone (CR2): an empty bracket sweeps the table, a request refills it. The request
+# interval (Zone:ResumeRequestMinIntervalS, 30 s) runs from the allowed request after the first stall, about 25 s ago.
+#CR2 wait 14
+#CR2 resume inject-resync swept
+#CR2 expect-no-spawn StallNew
+#CR2 say #resync ask 3
+#CR2 wait 3
+#CR2 expect-chat resync ask sent
+#CR2 resume status merged
+#CR2 spawn-dump @WORK@/after_repair.txt
+#CR2 expect-spawn StallNew
+#CR2 expect-no-spawn StallGone
+# clean up the test NPC
+near StallNew
+say #depop
+wait 2
+camp

@@ -1,0 +1,1 @@
+{"trade":[{"actions":[{"amount":1.0,"kind":"exp"}],"items":[{"item":20},{"count":3,"item":10}]}],"say":[{"actions":[{"text":"Hi {name}.","form":"say","kind":"say"}],"keywords":[{"text":"hail"}]}],"name":"test/M9_Loose","format":1}

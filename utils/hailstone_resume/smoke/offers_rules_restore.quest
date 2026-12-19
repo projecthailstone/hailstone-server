@@ -1,0 +1,10 @@
+# Client resume, slice C5-3: World:HailstoneResume and Network:ZoneKeepaliveMS back to the values they had before
+# offers.sh ran (offers.sh fills @RESUME@ and @KEEPALIVE@), in the DB and reloaded in world and every zone. Played by
+# playprobe (--quest), a GM of status 255.
+say #rules setdb World:HailstoneResume @RESUME@
+wait 2
+say #rules setdb Network:ZoneKeepaliveMS @KEEPALIVE@
+wait 2
+say #reload rules global
+wait 3
+camp

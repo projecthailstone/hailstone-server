@@ -1,0 +1,57 @@
+{
+ "results": [
+  {
+   "case": {
+    "event": "say",
+    "vars": {
+     "text": "Hail, Test NPC"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Hail, Tester. The quest test runner hears you."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "vars": {
+     "text": "hail"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Hail, Tester. The quest test runner hears you."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "vars": {
+     "text": "runner"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "The runner records what I say."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "vars": {
+     "text": "xyzzy"
+    }
+   },
+   "trace": []
+  }
+ ],
+ "script": "test/M5_Probe.lua",
+ "source": "lua"
+}

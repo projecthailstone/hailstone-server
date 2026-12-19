@@ -1,0 +1,22 @@
+# Zone state, slice S5-6, after zs_corpse.quest: the zone booted fresh (no quest corpse; the GM's aura made again from
+# character_auras as it zones in); zone_state/zs_corpse_a is loaded into it in place. zs_corpse.sh reads the "chat:"
+# lines: the corpses before the load and right after it, each section against the file, verify.
+zone @ZONE@
+wait 6
+say zs_corpse invul
+wait 2
+expect-chat zs_corpse invul done
+say #zonestate corpses
+wait 2
+say #zonestate load zs_corpse_a
+wait 4
+expect-chat zonestate load done
+say #zonestate corpses
+wait 2
+expect-chat zonestate corpses
+say #zonestate diff zs_corpse_a
+wait 3
+say #zonestate verify
+wait 4
+expect-chat zonestate verify passed
+camp

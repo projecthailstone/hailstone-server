@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Build a git worktree of ../hailstone-server inside hailstorm-server, in its own build dir:
+#   docker compose exec server hst-build-wt <name> [targets...]     # worktree at hailstone-server/.worktrees/<name>
+# Reuses the main build's vcpkg packages and the shared ccache, so only the worktree's own sources compile.
+set -euo pipefail
+name=${1:?worktree name}; shift
+wt=/src/.worktrees/$name
+[ -d "$wt" ] || { echo "no worktree at $wt" >&2; exit 1; }
+# Submodules are not checked out in a worktree: use the main checkout's.
+[ -e "$wt/submodules/vcpkg/scripts" ] || { echo "Initialize dependencies with git submodule update --init in the worktree." >&2; exit 1; }
+cd "$wt"
+if [ ! -f build/build.ninja ]; then
+	cmake -S . -B build -G Ninja \
+		-DCMAKE_BUILD_TYPE=RelWithDebInfo \
+		-DCMAKE_TOOLCHAIN_FILE=/src/submodules/vcpkg/scripts/buildsystems/vcpkg.cmake \
+		-DVCPKG_INSTALLED_DIR=/src/build/vcpkg_installed -DVCPKG_MANIFEST_INSTALL=OFF \
+		-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+		-DEQEMU_BUILD_SERVER=ON -DEQEMU_BUILD_LOGIN=ON -DEQEMU_BUILD_LUA=ON \
+		-DEQEMU_BUILD_CLIENT_FILES=ON -DEQEMU_BUILD_TESTS=OFF -DEQEMU_BUILD_PCH=ON
+fi
+targets=("$@")
+[ ${#targets[@]} -gt 0 ] || targets=(zone world)
+exec nice -n 10 ninja -C build -j"${BUILD_JOBS:-12}" "${targets[@]}"

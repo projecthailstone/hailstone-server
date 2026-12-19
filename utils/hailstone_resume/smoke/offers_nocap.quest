@@ -1,0 +1,14 @@
+# Client resume, slice C5-3: a client without bit 3 (World:HailstoneResume off at its login) gets no offer and keeps
+# the stock keepalive. The idle gap is printed for comparison with offers.quest (offers.sh reports it; in a quiet spot
+# it is several seconds). Played by playprobe (--quest), a GM of status 255.
+zone @ZONE@
+goto @X@ @Y@ @Z@
+resume status not-granted
+resume status not-offered
+wait 20
+resume status
+say #resync offer
+wait 2
+expect-chat resync offer not sent
+resume status not-offered
+camp

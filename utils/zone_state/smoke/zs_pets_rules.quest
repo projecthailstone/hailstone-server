@@ -1,0 +1,17 @@
+# Zone state, slice S5-5: the rules the pets test needs, set in the DB and reloaded in world and every zone, then the
+# zone under test shut down so it boots with them (bots and mercs read theirs as a zone starts). zs_pets.sh fills in
+# @LOAD@ (ZoneState:AllowLoadCommand), @BOTS@ (Bots:Enabled), @MERCS@ (Mercs:AllowMercs), @ZONE@ and @OTHER@. Played by
+# playprobe (--quest), a GM of status 255.
+zone @OTHER@
+wait 5
+say #rules setdb ZoneState:AllowLoadCommand @LOAD@
+wait 2
+say #rules setdb Bots:Enabled @BOTS@
+wait 2
+say #rules setdb Mercs:AllowMercs @MERCS@
+wait 2
+say #reload rules global
+wait 4
+say #zoneshutdown zone @ZONE@
+wait 10
+camp

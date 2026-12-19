@@ -1,0 +1,4 @@
+# After logsys_file.sh on: world and every running zone load their log settings again from logsys_categories, so a
+# warning a later step looks for reaches their log files without a restart. A GM character (status 255).
+say #logs reload
+wait 3

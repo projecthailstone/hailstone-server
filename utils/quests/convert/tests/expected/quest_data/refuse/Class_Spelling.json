@@ -1,0 +1,24 @@
+{
+	"format": 1,
+	"name": "refuse/Class_Spelling",
+	"title": "",
+	"return_items": "rule",
+	"enabled": true,
+	"notes": "crescent/Blacktalon_Teel-qa.lua: GetClassName answers \"Shadow Knight\", so the Lua's \"Shadowknight\" never matches,\nwhile the data's class 5 does. The converter takes the spelling; qtest.py diff finds the difference (its class\ncases set the name the zone answers) and lua2data.py --write puts the script back",
+	"say": [],
+	"trade": [
+		{
+			"items": [{"item": 58648, "count": 1}],
+			"money": {"platinum": 0, "gold": 0, "silver": 0, "copper": 0},
+			"stop": true,
+			"conditions_when": "before",
+			"conditions": [
+				{"kind": "class", "op": "eq", "class": 5}
+			],
+			"actions": [
+				{"kind": "faction", "form": "quest", "faction": 1129, "value": 100, "temp": 0},
+				{"kind": "item", "form": "quest", "item": 58752}
+			]
+		}
+	]
+}

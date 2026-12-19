@@ -1,0 +1,7 @@
+# Slice R5, live: applies aa_setup.sql (the test AA, ability 49990). Played by playprobe (--quest) through aa.sh, before
+# the character's ownership of rank 49990 means anything: the zone learns of the ability at this apply, and aa_live.quest
+# logs in again, so the character loads the rank aa.sh granted it in the player database.
+stop-on-fail
+say #content apply registry aa setup
+wait 10
+expect-chat zones took it

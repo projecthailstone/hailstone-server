@@ -1,0 +1,101 @@
+# The backup container's settings (docs/server/hot-patch-ops.md 12.3.1, slice D5-10). KEY=value lines; read, never
+# run. Paths are inside the container. Every key shown has its default; an unknown key is an error.
+#
+# Secrets are files in secrets/ (mounted at /etc/hs-backup/secrets, never in this file):
+#   db.cnf        the backup user ([client] user=, password=): hs-backup.sh db-user writes it
+#   restic.pass   the restic repository's password (LAN_METHOD restic): hs-backup.sh restic-key writes it. Keep a copy
+#                 off the machine: without it the LAN copy cannot be read
+#   id_lan, known_hosts   ssh to the LAN target: hs-backup.sh ssh-key writes them
+
+# The backup disk (the second SSD), bound here by docker-compose.yml from BACKUP_HOST_DIR
+BACKUP_DIR=/backup
+
+# db-main and the backup user's credentials file
+DB_HOST=hailstorm-db
+DB_PORT=3306
+DB_DEFAULTS_FILE=/etc/hs-backup/secrets/db.cnf
+
+# The schemas (hailstorm.json database.*; databases.md). Content shares the player schema today, so the player dump
+# carries it; a content schema of its own gets content.sql.zst. RUNTIME_SCHEMA empty: no runtime schema of its own.
+PLAYER_SCHEMA=peq
+LOGS_SCHEMA=peq_logs
+CONTENT_SCHEMA=peq
+RUNTIME_SCHEMA=peq_runtime
+# where hs_backup_runs is (default: the player schema)
+RUNS_SCHEMA=
+
+# The binary log stream: the replica server id it uses (unique among db-main's replicas), how long files stay,
+# the heartbeat into hs_backup_runs
+BINLOG_SERVER_ID=900
+BINLOG_KEEP_DAYS=35
+STREAM_STATUS_S=60
+
+# The nightly dump: HH:MM in the container's TZ (BACKUP_TZ in .env); also at the container's start when the disk has no
+# dump of the last 24 hours. Kept 7 daily, 5 weekly, 12 monthly; the runtime file 7 days. No dump starts with less than
+# MIN_FREE_MB free on the disk.
+DUMP_AT=04:00
+DUMP_KEEP_DAILY=7
+DUMP_KEEP_WEEKLY=5
+DUMP_KEEP_MONTHLY=12
+RUNTIME_KEEP_DAYS=7
+MIN_FREE_MB=10240
+# CHECKSUM TABLE of these player-schema tables, with their GTID, goes into each dump's MANIFEST.json (the restore test
+# compares them)
+CHECKSUM_TABLES="account character_data"
+
+# The LAN copy (no cloud: owner answer 4.28/4.29; s3:, b2: and other cloud targets are refused).
+#   LAN_METHOD=restic, LAN_TARGET=sftp:backup@10.0.0.30:/srv/hailstorm-restic  (or /lan/restic: a folder; or
+#                      rest:http://10.0.0.30:8000/ for a restic rest-server)
+#   LAN_METHOD=rsync,  LAN_TARGET=backup@10.0.0.30:/srv/hailstorm-backup       (or /lan/mirror)
+#   LAN_METHOD=none: the SSD only
+# A target on another machine must name a LAN host: a private IP, localhost, a name without a dot, or a name ending
+# .lan, .local, .home, .internal or .home.arpa. LAN_TRUST_HOST allows one other name (a LAN machine with a public-
+# looking DNS name).
+LAN_METHOD=none
+LAN_TARGET=
+LAN_TRUST_HOST=
+LAN_EVERY_S=300
+LAN_SSH_KEY=/etc/hs-backup/secrets/id_lan
+LAN_KNOWN_HOSTS=/etc/hs-backup/secrets/known_hosts
+# rsync: the most files one copy may delete on the target (a disk that lost its files must not empty the copy)
+LAN_MAX_DELETE=500
+# restic
+RESTIC_PASSWORD_FILE=/etc/hs-backup/secrets/restic.pass
+RESTIC_HOST=hailstorm-backup
+RESTIC_KEEP_WITHIN=2d
+RESTIC_PRUNE_DAYS=7
+
+# hs-control's POST backups/run requests are looked for this often; hs_backup_runs rows older than RUNS_KEEP_DAYS go.
+# Scheduled LAN copies share one row per ARCHIVE_COALESCE_S.
+REQUEST_POLL_S=15
+RUNS_KEEP_DAYS=400
+ARCHIVE_COALESCE_S=3600
+
+# The restore test (restore_test.sh, slice D5-11; hot-patch-ops.md 12.5.1). It restores the newest dump that ended
+# before the target (RESTORE_MINUTES_AGO minutes ago) into a scratch MariaDB server of its own (a data folder under
+# RESTORE_DIR, never on the backup disk; a socket only, no network), replays the binary log to the target and checks
+# the copy. Weekly on RESTORE_WEEKDAY (1 Monday .. 7 Sunday, 0 never) at RESTORE_AT (the container's TZ); every
+# RESTORE_LAN_EVERY_WEEKS-th ISO week (0 never) from the LAN copy instead of the disk. RESTORE_LIVE=1 replays on to a
+# snapshot of the live server and compares (from the disk only). No restore starts with less free in RESTORE_DIR than
+# RESTORE_MIN_FREE_MB plus RESTORE_FREE_FACTOR times the chosen dump's (compressed) size: a restored copy takes several
+# times its dump's size, and RESTORE_DIR is in the container's writable layer, on the host's root filesystem (the live
+# database's disk on a one-disk host). While it runs, the scratch server is stopped and the run fails as soon as the
+# free space falls below RESTORE_FLOOR_MB, so a restore cannot fill the live database's disk. On a one-disk host, a
+# RESTORE_DIR on the backup SSD's filesystem (a folder outside BACKUP_DIR, mounted into the container) keeps the
+# restore off the live disk altogether. The counts of RESTORE_COUNT_TABLES (player
+# schema) and hs_audit_log at the target must be within RESTORE_COUNT_SLACK_ROWS rows or RESTORE_COUNT_SLACK_PCT % of
+# the live counts now.
+RESTORE_DIR=/var/tmp/hs-restore
+RESTORE_MINUTES_AGO=10
+RESTORE_WEEKDAY=7
+RESTORE_AT=05:00
+RESTORE_LAN_EVERY_WEEKS=4
+RESTORE_LIVE=1
+RESTORE_LIVE_WAIT_S=120
+RESTORE_BUFFER_POOL_MB=512
+RESTORE_MIN_FREE_MB=4096
+RESTORE_FREE_FACTOR=15
+RESTORE_FLOOR_MB=2048
+RESTORE_COUNT_TABLES="character_data inventory character_currency"
+RESTORE_COUNT_SLACK_PCT=5
+RESTORE_COUNT_SLACK_ROWS=1000

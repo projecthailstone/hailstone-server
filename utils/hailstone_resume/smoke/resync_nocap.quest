@@ -1,0 +1,14 @@
+# Client resume, slice C5-2: a client without resume (World:HailstoneResume off at its login, or a probe run with
+# --nocap resume) is never sent a resync: #resync is refused, #resync ask is dropped, and the idle exit stays the
+# stock position sync. resync.sh also checks the probe saw no OP_HailstoneResume at all.
+# Played by playprobe (--quest), a GM of status 255.
+zone @ZONE@
+resume status not-granted
+say #resync
+wait 2
+expect-chat resync refused
+say #resync ask
+wait 2
+expect-chat resync ask dropped
+resume status not-offered
+camp

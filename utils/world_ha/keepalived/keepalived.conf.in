@@ -1,0 +1,49 @@
+# keepalived for Hailstorm control machine @NODE_NAME@ (docs/server/world-ha.md 11.1, slice W5-10).
+# Rendered by utils/world_ha/keepalived/render.sh from @ENV_FILE@; edit that file and render again, not this one.
+#
+# One VRRP address (@VIP@) for world, login and UCS. It sits on the control machine whose world holds the leader
+# lock: the track script runs `hs-node leader-check world` every second, which exits 0 only when this machine's world
+# row in hs_holders has role 1 and a heartbeat under 3 s old. Two failures in a row (fall 2) put this instance in
+# FAULT, which gives the address up at once; one success (rise 1) makes it eligible again. Every machine starts as
+# BACKUP with nopreempt, so the address never moves back to a machine just because it recovered: only the leader's
+# machine passes the check, and it keeps the address until its check fails.
+
+global_defs {
+    router_id @NODE_NAME@
+    enable_script_security
+    script_user @SCRIPT_USER@
+    # gratuitous ARP after taking the address, so the LAN's switches and the router learn the new machine at once
+    vrrp_garp_master_delay 1
+    vrrp_garp_master_repeat 3
+    vrrp_garp_master_refresh 60
+}
+
+vrrp_script hs_world_leader {
+    script "@CHECK_SCRIPT@"
+    interval 1
+    timeout 3
+    fall 2
+    rise 1
+    # FAULT until the first check passes: a machine that boots never takes the address before its world leads
+    init_fail
+}
+
+vrrp_instance hs_control {
+    state BACKUP
+    nopreempt
+    interface @INTERFACE@
+    virtual_router_id @VRID@
+    priority @PRIORITY@
+    # A machine whose check starts passing goes FAULT -> BACKUP and waits master_down_interval (3 * advert_int plus
+    # the skew, about 3.6 s here) before it takes the address: with two machines that adds to the standby's 8 s wait
+    # (runbook-world-ha.md 1). A shorter interval needs vrrp_version 3 on every machine; tried in D5-15.
+    advert_int 1
+@UNICAST_BLOCK@
+    virtual_ipaddress {
+        @VIP@ dev @INTERFACE@@VIP_LABEL@
+    }
+    track_script {
+        hs_world_leader
+    }
+    notify "@NOTIFY_SCRIPT@"
+}

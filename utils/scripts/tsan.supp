@@ -1,0 +1,2 @@
+# ThreadSanitizer suppressions for utils/scripts/hs_tsan_tests.sh (docs/server/zone-hosts.md H5-2).
+# Only third-party code that is not built with -fsanitize=thread belongs here, one line per reason.

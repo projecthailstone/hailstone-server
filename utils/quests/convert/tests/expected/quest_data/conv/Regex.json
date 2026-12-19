@@ -1,0 +1,28 @@
+{
+	"format": 1,
+	"name": "conv/Regex",
+	"title": "",
+	"return_items": "rule",
+	"enabled": true,
+	"notes": "",
+	"say": [
+		{
+			"keywords": [{"match": "regex", "text": "hail"}],
+			"stop": true,
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "quest_say", "text": "Greetings. Do you want to {link:sharpen|sharpen a blade} or hear [stories]?"}
+			]
+		},
+		{
+			"keywords": [{"match": "regex", "text": "^sharpen.*$"}],
+			"stop": true,
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "quest_emote", "text": "sharpens a blade for {npc}."},
+				{"kind": "item", "form": "quest", "item": 5013}
+			]
+		}
+	],
+	"trade": []
+}

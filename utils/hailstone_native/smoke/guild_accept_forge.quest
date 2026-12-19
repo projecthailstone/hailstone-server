@@ -1,0 +1,27 @@
+# Guild accepts tied to the recorded invitation (slice N3), played by C, NOT a GM, in no guild, in @ZONE_A@ with A
+# (a member of @GUILD@ with the invite permission) standing in the zone: guild_invites.sh runs A's helper script
+# guild_forge_helper.quest at the same time.
+stop-on-fail
+expect-guild none
+# No invitation: an accept naming a member in the zone does nothing (before N3 it joined the guild at any rank).
+guild-forge-accept @GUILD@ @A@ 8
+wait 3
+expect-guild none
+guild-forge-accept @GUILD@ @A@ 1
+wait 3
+expect-guild none
+# A real invitation at rank 8 (A invites C), answered with rank 1 (leader): never rank 1.
+guild-wait-invite
+guild-forge-accept @GUILD@ @A@ 1
+wait 3
+expect-guild @GUILD@
+expect-guild-rank 8
+# A removes C, then invites C again; C lets the invitation lapse (30 s; the client may decline on its own when its
+# prompt times out, which also uses it up) and accepts late: refused, C stays guildless.
+wait 35
+expect-guild none
+guild-wait-invite
+wait 40
+guild-forge-accept @GUILD@ @A@ 8
+wait 3
+expect-guild none

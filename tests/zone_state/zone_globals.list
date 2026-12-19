@@ -1,0 +1,154 @@
+# Zone state decisions for the zone program's per-zone globals and singletons (docs/server/zone-state.md 2.5,
+# slice S5-10). Every object utils/scripts/hs_globals_allow.txt lists as class Z (per zone) or V (shared data,
+# reloadable) has one line here: how a saved zone state treats it. ZoneStateGlobalsTest fails on a Z or V object with
+# no line, and on a line whose object is no longer Z or V there: decide the treatment when the scanner lists a new one.
+#
+# One line per object: <name><TAB><treatment>. A treatment starts with one of
+#   carried      in the zone state (the section, kind or slice that carries it)
+#   rebuilt      the target builds it again from content, the DB, world or other carried state
+#   not carried  a cache, a constant, scratch, or state that is empty or redone at a tick boundary
+(anonymous namespace)::CurrentNeighborhoodId()::cached_hood	not carried: a cache of house_neighborhood (3.12)
+(anonymous namespace)::CurrentNeighborhoodId()::cached_instance	not carried: a cache (3.12)
+(anonymous namespace)::CurrentNeighborhoodId()::cached_zone	not carried: a cache (3.12)
+(anonymous namespace)::KitList()::kits	not carried: the campsite kits, read again at the next version notice
+(anonymous namespace)::KitSpellsEverKnown()::spells	rebuilt: the seed's kit spells plus every list the target reads; a kit spell retired before the move is faded by the character's own load (StripStaleKitBuffs)
+(anonymous namespace)::NeighborhoodName(unsigned int)::cache	not carried: a cache (3.12)
+(anonymous namespace)::Saylinks()::zone_saylinks	not carried: a cache of the saylink table and the zone thread's connection, set at start
+(anonymous namespace)::Tracers()::tracers	not carried: GM quest-data traces; the GM sets them again
+(anonymous namespace)::benefit_ids	not carried: content (trophy tribute benefits), read again at boot
+(anonymous namespace)::g_anchor_offers	carried: systems kind 70 housing_anchor (S5-10)
+(anonymous namespace)::g_catalog	not carried: the housing catalog, read again from the database
+(anonymous namespace)::g_catalog_loaded	not carried: the catalog's cache flag
+(anonymous namespace)::g_catalog_ms	not carried: the catalog's cache age
+(anonymous namespace)::g_feeds_sent	carried: systems kind 68 housing_feeds (S5-10)
+(anonymous namespace)::g_last_travel_ms	carried: systems kind 67 housing_travel, age ms (S5-10)
+(anonymous namespace)::g_npc_items	not carried: house_npc_item, read again from the database
+(anonymous namespace)::g_npc_items_loaded	not carried: the NPC item table's cache flag
+(anonymous namespace)::g_npc_spawns	carried: systems kind 1 housing_npc, required (S5-10)
+(anonymous namespace)::g_occupancy	carried: systems kind 66 housing_occupancy (S5-10)
+(anonymous namespace)::g_offers	carried: systems kind 71 guild_war_offer (S5-10)
+(anonymous namespace)::g_pending	carried: systems kind 69 housing_placement (S5-10)
+(anonymous namespace)::g_pending_transfers	carried: systems kind 65 housing_transfer, remaining ms (S5-10)
+(anonymous namespace)::g_plot_rot_rad	not carried: built with the plot list
+(anonymous namespace)::g_zone_plots	not carried: the zone's plots, read again from the database
+(anonymous namespace)::g_zone_plots_loaded	not carried: the plot list's cache flag
+(anonymous namespace)::guild_states	carried: systems kind 76 trophy_guild, age ms (S5-10)
+(anonymous namespace)::s_campfires	carried: systems kind 2 campfire, required (S5-10)
+(anonymous namespace)::s_find_locations	not carried: a cache (3.12)
+(anonymous namespace)::s_first_use	not carried: a cache (3.12)
+(anonymous namespace)::s_kit_state	not carried: the kit list's read state; the target reads at its next version notice
+(anonymous namespace)::s_kits_read_in_notice	not carried: true only inside one version notice
+(anonymous namespace)::s_parked	carried: systems kind 73 market_parked (S5-10)
+(anonymous namespace)::s_pending_invites	carried: systems kind 64 fellowship_invite (S5-10)
+(anonymous namespace)::s_pending_transfers	carried: systems kind 74 merc_transfer, remaining ms (S5-10)
+(anonymous namespace)::s_pending_upgrades	carried: systems kind 75 merc_upgrade, remaining ms (S5-10)
+(anonymous namespace)::s_zone_guide	not carried: a cache (3.12)
+(anonymous namespace)::t_addresses_set	not carried: a test override (C5-3)
+(anonymous namespace)::t_cap_warned	not carried: a warn-once flag (C5-3)
+(anonymous namespace)::t_key_override	not carried: a test override (C5-3)
+(anonymous namespace)::t_keys	rebuilt: the target reads resume.key itself at its first offer (C5-3)
+(anonymous namespace)::t_local_address	not carried: a test override (C5-3)
+(anonymous namespace)::t_settings_warned	not carried: a warn-once memory (C5-3)
+(anonymous namespace)::t_world_address	not carried: a test override (C5-3)
+(anonymous namespace)::t_acceptor	rebuilt: the target's zone thread registers its own acceptor with its host's resume endpoint (H5-5d)
+(anonymous namespace)::t_registration	rebuilt: the target's zone thread registers its zone with its own host's resume endpoint (H5-5d)
+(anonymous namespace)::t_zone_shutdown_requested	not carried: a #shutdown confirm request, acted on at the zone's next tick (ZX)
+AchievementManager::Instance()::instance	rebuilt: achievement definitions from content; players' progress is the player DB's (3.11.1)
+ConnectedOpcodes	not carried: handler tables, filled by MapOpcodes at start and on every quest reload
+ConnectingOpcodes	not carried: handler tables, filled by MapOpcodes at start and on every quest reload
+EvolvingItemsManager::Instance()::zone_instance	rebuilt: content
+GuildBanks	rebuilt: guild banks are rows in the player DB
+GuildBanner::(anonymous namespace)::g_last_plant_ms	carried: systems kind 72 banner_plant, age ms (S5-10)
+HailstoneGuildInvites::(anonymous namespace)::Targets()::targets	carried with the players: guild invitations in flight, age (S5-16, 3.11.1)
+HsResumeMetrics::(anonymous namespace)::Local()::s	not carried: the resume counters of this zone boot; a loaded zone reports from zero with a new since (C5-8)
+Horse::horse_types	rebuilt: content
+HsQuestNpcs::(anonymous namespace)::TheCache()::c	not carried: a cache, built again when a client asks
+HsServerPolicy::(anonymous namespace)::g_clean	not carried: the policy reader's state; it reads again at the next version notice (3.12)
+HsServerPolicy::(anonymous namespace)::g_ever_clean	not carried: the policy reader's state (3.12)
+HsServerPolicy::(anonymous namespace)::g_policy	not carried: the server policy, read again (3.12)
+HsServerPolicy::(anonymous namespace)::g_read_in_notice	not carried: true only inside one version notice
+HsSession::(anonymous namespace)::g_min_status	not carried: the session policy, read again (3.12)
+HsSession::(anonymous namespace)::g_read_in_notice	not carried: true only inside one version notice
+HsSession::(anonymous namespace)::g_read_ok	not carried: the session policy reader's state (3.12)
+HsSession::(anonymous namespace)::g_version_seen	not carried: set by the target's first version notice
+HsSession::Answers()::enabled	not carried: a cache of a rule read
+HsSession::Answers()::read_at	not carried: the cache's age
+HsSession::Answers()::read_once	not carried: the cache's flag
+HsZoneLinks::(anonymous namespace)::g_built_expansion	not carried: the zone links cache (3.12)
+HsZoneLinks::(anonymous namespace)::g_cache	not carried: the zone links cache (3.12)
+HsZoneLinks::(anonymous namespace)::g_next_look_ms	not carried: the cache's pacing
+HsZoneLinks::(anonymous namespace)::g_unanswered	not carried: the cache's state; a client asks again
+HsZoneLinks::Register()::registered	not carried: set when the target registers its hooks
+LuaParser::Instance()::inst	carried by S5-8 (upvalue capture) and S5-9 (encounters: the parser owns the encounter maps since H5-3b; by name, event, NPC id and function name, and the C++ side by S5-6) (3.5, 3.9)
+MobMovementManager::Get()::inst	rebuilt: movement goals are carried with the NPC (S5-4) and asked of the pathfinder again (3.2)
+PetitionList::Instance()::instance	rebuilt: petitions are rows in the DB (2.5)
+QServ	not carried: the query server connection
+RuleManager::Instance()::rules	rebuilt: rules from the DB
+SkillCaps::Instance()::zone_instance	rebuilt: content
+TaskManager::Instance()::instance	rebuilt: task definitions from content; players' tasks are 3.8
+WorldContentService::Instance()::instance	rebuilt: content flags and expansion, from world and the DB (2.5)
+ZoneContentFeed::(anonymous namespace)::Hooks()::hooks	not carried: hooks registered at boot
+ZoneContentFeed::(anonymous namespace)::VersionHooks()::hooks	not carried: hooks registered at boot
+ZoneContentFeed::(anonymous namespace)::g_feed_on	not carried: set by the target's feed at boot
+ZoneContentFeed::(anonymous namespace)::g_set_id	carried: the header's content set (5.1); the target maps that version (content-registry.md 15)
+ZoneContentFeed::(anonymous namespace)::g_version	carried: the header's content version (5.1)
+ZoneContentRegistry::(anonymous namespace)::Owed()::owed	not carried: packets owed to clients by a content swap; a moved player's inventory is the target's (S5-16 checks)
+ZoneContentRegistry::(anonymous namespace)::ResetFloor()::f	rebuilt: the AA reset floor starts again at the target's first version
+ZoneContentRegistry::(anonymous namespace)::Stage()::stage	not carried: a prepared AA swap; a move does not start while one is pending (the swap point is the tick boundary, 2.2)
+ZoneContentRegistry::(anonymous namespace)::Swap()::swap	not carried: a prepared content swap, as Stage
+ZoneContentRegistry::(anonymous namespace)::SweepBuffSpells()::next	not carried: the sweep's pacing
+ZoneEventScheduler::Instance()::instance	rebuilt: scheduled events from the DB (2.5)
+ZoneFence::(anonymous namespace)::g_fence	rebuilt: the target registers each restored client's lease token once MoveLeases confirms it; the sequences travel in player_full (W5-5c, S5-16)
+ZoneLeases::(anonymous namespace)::g_zone	rebuilt: the target registers with the lease worker and takes the leases by MoveLeases (W5-4a, S5-17)
+ZoneStore::Instance()::zone_instance	rebuilt: zone definitions from content (2.5)
+bot_command_aliases[abi:cxx11]	not carried: command tables, built by command_init at start
+bot_command_count	not carried: command tables, built by command_init at start
+bot_command_dispatch	not carried: command tables, built by command_init at start
+bot_command_list[abi:cxx11]	not carried: command tables, built by command_init at start
+cleanup_bot_command_list	not carried: command tables, built by command_init at start
+command_count	not carried: command tables, built by command_init at start
+command_delete_list	not carried: command tables, built by command_init at start
+command_dispatch[abi:cxx11]	not carried: command tables, built by command_init at start
+command_subsettings	not carried: command settings, read at start
+commandaliases[abi:cxx11]	not carried: command tables, built by command_init at start
+commandlist[abi:cxx11]	not carried: command tables, built by command_init at start
+commands_map[abi:cxx11]	not carried: command tables, built by command_init at start
+entity_list	carried: the ids section and every entity section (S5-2 to S5-16)
+frame_time	not carried: timing statistics
+g_data_bucket_cache	rebuilt: a cache of data_buckets rows
+g_scan_bench_timer	not carried: a benchmark timer
+guild_mgr	rebuilt: guilds from the DB and world; a guild invitation in flight is S5-16's (3.11.1)
+hs::(anonymous namespace)::g_calling	not carried: zero at a tick boundary (an add-on call in progress)
+hs::(anonymous namespace)::g_graveyard	not carried: empty at a tick boundary (2.5)
+hs::quests::(anonymous namespace)::t_pinned_state	rebuilt: the target pins the quest store at its own quest reload when the zone boots
+hs::quests::(anonymous namespace)::t_pinned_store	rebuilt: set with the pinned snapshot at the target's quest reload
+hs::quests::data::ZoneQuests::Instance()::z	rebuilt: quest data loads with the target's quest state (quest-data.md); its per-player progress is the DB's
+hs::zone_state::ZoneAccess::DescribeIdleCombat(std::vector<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::allocator<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > >&)::last	not carried: #zonestate combat idle's last look, a GM check (S5-4)
+hs::zone_thread::(anonymous namespace)::t_context	not carried: the zone thread's context (its port), set again when the zone thread starts (H5-3a)
+hs::zone_thread::(anonymous namespace)::t_self	not carried: the Runner of the zone thread (its inbox), set when the host starts the zone thread (H5-4a)
+hs::zone_thread::(anonymous namespace)::t_live	not carried: the thread's live zone thread count entry
+hs::zone_thread::t_zone_thread	not carried: marks a thread as a zone thread, set again when the zone thread starts (H5-3a)
+is_zone_loaded	not carried: set by the target's boot
+npcCorpseDecayTimes	rebuilt: content
+npc_scale_manager	rebuilt: content
+numclients	rebuilt: counted as players attach (S5-16)
+parse	carried by S5-7 to S5-9 through quest_manager and the Lua parser
+quest_manager	carried by S5-7: quest timers keyed by uid (3.9)
+title_manager	rebuilt: titles from the DB
+tribute_list	rebuilt: content
+worldserver	not carried: the world connection; messages during a move are queued and forwarded (7.3)
+zone	carried: the zone section (S5-2) and the header
+ZoneOwner::(anonymous namespace)::g_side	rebuilt: the target takes its own epoch (the next one) at its boot (S5-13, zone-state.md 9.2); the old owner's epoch is never carried
+hs::zone_owner::(anonymous namespace)::t_instance_id	rebuilt: set by the target's own take at boot (S5-13)
+hs::zone_owner::(anonymous namespace)::t_zone_id	rebuilt: set by the target's own take at boot (S5-13)
+EQEmuLogSys::origination_info	not carried: the log lines' zone name, set at boot (Zone::Init)
+hs::content::RetiredSpells::Zone()::table	carried: a running buff's kept record travels with the buff (S5-4) and is adopted at the load (RetiredSpells::Adopt)
+hs::zone_db::(anonymous namespace)::t_sync	not carried: the zone thread's DB session phase; the target's thread starts its own (DBT)
+hs::zone_move_z::(anonymous namespace)::g	not carried: the planned move's own state on each side of the move (S5-17)
+hs::zone_state::(anonymous namespace)::t_carry_recent_freed	not carried: a flag for the length of one take (S5-17)
+(anonymous namespace)::t_server_holds	not carried: this thread's DB-server down holds, redone at the next statement (DBT)
+hs::(anonymous namespace)::t_sandbox_calls	not carried: local sandbox call counter
+hs::reload_gen_z::(anonymous namespace)::t	carried: reload generation floor and completed generations in zone tags 34 and 35
+hs::reload_gen_z::(anonymous namespace)::next_try_ms	rebuilt: the new owner schedules its own catch-up
+hs::zone_copy_z::(anonymous namespace)::t_copy	rebuilt: a new stream starts on the new primary
+hs::zone_state::(anonymous namespace)::t_timers_without_left	not carried: temporary encoding mode

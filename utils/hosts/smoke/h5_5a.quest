@@ -1,0 +1,38 @@
+# Slice H5-5a, live (docs/server/zone-hosts.md H5-5a, 4.2-4.4): one zone host process runs the three zones of
+# h5_5a.sh (@Z1@, @Z2@, @Z3@), each on a zone thread of its own with its own port and world link. The player zones
+# between them (world routes each zoning to the host's zone), then the reload broadcasts: world sends each to every
+# zone, so each of the three zone threads applies it (the host-shared parts, quest store and log settings, are loaded
+# once per host, H5-3d); `#reload opcodes global` is refused in each zone of a host that runs more than one zone
+# (h5_5a.sh reads the zone logs and the host's console). Ends in @Z1@. Played by playprobe through h5_5a.sh; a GM
+# character of status 255.
+stop-on-fail
+zone @Z1@
+zone @Z2@
+zone @Z3@
+zone @Z1@
+say #reload quest global
+wait 5
+expect-chat attempting to reload [quest] globally
+say #reload logs global
+wait 3
+expect-chat attempting to reload [logs] globally
+say #reload commands global
+wait 3
+expect-chat attempting to reload [commands] globally
+say #reload opcodes global
+wait 3
+expect-chat attempting to reload [opcodes]
+# commands and quests still run on every zone thread after the broadcasts
+say #rules current
+wait 1
+expect-chat currently running rule set
+zone @Z2@
+say #spawn Smoke_ZoneHost 1 5 0 1000
+wait 2
+near Smoke_ZoneHost
+kill Smoke_ZoneHost
+zone @Z3@
+say #rules current
+wait 1
+expect-chat currently running rule set
+zone @Z1@

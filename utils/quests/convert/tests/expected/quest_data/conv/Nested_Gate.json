@@ -1,0 +1,46 @@
+{
+	"format": 1,
+	"name": "conv/Nested_Gate",
+	"title": "",
+	"return_items": "rule",
+	"enabled": true,
+	"notes": "",
+	"say": [
+		{
+			"keywords": [{"match": "contains", "text": "hail"}],
+			"stop": true,
+			"conditions": [
+				{"kind": "level", "op": "ge", "value": 10}
+			],
+			"actions": [
+				{"kind": "say", "form": "say", "text": "A seasoned traveller."}
+			]
+		},
+		{
+			"keywords": [{"match": "contains", "text": "hail"}],
+			"stop": true,
+			"conditions": [],
+			"actions": []
+		},
+		{
+			"keywords": [{"match": "contains", "text": "hail"}],
+			"stop": true,
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "say", "text": "Never said."}
+			]
+		},
+		{
+			"keywords": [{"match": "contains", "text": "bye"}],
+			"stop": true,
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "say", "text": "Farewell."},
+				{"kind": "signal", "npc_type": 30001, "signal": 5},
+				{"kind": "timer", "name": "leave", "seconds": 1.5},
+				{"kind": "depop", "form": "timer"}
+			]
+		}
+	],
+	"trade": []
+}

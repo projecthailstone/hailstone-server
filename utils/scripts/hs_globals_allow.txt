@@ -1,0 +1,675 @@
+# Writable globals and statics of the zone program (zone, lua_zone, gm_commands_zone and libcommon), one per line:
+# name<TAB>class<TAB>reason. Checked by `utils/scripts/hs_globals.py --check` (CI): a new writable object must be
+# added here with its class, and a gone one removed. Classes (docs/server/zone-hosts.md 3.3):
+#   Z per zone (thread_local from H5-3a)   T scratch buffer            D database connection
+#   V shared data, reloadable              L shared, written at run time (lock, atomic or thread_local)
+#   H process-wide, stays                  R read-only after start     HDR header table   X third-party internals
+# `hs_globals.py --write-allow` adds new objects with a suggested class: read each one before committing.
+(anonymous namespace)::CurrentNeighborhoodId()::cached_hood	Z	Hailstorm feature state, thread_local (H5-3b)
+(anonymous namespace)::CurrentNeighborhoodId()::cached_instance	Z	Hailstorm feature state, thread_local (H5-3b)
+(anonymous namespace)::CurrentNeighborhoodId()::cached_zone	Z	Hailstorm feature state, thread_local (H5-3b)
+(anonymous namespace)::KitList()::kits	Z	Hailstorm feature state, thread_local (H5-3b)
+(anonymous namespace)::KitSpellsEverKnown()::spells	Z	Hailstorm feature state, thread_local (H5-3b)
+(anonymous namespace)::NeighborhoodName(unsigned int)::cache	Z	Hailstorm feature state, thread_local (H5-3b)
+(anonymous namespace)::Tracers()::tracers	Z	Hailstorm feature state, thread_local (H5-3b)
+(anonymous namespace)::benefit_ids	Z	Hailstorm feature state
+(anonymous namespace)::g_anchor_offers	Z	Hailstorm feature state
+(anonymous namespace)::g_catalog	Z	Hailstorm feature state
+(anonymous namespace)::g_catalog_loaded	Z	Hailstorm feature state
+(anonymous namespace)::g_catalog_ms	Z	Hailstorm feature state
+(anonymous namespace)::g_feeds_sent	Z	Hailstorm feature state
+(anonymous namespace)::g_last_travel_ms	Z	Hailstorm feature state
+(anonymous namespace)::g_npc_items	Z	Hailstorm feature state
+(anonymous namespace)::g_npc_items_loaded	Z	Hailstorm feature state
+(anonymous namespace)::g_npc_spawns	Z	Hailstorm feature state
+(anonymous namespace)::g_occupancy	Z	Hailstorm feature state
+(anonymous namespace)::g_offers	Z	Hailstorm feature state
+(anonymous namespace)::g_pending	Z	Hailstorm feature state
+(anonymous namespace)::g_pending_transfers	Z	Hailstorm feature state
+(anonymous namespace)::g_plot_rot_rad	Z	Hailstorm feature state
+(anonymous namespace)::g_zone_plots	Z	Hailstorm feature state
+(anonymous namespace)::g_zone_plots_loaded	Z	Hailstorm feature state
+(anonymous namespace)::guild_states	Z	Hailstorm feature state
+(anonymous namespace)::s_campfires	Z	Hailstorm feature state
+(anonymous namespace)::s_find_locations	Z	Hailstorm feature state
+(anonymous namespace)::s_first_use	Z	Hailstorm feature state
+(anonymous namespace)::s_kit_state	Z	Hailstorm feature state
+(anonymous namespace)::s_kits_read_in_notice	Z	Hailstorm feature state
+(anonymous namespace)::s_parked	Z	Hailstorm feature state
+(anonymous namespace)::s_pending_invites	Z	Hailstorm feature state
+(anonymous namespace)::s_pending_transfers	Z	Hailstorm feature state
+(anonymous namespace)::s_pending_upgrades	Z	Hailstorm feature state
+(anonymous namespace)::s_zone_guide	Z	Hailstorm feature state
+(anonymous namespace)::t_addresses_set	Z	resume offers (C5-3): the test override of the zone's addresses, thread_local
+(anonymous namespace)::t_cap_warned	Z	resume offers (C5-3): the keepalive cap warning logged once, thread_local
+(anonymous namespace)::t_key_override	Z	resume offers (C5-3): the test override of resume.key's path, thread_local
+(anonymous namespace)::t_keys	Z	resume offers (C5-3): this zone's resume key ring, thread_local
+(anonymous namespace)::t_local_address	Z	resume offers (C5-3): the test override of the zone's addresses, thread_local
+(anonymous namespace)::t_settings_warned	Z	resume offers (C5-3): the settings warning last logged, thread_local
+(anonymous namespace)::t_world_address	Z	resume offers (C5-3): the test override of the zone's addresses, thread_local
+(anonymous namespace)::t_acceptor	Z	the host resume endpoint (H5-5d): this zone thread's resume acceptor, which relayed streams are handed to, thread_local
+(anonymous namespace)::t_registration	Z	the host resume endpoint (H5-5d): this zone thread's entry in the host's zone registry, thread_local
+(anonymous namespace)::t_zone_shutdown_requested	Z	per zone: #shutdown confirm asked this zone to stop at its next tick, thread_local (ZX)
+AchievementManager::Instance()::instance	Z	Hailstorm feature state, thread_local (H5-3b)
+GuildBanks	Z	zone globals
+GuildBanner::(anonymous namespace)::g_last_plant_ms	Z	Hailstorm feature state
+HailstoneGuildInvites::(anonymous namespace)::Targets()::targets	Z	Hailstorm feature state, thread_local (H5-3b)
+HsQuestNpcs::(anonymous namespace)::TheCache()::c	Z	Hailstorm feature state, thread_local (H5-3b)
+HsResumeMetrics::(anonymous namespace)::Local()::s	Z	the zone thread's resume counters, thread_local (C5-8)
+HsServerPolicy::(anonymous namespace)::g_clean	Z	Hailstorm feature state
+HsServerPolicy::(anonymous namespace)::g_ever_clean	Z	Hailstorm feature state
+HsServerPolicy::(anonymous namespace)::g_policy	Z	Hailstorm feature state
+HsServerPolicy::(anonymous namespace)::g_read_in_notice	Z	Hailstorm feature state
+HsSession::(anonymous namespace)::g_min_status	Z	Hailstorm feature state
+HsSession::(anonymous namespace)::g_read_in_notice	Z	Hailstorm feature state
+HsSession::(anonymous namespace)::g_read_ok	Z	Hailstorm feature state
+HsSession::(anonymous namespace)::g_version_seen	Z	Hailstorm feature state
+HsSession::Answers()::enabled	Z	Hailstorm feature state, thread_local (H5-3b)
+HsSession::Answers()::read_at	Z	Hailstorm feature state, thread_local (H5-3b)
+HsSession::Answers()::read_once	Z	Hailstorm feature state, thread_local (H5-3b)
+HsZoneLinks::(anonymous namespace)::g_built_expansion	Z	Hailstorm feature state
+HsZoneLinks::(anonymous namespace)::g_cache	Z	Hailstorm feature state
+HsZoneLinks::(anonymous namespace)::g_next_look_ms	Z	Hailstorm feature state
+HsZoneLinks::(anonymous namespace)::g_unanswered	Z	Hailstorm feature state
+HsZoneLinks::Register()::registered	Z	Hailstorm feature state, thread_local (H5-3b)
+LuaParser::Instance()::inst	Z	per-zone singletons and caches, thread_local (H5-3b)
+MobMovementManager::Get()::inst	Z	per-zone singletons and caches, thread_local (H5-3b)
+PetitionList::Instance()::instance	Z	per-zone singletons and caches, thread_local (H5-3b)
+QServ	Z	zone globals
+RuleManager::Instance()::rules	Z	the zone thread's rules, thread_local (H5-3b; common/zone_thread_flag.h)
+WorldContentService::Instance()::instance	Z	the zone thread's content flags and expansion, thread_local (H5-3b; common/zone_thread_flag.h)
+ZoneContentFeed::(anonymous namespace)::Hooks()::hooks	Z	Hailstorm feature state, thread_local (H5-3b)
+ZoneContentFeed::(anonymous namespace)::VersionHooks()::hooks	Z	Hailstorm feature state, thread_local (H5-3b)
+ZoneContentFeed::(anonymous namespace)::g_feed_on	Z	Hailstorm feature state
+ZoneContentFeed::(anonymous namespace)::g_set_id	Z	Hailstorm feature state
+ZoneContentFeed::(anonymous namespace)::g_version	Z	Hailstorm feature state
+ZoneContentRegistry::(anonymous namespace)::Owed()::owed	Z	Hailstorm feature state, thread_local (H5-3b)
+ZoneContentRegistry::(anonymous namespace)::ResetFloor()::f	Z	Hailstorm feature state, thread_local (H5-3b)
+ZoneContentRegistry::(anonymous namespace)::Stage()::stage	Z	Hailstorm feature state, thread_local (H5-3b)
+ZoneContentRegistry::(anonymous namespace)::Swap()::swap	Z	Hailstorm feature state, thread_local (H5-3b)
+ZoneContentRegistry::(anonymous namespace)::SweepBuffSpells()::next	Z	Hailstorm feature state, thread_local (H5-3b)
+ZoneEventScheduler::Instance()::instance	Z	per-zone singletons and caches, thread_local (H5-3b)
+ZoneFence::(anonymous namespace)::g_fence	Z	per zone: the leases this zone's clients hold and their unit_seq/save_seq, for the unit fence (W5-5c)
+ZoneLeases::(anonymous namespace)::g_zone	Z	per zone: the zone's lease id and waiting clients (W5-4a; thread_local from H5-3a)
+entity_list	Z	zone globals
+frame_time	Z	zone globals
+g_data_bucket_cache	Z	per-zone singletons and caches
+g_scan_bench_timer	Z	zone globals
+guild_mgr	Z	zone globals
+hs::(anonymous namespace)::g_calling	Z	Hailstorm feature state
+hs::(anonymous namespace)::g_graveyard	Z	Hailstorm feature state
+hs::quests::(anonymous namespace)::t_pinned_state	Z	the quest store snapshot a zone pinned at its last quest reload, thread_local (H5-3d)
+hs::quests::(anonymous namespace)::t_pinned_store	Z	the store that pinned snapshot belongs to, thread_local (H5-3d)
+hs::quests::data::ZoneQuests::Instance()::z	Z	per-zone singletons and caches, thread_local (H5-3b)
+hs::zone_state::ZoneAccess::DescribeIdleCombat(std::vector<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::allocator<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > >&)::last	Z	per zone: #zonestate combat idle's last look, thread_local (S5-4)
+hs::zone_thread::(anonymous namespace)::t_context	Z	the per-zone context (the zone port), thread_local (H5-3a)
+hs::zone_thread::(anonymous namespace)::t_live	Z	counts this zone thread out at thread exit, thread_local (H5-3d)
+hs::zone_thread::(anonymous namespace)::t_self	Z	the Runner that started this zone thread (its inbox), thread_local (H5-4a)
+hs::zone_thread::t_zone_thread	Z	this thread owns a zone, thread_local (H5-3a)
+is_zone_loaded	Z	zone globals
+numclients	Z	zone globals
+parse	Z	zone globals
+quest_manager	Z	zone globals
+worldserver	Z	zone globals
+zone	Z	zone globals
+Aura::Process()::packet	T	scratch buffer, thread_local (H5-2)
+Client::CheckSendBulkNpcPositions(bool)::p	T	scratch buffer, thread_local (H5-2)
+Client::Handle_OP_ClientUpdate(EQApplicationPacket const*)::outapp	T	scratch buffer, thread_local (H5-2)
+Client::SendMobPositions()::p	T	scratch buffer, thread_local (H5-2)
+Client::SetAFK(unsigned char)::p	T	scratch buffer, thread_local (H5-2)
+Client::SyncWorldPositionsToClient(bool)::cu	T	scratch buffer, thread_local (H5-2)
+EQ::Net::ReliableStreamConnection::Compress(EQ::Net::Packet&, unsigned long, unsigned long)::new_buffer	T	scratch buffer, already thread_local
+EQ::Net::ReliableStreamConnection::Decompress(EQ::Net::Packet&, unsigned long, unsigned long)::new_buffer	T	scratch buffer, already thread_local
+EQ::Net::ReliableStreamConnectionManager::Attach(uv_loop_s*)::{lambda(uv_handle_s*, unsigned long, uv_buf_t*)#1}::operator()(uv_handle_s*, unsigned long, uv_buf_t*) const::temp_buf	T	scratch buffer, already thread_local
+EQ::Net::TCPConnection::Start()::{lambda(uv_handle_s*, unsigned long, uv_buf_t*)#1}::operator()(uv_handle_s*, unsigned long, uv_buf_t*) const::temp_buf	T	scratch buffer, already thread_local
+EntityList::SendFindableNPCList(Client*)::p	T	scratch buffer, thread_local (H5-2)
+EntityList::UpdateFindableNPCState(NPC*, bool)::p	T	scratch buffer, thread_local (H5-2)
+ItemParse(char const*, int, std::map<int, std::map<int, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::less<int>, std::allocator<std::pair<int const, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > >, std::less<int>, std::allocator<std::pair<int const, std::map<int, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::less<int>, std::allocator<std::pair<int const, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > > > > >&, int, int, int, int)::temp	T	scratch buffer, thread_local (H5-2)
+MakeLowerString(char const*)::str	T	scratch buffer, thread_local (H5-2)
+Merc::GetRandomName()::name	T	scratch buffer, thread_local (H5-2)
+Mob::CommonDamage(Mob*, long&, int, EQ::skills::SkillType, bool&, signed char, bool, eSpecialAttacks)::p	T	scratch buffer, thread_local (H5-2)
+Mob::DamageShield(Mob*, bool)::p	T	scratch buffer, thread_local (H5-2)
+Mob::DoAnim(int, int, bool, eqFilterType)::p	T	scratch buffer, thread_local (H5-2)
+Mob::SendAddPlayerState(PlayerState)::p	T	scratch buffer, thread_local (H5-2)
+Mob::SendHPUpdate(bool)::p	T	scratch buffer, thread_local (H5-2)
+Mob::SendRemovePlayerState(PlayerState)::p	T	scratch buffer, thread_local (H5-2)
+Mob::SpellEffect(Mob*, int, float, int, int, int, bool)::p	T	scratch buffer, thread_local (H5-2)
+Mob::SpellOnTarget(int, Mob*, int, bool, short, bool, int, int, bool)::p	T	scratch buffer, thread_local (H5-2)
+MobMovementManager::SendCommandToClients(Mob*, float, float, float, float, int, ClientRange, Client*, Client*)::p	T	scratch buffer, thread_local (H5-2)
+NPC::Death(Mob*, long, int, EQ::skills::SkillType, KilledByTypes, bool)::p	T	scratch buffer, thread_local (H5-2)
+NPC::SendPositionToClients()::p	T	scratch buffer, thread_local (H5-2)
+RoF2::invaug::GetInvAugIndexName(short)::ret_str	T	scratch buffer, thread_local (H5-2)
+RoF2::invbag::GetInvBagIndexName(short)::ret_str	T	scratch buffer, thread_local (H5-2)
+RoF2::invslot::GetInvSlotName(short, short)::ret_str	T	scratch buffer, thread_local (H5-2)
+Strings::Random[abi:cxx11](unsigned long)::pick	T	scratch buffer, already thread_local
+Strings::Random[abi:cxx11](unsigned long)::rg	T	scratch buffer, already thread_local
+WorldServer::SendReload(ServerReload::Type, bool, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)::pack	T	scratch buffer, thread_local (H5-2)
+bot_command_spawn(Client*, Seperator const*)::bot_spawn_message	T	scratch buffer, thread_local (H5-2)
+hs::quests::data::(anonymous namespace)::t_scratch	T	scratch buffer, already thread_local
+itoa(int)::temp	T	scratch buffer, thread_local (H5-2)
+itoa(int, char*, int)::temp	T	scratch buffer, thread_local (H5-2)
+content_db	D	DB connections, thread_local per zone thread (H5-3c)
+database	D	DB connections, thread_local per zone thread (H5-3c)
+hs::zone_db::(anonymous namespace)::H()::h	D	the host part's connections, shared by every zone thread, made before any zone thread (H5-3c)
+(anonymous namespace)::Saylinks()::zone_saylinks	V	the zone thread's saylink cache and its connection, thread_local (H5-3d; common/zone_thread_flag.h)
+ConnectedOpcodes	V	the zone thread's client opcode handlers: MapOpcodes on every quest reload, eq.clear_opcode; thread_local (H5-3d)
+ConnectingOpcodes	V	the zone thread's connecting opcode handlers, thread_local (H5-3d)
+EvolvingItemsManager::Instance()::zone_instance	V	the zone thread's evolving items, thread_local (H5-3d; common/zone_thread_flag.h)
+Horse::horse_types	V	the zone thread's horse NPC types, built on first use, thread_local (H5-3d)
+SkillCaps::Instance()::zone_instance	V	the zone thread's skill caps, thread_local (H5-3d; common/zone_thread_flag.h)
+TaskManager::Instance()::instance	V	the zone thread's task manager, thread_local (H5-3d)
+ZoneStore::Instance()::zone_instance	V	the zone thread's zone store, thread_local (H5-3d; common/zone_thread_flag.h)
+bot_command_aliases[abi:cxx11]	V	the zone thread's command tables, thread_local (H5-3d)
+bot_command_count	V	the zone thread's command tables, thread_local (H5-3d)
+bot_command_dispatch	V	the zone thread's command tables, thread_local (H5-3d)
+bot_command_list[abi:cxx11]	V	the zone thread's command tables, thread_local (H5-3d)
+cleanup_bot_command_list	V	the zone thread's command tables, thread_local (H5-3d)
+command_count	V	the zone thread's command tables, thread_local (H5-3d)
+command_delete_list	V	the zone thread's command tables, thread_local (H5-3d)
+command_dispatch[abi:cxx11]	V	the zone thread's command tables, thread_local (H5-3d)
+command_subsettings	V	the zone thread's command tables, thread_local (H5-3d)
+commandaliases[abi:cxx11]	V	the zone thread's command tables, thread_local (H5-3d)
+commandlist[abi:cxx11]	V	the zone thread's command tables, thread_local (H5-3d)
+commands_map[abi:cxx11]	V	the zone thread's command tables, thread_local (H5-3d)
+npcCorpseDecayTimes	V	the zone thread's corpse decay times, thread_local (H5-3d)
+npc_scale_manager	V	the zone thread's NPC scale manager, a thread_local ZonePtr (H5-3a)
+title_manager	V	the zone thread's titles, thread_local (H5-3d)
+tribute_list	V	the zone thread's tributes, thread_local (H5-3d)
+(anonymous namespace)::OutputMutex()::m	L	shared, needs a lock, atomic or thread_local
+(anonymous namespace)::g_process_log_owner	L	the thread that owns process_log, under the log output mutex (H5-2)
+(anonymous namespace)::s_buff_component	L	shared, needs a lock, atomic or thread_local
+(anonymous namespace)::s_message_component	L	shared, needs a lock, atomic or thread_local
+(anonymous namespace)::t_console_hook	L	the log console hook of this thread, thread_local (H5-2)
+(anonymous namespace)::t_in_gate	L	thread_local re-entry flag of the write gate (W5-1b)
+(anonymous namespace)::t_thread_log	L	this thread's own log file, thread_local (H5-2)
+(anonymous namespace)::t_worker_thread	L	the log system worker flag, already thread_local
+Client::ContentFeedToken()::next_token	L	shared, needs a lock, atomic or thread_local
+EQ::EventLoop::Get()::inst	L	the event loop, already thread_local (one per zone thread)
+EQEmuLogSys::Instance()::instance	L	shared, needs a lock, atomic or thread_local
+EQEmuLogSys::origination_info	Z	per zone thread, thread_local (wave 10: H5-5b TSan run, the log line's zone)
+ItemParse(char const*, int, std::map<int, std::map<int, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::less<int>, std::allocator<std::pair<int const, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > >, std::less<int>, std::allocator<std::pair<int const, std::map<int, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::less<int>, std::allocator<std::pair<int const, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > > > > >&, int, int, int, int)::buffer	L	scratch buffer state, thread_local (H5-2)
+ItemParse(char const*, int, std::map<int, std::map<int, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::less<int>, std::allocator<std::pair<int const, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > >, std::less<int>, std::allocator<std::pair<int const, std::map<int, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::less<int>, std::allocator<std::pair<int const, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > > > > >&, int, int, int, int)::buffsize	L	scratch buffer state, thread_local (H5-2)
+NPC::forced_level_roll	L	thread_local: the level roll a zone-state load forces, set and cleared around one new NPC on the zone thread (S5-3)
+PlayerEventLogs::Instance()::instance	L	shared, needs a lock, atomic or thread_local
+PlayerEventLogs::ProcessBatchQueue()::counter	L	shared, needs a lock, atomic or thread_local
+RDTSC_Timer::_inited	L	shared, needs a lock, atomic or thread_local
+RDTSC_Timer::_ticsperms	L	shared, needs a lock, atomic or thread_local
+RoF2::NextItemInstSerialNumber	L	thread_local since H5-2
+RuleManager::s_published_bool	L	the bool rules last loaded or set on any thread, for RuleBAnyThread (crash handler, logger): atomics (H5-3b review)
+SendBufferPool::ForThisThread()::send_buffer_pool	L	the UDP send buffer pool, one per thread (H5-2, zone-hosts.md 3.5)
+WriteReqPool::ForThisThread()::tcp_write_pool	L	the TCP write pool, one per thread (H5-2)
+current_time	L	the Timer clock, thread_local since H5-2: each loop ticks its own
+dirty_inst[abi:cxx11]	L	thread_local since H5-2 (each zone thread its own list)
+guids	L	thread_local since H5-2, with next_item_serial_number
+hs::cluster::ProcessEpochRecord()::record	L	the highest world epoch this host has seen (W5-3), shared by its zones' world links, atomic
+hs::content::(anonymous namespace)::Sink()::sink	L	shared, needs a lock, atomic or thread_local
+hs::content::(anonymous namespace)::SinkMutex()::m	L	shared, needs a lock, atomic or thread_local
+hs::content::(anonymous namespace)::g_frozen	L	shared, needs a lock, atomic or thread_local
+hs::content::(anonymous namespace)::g_live_mappings	L	shared, needs a lock, atomic or thread_local
+hs::content::(anonymous namespace)::g_now	L	Now() for threads that never swapped: the newest swap of any thread (atomic, H5-2)
+hs::content::(anonymous namespace)::t_exit	L	ends a thread's registry pins at thread exit, thread_local (H5-2)
+hs::content::(anonymous namespace)::t_now	L	the calling thread's Now(), thread_local (H5-2)
+hs::content::(anonymous namespace)::t_spell_source	L	the process spell table's test source, thread_local (H5-2)
+hs::content::Feed::Instance()::feed	L	shared, needs a lock, atomic or thread_local
+hs::content::Now()::kEmpty	L	shared, needs a lock, atomic or thread_local
+hs::content::Registry::Instance()::r	L	shared, needs a lock, atomic or thread_local
+hs::content::RetiredSpells::Zone()::table	Z	per zone thread, thread_local (wave 10: H5-5b TSan run)
+hs::crash::(anonymous namespace)::t_instance	L	the crash record's instance of this thread, thread_local constinit, read by the crash handler (H5-4c)
+hs::crash::(anonymous namespace)::t_kind	L	the crash record's thread kind of this thread, thread_local constinit, read by the crash handler (H5-4c)
+hs::crash::(anonymous namespace)::t_zone	L	the crash record's zone key of this thread, thread_local constinit, read by the crash handler (H5-4c)
+hs::db::(anonymous namespace)::Checked()::s	L	the engine DDL statements already checked in this process, under CheckedMutex (D5-3b)
+hs::db::(anonymous namespace)::CheckedMutex()::m	L	guards Checked() (D5-3b)
+hs::db::(anonymous namespace)::g_library_ok	L	written once inside g_library_once's call_once, read after it (H5-3c)
+hs::db::(anonymous namespace)::g_library_once	L	mysql_library_init once per process, std::once_flag (H5-3c)
+hs::db::(anonymous namespace)::g_logs_schema	L	shared, needs a lock, atomic or thread_local
+hs::db::(anonymous namespace)::g_main_thread	L	the main thread's id, set at static init on the main thread and only read after (H5-3c)
+hs::db::(anonymous namespace)::g_runtime_schema	L	shared, needs a lock, atomic or thread_local
+hs::db::(anonymous namespace)::g_thread_ends	L	count of mysql_thread_end, atomic (H5-3c)
+hs::db::(anonymous namespace)::g_thread_inits	L	count of mysql_thread_init, atomic (H5-3c)
+hs::db::(anonymous namespace)::t_current	L	thread_local: the unit open on this thread (W5-5b)
+hs::db::(anonymous namespace)::t_fence	L	thread_local: this zone thread's unit fence (W5-5c), set by ZoneFence::Install
+hs::db::(anonymous namespace)::t_stats	L	thread_local: this thread's unit counters for the [units] summary (W5-5b)
+hs::db::(anonymous namespace)::t_thread_inited	L	this thread ran mysql_thread_init, thread_local (H5-3c)
+hs::db::(anonymous namespace)::t_touch_sites_logged	L	thread_local: catch-all write sites already logged by this thread (W5-5b)
+hs::db::ThreadInit()::guard	L	runs mysql_thread_end at thread exit, thread_local (H5-3c)
+hs::db::content_reads::(anonymous namespace)::t_primary_depth	L	thread_local: PrimaryScope depth of the calling thread (D5-13)
+hs::effects::(anonymous namespace)::t_container_user	L	thread_local: the character of the world container move in progress on this thread (S5-12)
+hs::effects::(anonymous namespace)::t_credits_armed	L	thread_local: reward credits armed for the action on this thread (S5-12)
+hs::effects::(anonymous namespace)::t_exp_depth	L	thread_local: ExpGrantScope depth on this thread (S5-12)
+hs::effects::(anonymous namespace)::t_grants	L	thread_local: grants and sources of the action on this thread (S5-12)
+hs::host_shared::(anonymous namespace)::g_log_settings	L	host-shared reload of the log settings: hs::SharedReload, its own mutex and atomics (H5-3d)
+hs::host_shared::(anonymous namespace)::g_opcodes_refused	L	refused opcode reloads, atomic counter (H5-3d)
+hs::host_shared::(anonymous namespace)::g_profanity	L	host-shared reload of the profanity list: hs::SharedReload, its own mutex and atomics (H5-3d)
+hs::host_shared::(anonymous namespace)::g_profanity_ok	L	the last profanity load's result, atomic (H5-3d)
+hs::host_shared::(anonymous namespace)::g_quest_store	L	host-shared reload of the quest store: hs::SharedReload, its own mutex and atomics (H5-3d)
+hs::node::(anonymous namespace)::g_progress_ms	L	the main loop's last turn, atomic, read by the feeder thread (D5-4a; H5-4c feeds it from the host's control thread)
+hs::perlre::(anonymous namespace)::Cache()::cache	L	the Perl-regex cache, already thread_local
+hs::policy::(anonymous namespace)::g_audit	L	shared, needs a lock, atomic or thread_local
+hs::policy::(anonymous namespace)::g_mutex	L	shared, needs a lock, atomic or thread_local
+hs::policy::(anonymous namespace)::g_prepared	L	shared, needs a lock, atomic or thread_local
+hs::policy::(anonymous namespace)::g_report	L	shared, needs a lock, atomic or thread_local
+hs::quests::ScriptStore::Instance()::store	L	shared, needs a lock, atomic or thread_local
+hs::quests::data::(anonymous namespace)::g_factory	L	shared, needs a lock, atomic or thread_local
+hs::quests::data::(anonymous namespace)::g_factory_mutex	L	shared, needs a lock, atomic or thread_local
+hs::quests::data::(anonymous namespace)::g_last_ms	L	shared, needs a lock, atomic or thread_local
+hs::quests::data::(anonymous namespace)::g_last_quests	L	shared, needs a lock, atomic or thread_local
+hs::quests::data::(anonymous namespace)::g_timed	L	shared, needs a lock, atomic or thread_local
+hs::quests::data::(anonymous namespace)::t_history	L	quest-data history scratch, already thread_local
+hs::save::(anonymous namespace)::g_saver	L	thread_local: this zone thread's saver, set at zone boot beside the fence (W5-6)
+hs::save::(anonymous namespace)::t_frames	L	thread_local: the save batches and save-now scopes open on this thread (W5-6)
+hs::watchdog::(anonymous namespace)::t_watch	L	the zone thread's bound ZoneWatch, thread_local constinit (H5-4c)
+hs::zone_thread::(anonymous namespace)::g_handler	L	the zone-thread violation handler, an atomic (tests set it)
+hs::zone_thread::(anonymous namespace)::g_live_zone_threads	L	live zone threads, atomic counter (H5-3d)
+hs::zone_thread::(anonymous namespace)::g_sole_mutex	L	the mutex a sole-zone-thread rewrite (opcode reload) and a zone thread's Mark() share (H5-3d)
+hs::zone_thread::(anonymous namespace)::g_violations	L	the count of zone-thread violations, an atomic
+inventory_dictionary_init	L	shared, needs a lock, atomic or thread_local
+last_time	L	the Timer clock, thread_local since H5-2
+next_item_serial_number	L	thread_local since H5-2 (each zone counts on its own, as each process did)
+profanity_list	L	host-shared profanity list: an hs::Snapshot, writers under profanity_write_mutex (H5-3d)
+profanity_write_mutex	L	the profanity list's writer mutex (H5-3d)
+rnd_hash(long, long)::differ	L	shared, needs a lock, atomic or thread_local
+update_originator_flag	L	the profanity edit's originator flag, atomic (H5-3d)
+(anonymous namespace)::Saylinks()::process_saylinks	H	the saylink cache of a thread that is not a zone thread: one per process in world and the other programs; unused in zone (H5-3d)
+(anonymous namespace)::g_first_signal_ms	H	process-wide: when the first shutdown signal came, an atomic; a second one later forces the exit (zone/main.cpp CatchSignal, ZX)
+(anonymous namespace)::g_shutdown_signal	H	process-wide: the signal that asked for a shutdown (zone/main.cpp CatchSignal sets it, every zone thread's tick acts on it), an atomic (ZX)
+(anonymous namespace)::g_tick_page	H	process-wide: the host's tick page writer, opened by the host part at start; each zone thread writes only its own slot through its ZoneWatch (H5-4c)
+(anonymous namespace)::s_query_gate	H	process-wide: world's write gate (W5-1b fence), an atomic set once at start; null in zone
+Config	H	the zone config pointer, set once by the host part of main() and read-only after (deleted by the host once every zone thread ended, H5-4a); the zone port moved to the per-zone context (hs::zone_thread::Port, H5-3a)
+EQ::(anonymous namespace)::s_dispatch_gate	H	process-wide: world's dispatch gate (W5-1b fence), an atomic set once at start; null in zone
+EQ::(anonymous namespace)::s_kept_loops	H	process-wide counter: event loops destroyed with handles open and so kept (~EventLoop, ZX), an atomic
+EQDB::s_EQDB	H	process-wide
+EQEmuConfig::ConfigFile[abi:cxx11]	H	process-wide
+EQEmuConfig::_config	H	process-wide
+EvolvingItemsManager::Instance()::process_instance	H	the evolving items of a thread that is not a zone thread: one per process in world and the other programs; unused in zone (H5-3d)
+PathManager::Instance()::instance	H	process-wide
+ProcLauncher::s_launcher	H	process-wide
+RuleManager::Instance()::process_rules	H	the rules of a thread that is not a zone thread: one per process in world, UCS and the other programs; never loaded in zone, where off-thread code reads RuleBAnyThread (H5-3b)
+RunLoops	H	process-wide
+SkillCaps::Instance()::process_instance	H	the skill caps of a thread that is not a zone thread: one per process in world and the other programs; unused in zone (H5-3d)
+WorldContentService::Instance()::process_instance	H	the content service of a thread that is not a zone thread: one per process in world and the other programs; unused in zone (H5-3b)
+ZoneConfig::_zone_config	H	process-wide
+ZoneLeases::(anonymous namespace)::g_worker	H	process-wide: the holder's lease worker, an atomic pointer set once under g_worker_mutex; the worker locks its own state (W5-4a)
+ZoneLeases::(anonymous namespace)::g_worker_mutex	H	process-wide: guards making the lease worker (W5-4a)
+ZoneStore::Instance()::process_instance	H	the zone store of a thread that is not a zone thread: one per process in world and the other programs; unused in zone (H5-3d)
+authorization_key[abi:cxx11]	H	process-wide
+crash_in_progress	H	process-wide
+exe_platform	H	process-wide
+hs::crash::(anonymous namespace)::g_host	H	process-wide: the crash record's host name, set once by the host part at start (H5-4c)
+hs::crash::(anonymous namespace)::g_open	H	process-wide: the crash record is set, an atomic (H5-4c)
+hs::crash::(anonymous namespace)::g_path	H	process-wide: the crash record's path, set once by the host part at start, read by the crash handler (H5-4c)
+hs::crash::(anonymous namespace)::g_wd_instance	H	process-wide: the watchdog's aborted instance, written by the host thread just before abort() (H5-4c)
+hs::crash::(anonymous namespace)::g_wd_reason	H	process-wide: the watchdog's abort reason, written by the host thread just before abort() (H5-4c)
+hs::crash::(anonymous namespace)::g_wd_set	H	process-wide: the watchdog's override is set, an atomic published after the fields (H5-4c)
+hs::crash::(anonymous namespace)::g_wd_zone	H	process-wide: the zone the watchdog aborts for, written by the host thread just before abort() (H5-4c)
+hs::crash::(anonymous namespace)::g_written	H	process-wide: one record per process, an atomic exchanged by the crash handler (H5-4c)
+hs::db::(anonymous namespace)::g_mode	H	process-wide: the engine DDL mode (create or check), an atomic set from hailstorm.json at start (D5-3b)
+hs::db::(anonymous namespace)::g_poison_mutex	H	process-wide: guards the host's poisoned characters (W5-5d)
+hs::db::(anonymous namespace)::g_poisoned	H	process-wide: the host's poisoned characters, under g_poison_mutex (W5-5d, world-ha.md 6.5)
+hs::db::(anonymous namespace)::g_poisoned_count	H	process-wide: an atomic copy of g_poisoned's size, the fast path of Touch (W5-5d)
+hs::node::(anonymous namespace)::g_fd	H	process-wide: hs-node's watchdog pipe fd, an atomic set at start (D5-4a)
+hs::node::(anonymous namespace)::g_running	H	process-wide: the watchdog is started, set once on the main thread (D5-4a)
+hs::node::(anonymous namespace)::g_timer	H	process-wide: the main loop's 1 s watchdog timer (D5-4a)
+hs::watchdog::(anonymous namespace)::g_process_watchdog	H	process-wide: the host's watchdog, an atomic set by the host part (H5-4c)
+hs::zone_thread::g_host_mode	H	process-wide: a zone host runs several zones, an atomic set at start (H5-4c; H5-5a sets it)
+hs::zonehost::(anonymous namespace)::g_advertised_address	H	process-wide: the address a zone host's zones give world (zone_host.hosts.<NAME>.address), set by the host part before any zone thread starts, read-only after (H5-5a)
+hs::zonehost::(anonymous namespace)::g_advertised_local_address	H	process-wide: the local address a zone host's zones give world (zone_host.hosts.<NAME>.local_address), set before any zone thread starts, read-only after (H5-5a)
+process_log	H	process-wide
+AchievementManager::CastRequirements(unsigned int) const::empty	R	function-local const, built once and only read: shared by every zone thread (H5-3b)
+AchievementManager::Criteria(EQ::Achievements::EventType) const::empty	R	function-local const, built once and only read: shared by every zone thread (H5-3b)
+AchievementManager::CriteriaForAchievement(unsigned int) const::empty	R	function-local const, built once and only read: shared by every zone thread (H5-3b)
+AchievementManager::NpcNameKillCriteria(unsigned int) const::empty	R	function-local const, built once and only read: shared by every zone thread (H5-3b)
+AchievementManager::Rewards(unsigned int) const::empty	R	function-local const, built once and only read: shared by every zone thread (H5-3b)
+Bazaar::GetSearchResults(Database&, Database&, BazaarSearchCriteria_Struct, unsigned int, int)::item_slot_searches_new	R	read-only after start (by default: check by hand)
+Bot::BotGetSpellsByType(unsigned short) const::empty	R	read-only after start (by default: check by hand)
+Bot::spell_casting_chances	R	loaded once in main() before any zone runs, never reloaded: the host's part (zone-hosts.md 4.2; H5-3d)
+CRC32EncodeTable	R	read-only after start (by default: check by hand)
+CRC32Table	R	read-only after start (by default: check by hand)
+CREDENTIALS_FILE	R	read-only after start (by default: check by hand)
+Client::GetInventorySlots()::slot_ids	R	read-only after start (by default: check by hand)
+Client::GetInventorySlots()::slots	R	read-only after start (by default: check by hand)
+DBFieldNames[abi:cxx11]	R	read-only after start (by default: check by hand)
+DIAWIND_RESPONSE_ONE_KEY[abi:cxx11]	R	read-only after start (by default: check by hand)
+DIAWIND_RESPONSE_TWO_KEY[abi:cxx11]	R	read-only after start (by default: check by hand)
+ENCOUNTER_NO_ENTITY_ID	R	read-only after start (by default: check by hand)
+EQ::ItemInstance::CanTransform(EQ::ItemData const*, EQ::ItemData const*, bool)::types	R	read-only after start (by default: check by hand)
+EQ::ItemInstance::CanTransform(EQ::ItemData const*, EQ::ItemData const*, bool)::typestwo	R	read-only after start (by default: check by hand)
+EQ::constants::GetAppearanceTypeMap[abi:cxx11]()::appearance_type_map	R	read-only after start (by default: check by hand)
+EQ::constants::GetConsiderColorMap[abi:cxx11]()::consider_color_map	R	read-only after start (by default: check by hand)
+EQ::constants::GetConsiderLevelMap[abi:cxx11]()::consider_level_map	R	read-only after start (by default: check by hand)
+EQ::constants::GetEmoteEventTypeMap[abi:cxx11]()::emote_event_type_map	R	read-only after start (by default: check by hand)
+EQ::constants::GetEmoteTypeMap[abi:cxx11]()::emote_type_map	R	read-only after start (by default: check by hand)
+EQ::constants::GetEnvironmentalDamageMap[abi:cxx11]()::damage_type_map	R	read-only after start (by default: check by hand)
+EQ::constants::GetFlyModeMap[abi:cxx11]()::flymode_map	R	read-only after start (by default: check by hand)
+EQ::constants::GetLanguageMap[abi:cxx11]()::language_map	R	read-only after start (by default: check by hand)
+EQ::constants::GetSpawnAnimationMap[abi:cxx11]()::spawn_animation_map	R	read-only after start (by default: check by hand)
+EQ::constants::GetStuckBehaviorMap[abi:cxx11]()::stuck_behavior_map	R	read-only after start (by default: check by hand)
+EQ::constants::GetWeatherTypeMap[abi:cxx11]()::weather_type_map	R	read-only after start (by default: check by hand)
+EQ::skills::GetExtraDamageSkills()::v	R	read-only after start (by default: check by hand)
+EQ::skills::GetSkillTypeMap[abi:cxx11]()::skill_type_map	R	read-only after start (by default: check by hand)
+EQEmuCommand::function_map[abi:cxx11]	R	read-only after start (by default: check by hand)
+LuaEvents	R	read-only after start (by default: check by hand)
+NESTED_KEY_DELIMITER	R	read-only after start (by default: check by hand)
+NPC::DescribeSpecialAbilities(Client*)::parameter_special_abilities	R	read-only after start (by default: check by hand)
+NPC::DescribeSpecialAbilities(Client*)::toggleable_special_abilities	R	read-only after start (by default: check by hand)
+NUM_TO_ENGLISH_X	R	read-only after start (by default: check by hand)
+NUM_TO_ENGLISH_Y	R	read-only after start (by default: check by hand)
+OpcodeNames	R	read-only after start (by default: check by hand)
+RoF2::ItemWireLimits()::limits	R	read-only after start (by default: check by hand)
+RoF2::opcodes	R	read-only after start (by default: check by hand)
+RoF2::opcodes_once	R	the opcode table loads once (std::call_once, H5-2)
+RoF2::struct_strategy	R	read-only after start (by default: check by hand)
+RuleManager::s_RuleInfo	R	read-only after start (by default: check by hand)
+RuleManager::s_categoryNames	R	read-only after start (by default: check by hand)
+SUB_TYPE_DELIMITER	R	read-only after start (by default: check by hand)
+StructStrategyFactory::strategies	R	read-only after start (by default: check by hand)
+ZoneContentRegistry::(anonymous namespace)::KeepBuffSpells(hs::content::ZoneSwap::Swapped const&)::none	R	function-local const, built once and only read: shared by every zone thread (H5-3b)
+ZoneContentRegistry::(anonymous namespace)::NoAa()::none	R	function-local const, built once and only read: shared by every zone thread (H5-3b)
+behavior_static_lookup_entries	R	read-only after start (by default: check by hand)
+bot_manifest_entries	R	read-only after start (by default: check by hand)
+constants_lookup_entry	R	read-only after start (by default: check by hand)
+default_permissions	R	never written (H5-3d: was V)
+default_rank_names	R	never written (H5-3d: was V)
+g_Math	R	read-only after start (by default: check by hand)
+hailstone::fellowship::SeedKits()::seed	R	function-local const, built once and only read: shared by every zone thread (H5-3b)
+hs::content::(anonymous namespace)::CategoryTable()::t	R	function-local const, built once and only read: shared by every zone thread (H5-3b)
+hs::content::(anonymous namespace)::FindAaTable(unsigned char)::tables	R	read-only after start (by default: check by hand)
+hs::content::(anonymous namespace)::KindAccessors()::access	R	read-only after start (by default: check by hand)
+hs::content::(anonymous namespace)::KitTable()::t	R	function-local const, built once and only read: shared by every zone thread (H5-3b)
+hs::content::(anonymous namespace)::Registry()::handlers	R	read-only after start (by default: check by hand)
+hs::content::(anonymous namespace)::Tables()::tables	R	read-only after start (by default: check by hand)
+hs::content::(anonymous namespace)::g_instance	R	Registry::Instance(), set once (atomic)
+hs::content::(anonymous namespace)::g_spell_table	R	the process spell table: constinit and unchanging since H5-2 (its test source is per thread)
+hs::content::(anonymous namespace)::kItemColumns	R	read-only after start (by default: check by hand)
+hs::content::AaChangedAbilities(hs::content::AaData const&, hs::content::AaData const&)::{lambda(unsigned int)#1}::operator()(unsigned int) const::no_effects	R	read-only after start (by default: check by hand)
+hs::content::AaChangedAbilities(hs::content::AaData const&, hs::content::AaData const&)::{lambda(unsigned int)#1}::operator()(unsigned int) const::no_prereqs	R	read-only after start (by default: check by hand)
+hs::content::ContentLayoutHash(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >*)::layout	R	the process's content layout hash, a function-local const set once at first use (D5-2b)
+hs::content::ContentLayoutHash(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >*)::why	R	the HS_CONTENT_LAYOUT note, written once inside layout's guarded static initializer, read only after (D5-2b)
+hs::content::ExportTables()::tables	R	read-only after start (by default: check by hand)
+hs::content::FindItemColumn(std::basic_string_view<char, std::char_traits<char> >)::by_name	R	read-only after start (by default: check by hand)
+hs::content::ItemColumnAccessors()::columns	R	read-only after start (by default: check by hand)
+hs::content::LayoutReads(unsigned long)::mine	R	the 512 build hashes of this layout, a function-local const built once at first use (D5-2b)
+hs::content::ReferenceSources()::sources	R	read-only after start (by default: check by hand)
+hs::content::SpellFieldIndex()::fields	R	read-only after start (by default: check by hand)
+hs::content::SpellIdEffects()::effects	R	read-only after start (by default: check by hand)
+hs::content::changes::(anonymous namespace)::Registry()::tables	R	read-only after start (by default: check by hand)
+hs::content::changes::InstallColumns(std::basic_string_view<char, std::char_traits<char> >, std::vector<hs::content::changes::ColumnInfo, std::allocator<hs::content::changes::ColumnInfo> >, std::vector<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::allocator<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >&)::declared	R	read-only after start (by default: check by hand)
+hs::db::(anonymous namespace)::kEmpty	R	read-only after start (by default: check by hand)
+hs::db::(anonymous namespace)::kLogs	R	read-only after start (by default: check by hand)
+hs::db::(anonymous namespace)::kNone	R	read-only after start (by default: check by hand)
+hs::db::(anonymous namespace)::kRuntime	R	read-only after start (by default: check by hand)
+hs::db::EngineDdlList()::list	R	the engine DDL registry, a function-local const built once (D5-3b)
+hs::db::EngineDdlSql[abi:cxx11](std::basic_string_view<char, std::char_traits<char> >)::none	R	function-local const empty string (D5-3b)
+hs::db::content_reads::ReaderTables[abi:cxx11]()::tables	R	the content reader's table list, built once (D5-13)
+hs::db::grants::AuditInsertColumns[abi:cxx11]()::cols	R	function-local const list, the audit log columns the game user may insert (D5-9)
+hs::db::grants::ReservedLogsTables[abi:cxx11]()::t	R	function-local const list, the logs tables later slices add (D5-9)
+hs::events::(anonymous namespace)::Member(nlohmann::json_abi_v3_11_2::basic_json<std::map, std::vector, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, bool, long, unsigned long, double, std::allocator, nlohmann::json_abi_v3_11_2::adl_serializer, std::vector<unsigned char, std::allocator<unsigned char> >, void> const&, char const*)::kNull	R	function-local const null JSON value returned for a missing member (D5-14)
+hs::events::DetailedEventTypes()::t	R	function-local const list, the detailed event types (D5-14)
+hs::ground_items::(anonymous namespace)::kHex	R	const hex digits (S5-11)
+hs::lease::(anonymous namespace)::SodiumReady()::ok	R	read-only after start (function-local const, libsodium init once; W5-4a)
+hs::migrations::AppliedTableSql[abi:cxx11]()::sql	R	function-local const string, built once (D5-3a)
+hs::node::(anonymous namespace)::g_stall_ms	R	the watchdog's stall limit, read from the environment at start (D5-4a)
+hs::policy::(anonymous namespace)::Schema()::schema	R	read-only after start (by default: check by hand)
+hs::policy::(anonymous namespace)::kBooleans	R	read-only after start (by default: check by hand)
+hs::policy::(anonymous namespace)::kCapabilities	R	read-only after start (by default: check by hand)
+hs::policy::(anonymous namespace)::kFalse	R	read-only after start (by default: check by hand)
+hs::policy::(anonymous namespace)::kGroups	R	read-only after start (by default: check by hand)
+hs::policy::(anonymous namespace)::kTrue	R	read-only after start (by default: check by hand)
+hs::policy::KnownSections()::order	R	read-only after start (by default: check by hand)
+hs::quests::(anonymous namespace)::kAttachKinds	R	read-only after start (by default: check by hand)
+hs::quests::data::(anonymous namespace)::Factory()::factory	R	read-only after start (by default: check by hand)
+hs::quests::data::(anonymous namespace)::KeyRank(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)::ranks	R	read-only after start (by default: check by hand)
+hs::quests::data::(anonymous namespace)::LuaKeyword(std::basic_string_view<char, std::char_traits<char> >)::words	R	read-only after start (by default: check by hand)
+hs::quests::data::(anonymous namespace)::Reader::Array(Json::Value const&, char const*, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, unsigned long, Json::Value const*&)::empty	R	read-only after start (function-local const table)
+hs::quests::data::(anonymous namespace)::Reader::RuleOf(Json::Value const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, bool, hs::quests::data::Rule&)::say_keys	R	read-only after start (function-local const table)
+hs::quests::data::(anonymous namespace)::Reader::RuleOf(Json::Value const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, bool, hs::quests::data::Rule&)::trade_keys	R	read-only after start (function-local const table)
+hs::quests::data::ArgKeyOrder[abi:cxx11]()::order	R	read-only after start (by default: check by hand)
+hs::quests::data::kinds::Actions()::list	R	read-only after start (by default: check by hand)
+hs::quests::data::kinds::Conditions()::list	R	read-only after start (by default: check by hand)
+hs::release::ThisRelease[abi:cxx11]()::release	R	read-only after start (function-local const, set once from /proc/self/exe; D5-1)
+hs::resume::(anonymous namespace)::ReadGroup(nlohmann::json_abi_v3_11_2::basic_json<std::map, std::vector, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, bool, long, unsigned long, double, std::allocator, nlohmann::json_abi_v3_11_2::adl_serializer, std::vector<unsigned char, std::allocator<unsigned char> >, void> const&, char const*, nlohmann::json_abi_v3_11_2::basic_json<std::map, std::vector, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, bool, long, unsigned long, double, std::allocator, nlohmann::json_abi_v3_11_2::adl_serializer, std::vector<unsigned char, std::allocator<unsigned char> >, void> const*&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >&)::kEmpty	R	a function-local const empty JSON object, never written (C5-8)
+hs::resume::(anonymous namespace)::SodiumReady()::ok	R	read-only after start (function-local const, libsodium init once; C5-1)
+hs::resume::ZoneRegistry::Host()::registry	L	the host resume endpoint's zone registry (H5-5d): one per process, every access under its own mutex (zone threads write, the endpoint thread reads)
+hs::zone_state::NpcOverrides(std::map<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::less<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, std::allocator<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > > const&)::prefix	R	function-local const string, the override variable prefix (S5-3)
+hs::zone_state::ZoneAccess::ApplyNpcCombat(NPC*, unsigned long, hs::zone_state::NpcCombatState const&, hs::zone_state::MobLookup const&, std::vector<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::allocator<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > >&, hs::zone_state::LoadRefresh*)::kDefault	R	function-local const, the default AI record (S5-4)
+hs::zone_state::ZoneAccess::ApplyNpcCombat(NPC*, unsigned long, hs::zone_state::NpcCombatState const&, hs::zone_state::MobLookup const&, std::vector<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::allocator<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > >&, hs::zone_state::LoadRefresh*)::kNone	R	function-local const, the empty hate record (S5-4)
+hs::zone_state::kSystemKinds	R	the systems section's record kinds, a const table built at start (S5-10)
+hs::zone_thread::(anonymous namespace)::g_default_max_pause_ms	R	zone_host.max_pause_ms, set by the host at start, an atomic (H5-4b)
+inventory_dynamic_gm_lookup_entries	R	read-only after start (by default: check by hand)
+inventory_dynamic_nongm_lookup_entries	R	read-only after start (by default: check by hand)
+inventory_static_lookup_entries	R	read-only after start (by default: check by hand)
+manifest_entries	R	read-only after start (by default: check by hand)
+manifest_entries_custom	R	read-only after start (by default: check by hand)
+opcode_map[abi:cxx11]	R	read-only after start (by default: check by hand)
+scan_npc_aggro_timer_idle	R	read-only after start (by default: check by hand)
+scan_npc_aggro_timer_moving	R	read-only after start (by default: check by hand)
+skill_cap_max_level	R	set at static initialisation only (H5-3d: was V)
+spells_lookup_entry	R	read-only after start (by default: check by hand)
+DataBucketLoadType::Name	HDR	header-defined static, one copy per object
+HeroicBonusBucket::AgiAvoidance	HDR	header-defined static, one copy per object
+HeroicBonusBucket::AgiEnduranceRegen	HDR	header-defined static, one copy per object
+HeroicBonusBucket::AgiMaxEndurance	HDR	header-defined static, one copy per object
+HeroicBonusBucket::DexEnduranceRegen	HDR	header-defined static, one copy per object
+HeroicBonusBucket::DexMaxEndurance	HDR	header-defined static, one copy per object
+HeroicBonusBucket::DexRangedDamage	HDR	header-defined static, one copy per object
+HeroicBonusBucket::IntManaRegen	HDR	header-defined static, one copy per object
+HeroicBonusBucket::IntMaxMana	HDR	header-defined static, one copy per object
+HeroicBonusBucket::IntSpellDmg	HDR	header-defined static, one copy per object
+HeroicBonusBucket::StaEnduranceRegen	HDR	header-defined static, one copy per object
+HeroicBonusBucket::StaHPRegen	HDR	header-defined static, one copy per object
+HeroicBonusBucket::StaMaxEndurance	HDR	header-defined static, one copy per object
+HeroicBonusBucket::StaMaxHP	HDR	header-defined static, one copy per object
+HeroicBonusBucket::StrEnduranceRegen	HDR	header-defined static, one copy per object
+HeroicBonusBucket::StrMaxEndurance	HDR	header-defined static, one copy per object
+HeroicBonusBucket::StrMeleeDamage	HDR	header-defined static, one copy per object
+HeroicBonusBucket::StrShieldAC	HDR	header-defined static, one copy per object
+HeroicBonusBucket::WisHealAmt	HDR	header-defined static, one copy per object
+HeroicBonusBucket::WisManaRegen	HDR	header-defined static, one copy per object
+HeroicBonusBucket::WisMaxMana	HDR	header-defined static, one copy per object
+PetCommand::pet_commands	HDR	header-defined static, one copy per object
+PetType::pet_types	HDR	header-defined static, one copy per object
+ServerEvents::EVENT_TYPE_BROADCAST	HDR	header-defined static, one copy per object
+ServerEvents::EVENT_TYPE_CONTENT_FLAG_CHANGE	HDR	header-defined static, one copy per object
+ServerEvents::EVENT_TYPE_HOT_ZONE_ACTIVE	HDR	header-defined static, one copy per object
+ServerEvents::EVENT_TYPE_RELOAD_WORLD	HDR	header-defined static, one copy per object
+ServerEvents::EVENT_TYPE_RULE_CHANGE	HDR	header-defined static, one copy per object
+account_status_names	HDR	header-defined static, one copy per object
+animation_names_map	HDR	header-defined static, one copy per object
+animations	HDR	header-defined static, one copy per object
+body_type_names	HDR	header-defined static, one copy per object
+botBaseSettings_names	HDR	header-defined static, one copy per object
+botSubType_names	HDR	header-defined static, one copy per object
+bot_setting_category_names	HDR	header-defined static, one copy per object
+bot_setting_category_short_names	HDR	header-defined static, one copy per object
+bug_category_names	HDR	header-defined static, one copy per object
+class_names	HDR	header-defined static, one copy per object
+comparison_types	HDR	header-defined static, one copy per object
+deity_bitmasks	HDR	header-defined static, one copy per object
+deity_names	HDR	header-defined static, one copy per object
+html_colors	HDR	header-defined static, one copy per object
+ldon_theme_names	HDR	header-defined static, one copy per object
+object_types	HDR	header-defined static, one copy per object
+player_class_bitmasks	HDR	header-defined static, one copy per object
+shadow_knight_class_name	HDR	header-defined static, one copy per object
+special_ability_names	HDR	header-defined static, one copy per object
+spell_type_names	HDR	header-defined static, one copy per object
+spell_type_short_names	HDR	header-defined static, one copy per object
+stance_names	HDR	header-defined static, one copy per object
+Json::Value::null	X	third-party internals
+Json::Value::nullRef	X	third-party internals
+Json::Value::nullSingleton()::nullStatic	X	third-party internals
+cereal::base64::chars	X	third-party internals
+cron::cron_oracle_traits::DAYS[abi:cxx11]	X	third-party internals
+cron::cron_oracle_traits::MONTHS[abi:cxx11]	X	third-party internals
+cron::cron_quartz_traits::DAYS[abi:cxx11]	X	third-party internals
+cron::cron_quartz_traits::MONTHS[abi:cxx11]	X	third-party internals
+cron::cron_standard_traits::DAYS[abi:cxx11]	X	third-party internals
+cron::cron_standard_traits::MONTHS[abi:cxx11]	X	third-party internals
+g_is_forced_tty	X	third-party internals
+httplib::Client::Client(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)::re[abi:cxx11]	X	third-party internals
+httplib::ClientImpl::read_response_line(httplib::Stream&, httplib::Request const&, httplib::Response&)::re[abi:cxx11]	X	third-party internals
+httplib::ClientImpl::redirect(httplib::Request&, httplib::Response&, httplib::Error&)::re[abi:cxx11]	X	third-party internals
+httplib::Server::parse_request_line(char const*, httplib::Request&)::methods[abi:cxx11]	X	third-party internals
+httplib::detail::MultipartFormDataParser::parse(char const*, unsigned long, std::function<bool (char const*, unsigned long)> const&, std::function<bool (httplib::MultipartFormData const&)> const&)::header_name[abi:cxx11]	X	third-party internals
+httplib::detail::MultipartFormDataParser::parse(char const*, unsigned long, std::function<bool (char const*, unsigned long)> const&, std::function<bool (httplib::MultipartFormData const&)> const&)::re_content_disposition[abi:cxx11]	X	third-party internals
+httplib::detail::file_extension(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)::re[abi:cxx11]	X	third-party internals
+httplib::detail::parse_range_header(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, std::vector<std::pair<long, long>, std::allocator<std::pair<long, long> > >&)::re_first_range[abi:cxx11]	X	third-party internals
+httplib::detail::parse_range_header(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, std::vector<std::pair<long, long>, std::allocator<std::pair<long, long> > >&)::{lambda(char const*, char const*)#1}::operator()(char const*, char const*) const::re_another_range[abi:cxx11]	X	third-party internals
+httplib::detail::parse_www_authenticate(httplib::Response const&, std::map<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::less<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, std::allocator<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > >&, bool)::re[abi:cxx11]	X	third-party internals
+httplib::detail::sslinit_	X	third-party internals
+httplib::detail::write_content_chunked<httplib::ClientImpl::write_content_with_provider(httplib::Stream&, httplib::Request const&, httplib::Error&)::{lambda()#1}, httplib::detail::compressor>(httplib::Stream&, std::function<bool (unsigned long, unsigned long, httplib::DataSink&)> const&, httplib::ClientImpl::write_content_with_provider(httplib::Stream&, httplib::Request const&, httplib::Error&)::{lambda()#1} const&, httplib::detail::compressor&, httplib::Error&)::{lambda()#1}::operator()() const::done_marker[abi:cxx11]	X	third-party internals
+httplib::detail::write_content_chunked<httplib::ClientImpl::write_content_with_provider(httplib::Stream&, httplib::Request const&, httplib::Error&)::{lambda()#1}, httplib::detail::compressor>(httplib::Stream&, std::function<bool (unsigned long, unsigned long, httplib::DataSink&)> const&, httplib::ClientImpl::write_content_with_provider(httplib::Stream&, httplib::Request const&, httplib::Error&)::{lambda()#1} const&, httplib::detail::compressor&, httplib::Error&)::{lambda()#2}::operator()() const::done_marker[abi:cxx11]	X	third-party internals
+httplib::detail::write_content_chunked<httplib::Server::write_content_with_provider(httplib::Stream&, httplib::Request const&, httplib::Response&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)::{lambda()#1}, httplib::detail::compressor>(httplib::Stream&, std::function<bool (unsigned long, unsigned long, httplib::DataSink&)> const&, httplib::Server::write_content_with_provider(httplib::Stream&, httplib::Request const&, httplib::Response&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)::{lambda()#1} const&, httplib::detail::compressor&, httplib::Error&)::{lambda()#1}::operator()() const::done_marker[abi:cxx11]	X	third-party internals
+httplib::detail::write_content_chunked<httplib::Server::write_content_with_provider(httplib::Stream&, httplib::Request const&, httplib::Response&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)::{lambda()#1}, httplib::detail::compressor>(httplib::Stream&, std::function<bool (unsigned long, unsigned long, httplib::DataSink&)> const&, httplib::Server::write_content_with_provider(httplib::Stream&, httplib::Request const&, httplib::Response&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)::{lambda()#1} const&, httplib::detail::compressor&, httplib::Error&)::{lambda()#2}::operator()() const::done_marker[abi:cxx11]	X	third-party internals
+luabind::detail::registered_class<Appearances>::id	X	third-party internals
+luabind::detail::registered_class<BodyTypes>::id	X	third-party internals
+luabind::detail::registered_class<Classes>::id	X	third-party internals
+luabind::detail::registered_class<ClientVersions>::id	X	third-party internals
+luabind::detail::registered_class<DzLockMsg>::id	X	third-party internals
+luabind::detail::registered_class<Events>::id	X	third-party internals
+luabind::detail::registered_class<ExpSource>::id	X	third-party internals
+luabind::detail::registered_class<Factions>::id	X	third-party internals
+luabind::detail::registered_class<Filters>::id	X	third-party internals
+luabind::detail::registered_class<InventoryWhere>::id	X	third-party internals
+luabind::detail::registered_class<Journal_Mode>::id	X	third-party internals
+luabind::detail::registered_class<Journal_SpeakMode>::id	X	third-party internals
+luabind::detail::registered_class<LanguageIDs>::id	X	third-party internals
+luabind::detail::registered_class<Lua_Bot>::id	X	third-party internals
+luabind::detail::registered_class<Lua_Bot_List>::id	X	third-party internals
+luabind::detail::registered_class<Lua_Buff>::id	X	third-party internals
+luabind::detail::registered_class<Lua_Client>::id	X	third-party internals
+luabind::detail::registered_class<Lua_Client_List>::id	X	third-party internals
+luabind::detail::registered_class<Lua_Corpse>::id	X	third-party internals
+luabind::detail::registered_class<Lua_Corpse_List>::id	X	third-party internals
+luabind::detail::registered_class<Lua_Corpse_Loot_List>::id	X	third-party internals
+luabind::detail::registered_class<Lua_Database>::id	X	third-party internals
+luabind::detail::registered_class<Lua_Door>::id	X	third-party internals
+luabind::detail::registered_class<Lua_Doors_List>::id	X	third-party internals
+luabind::detail::registered_class<Lua_Encounter>::id	X	third-party internals
+luabind::detail::registered_class<Lua_Entity>::id	X	third-party internals
+luabind::detail::registered_class<Lua_EntityList>::id	X	third-party internals
+luabind::detail::registered_class<Lua_Expedition>::id	X	third-party internals
+luabind::detail::registered_class<Lua_Group>::id	X	third-party internals
+luabind::detail::registered_class<Lua_HateEntry>::id	X	third-party internals
+luabind::detail::registered_class<Lua_HateList>::id	X	third-party internals
+luabind::detail::registered_class<Lua_Inventory>::id	X	third-party internals
+luabind::detail::registered_class<Lua_Item>::id	X	third-party internals
+luabind::detail::registered_class<Lua_ItemInst>::id	X	third-party internals
+luabind::detail::registered_class<Lua_Merc>::id	X	third-party internals
+luabind::detail::registered_class<Lua_Mob>::id	X	third-party internals
+luabind::detail::registered_class<Lua_Mob_List>::id	X	third-party internals
+luabind::detail::registered_class<Lua_MySQLPreparedStmt>::id	X	third-party internals
+luabind::detail::registered_class<Lua_NPC>::id	X	third-party internals
+luabind::detail::registered_class<Lua_NPC_List>::id	X	third-party internals
+luabind::detail::registered_class<Lua_NPC_Loot_List>::id	X	third-party internals
+luabind::detail::registered_class<Lua_Object>::id	X	third-party internals
+luabind::detail::registered_class<Lua_Object_List>::id	X	third-party internals
+luabind::detail::registered_class<Lua_Packet>::id	X	third-party internals
+luabind::detail::registered_class<Lua_Raid>::id	X	third-party internals
+luabind::detail::registered_class<Lua_Spawn>::id	X	third-party internals
+luabind::detail::registered_class<Lua_Spawn_List>::id	X	third-party internals
+luabind::detail::registered_class<Lua_Spell>::id	X	third-party internals
+luabind::detail::registered_class<Lua_StatBonuses>::id	X	third-party internals
+luabind::detail::registered_class<Lua_Zone>::id	X	third-party internals
+luabind::detail::registered_class<Materials>::id	X	third-party internals
+luabind::detail::registered_class<MessageTypes>::id	X	third-party internals
+luabind::detail::registered_class<Mob>::id	X	third-party internals
+luabind::detail::registered_class<Opcodes>::id	X	third-party internals
+luabind::detail::registered_class<Skills>::id	X	third-party internals
+luabind::detail::registered_class<Slots>::id	X	third-party internals
+luabind::detail::registered_class<SpecialAbilities>::id	X	third-party internals
+luabind::detail::registered_class<ZoneIDs>::id	X	third-party internals
+luabind::detail::registered_class<long>::id	X	third-party internals
+luabind::detail::registered_class<luabind::detail::null_type>::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_Bot, std::default_delete<Lua_Bot> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_Bot_List, std::default_delete<Lua_Bot_List> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_Buff, std::default_delete<Lua_Buff> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_Client, std::default_delete<Lua_Client> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_Client_List, std::default_delete<Lua_Client_List> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_Corpse, std::default_delete<Lua_Corpse> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_Corpse_List, std::default_delete<Lua_Corpse_List> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_Corpse_Loot_List, std::default_delete<Lua_Corpse_Loot_List> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_Database, std::default_delete<Lua_Database> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_Door, std::default_delete<Lua_Door> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_Doors_List, std::default_delete<Lua_Doors_List> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_Encounter, std::default_delete<Lua_Encounter> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_Entity, std::default_delete<Lua_Entity> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_EntityList, std::default_delete<Lua_EntityList> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_Expedition, std::default_delete<Lua_Expedition> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_Group, std::default_delete<Lua_Group> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_HateEntry, std::default_delete<Lua_HateEntry> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_HateList, std::default_delete<Lua_HateList> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_Inventory, std::default_delete<Lua_Inventory> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_Item, std::default_delete<Lua_Item> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_ItemInst, std::default_delete<Lua_ItemInst> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_Merc, std::default_delete<Lua_Merc> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_Mob, std::default_delete<Lua_Mob> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_Mob_List, std::default_delete<Lua_Mob_List> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_MySQLPreparedStmt, std::default_delete<Lua_MySQLPreparedStmt> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_NPC, std::default_delete<Lua_NPC> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_NPC_List, std::default_delete<Lua_NPC_List> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_NPC_Loot_List, std::default_delete<Lua_NPC_Loot_List> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_Object, std::default_delete<Lua_Object> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_Object_List, std::default_delete<Lua_Object_List> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_Packet, std::default_delete<Lua_Packet> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_Raid, std::default_delete<Lua_Raid> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_Spawn, std::default_delete<Lua_Spawn> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_Spawn_List, std::default_delete<Lua_Spawn_List> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_Spell, std::default_delete<Lua_Spell> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_StatBonuses, std::default_delete<Lua_StatBonuses> > >::id	X	third-party internals
+luabind::detail::registered_class<std::unique_ptr<Lua_Zone, std::default_delete<Lua_Zone> > >::id	X	third-party internals
+luabind::detail::registered_class<std::vector<Lua_Bot, std::allocator<Lua_Bot> > >::id	X	third-party internals
+luabind::detail::registered_class<std::vector<Lua_Client, std::allocator<Lua_Client> > >::id	X	third-party internals
+luabind::detail::registered_class<std::vector<Lua_Corpse, std::allocator<Lua_Corpse> > >::id	X	third-party internals
+luabind::detail::registered_class<std::vector<Lua_Door, std::allocator<Lua_Door> > >::id	X	third-party internals
+luabind::detail::registered_class<std::vector<Lua_HateEntry, std::allocator<Lua_HateEntry> > >::id	X	third-party internals
+luabind::detail::registered_class<std::vector<Lua_Mob, std::allocator<Lua_Mob> > >::id	X	third-party internals
+luabind::detail::registered_class<std::vector<Lua_NPC, std::allocator<Lua_NPC> > >::id	X	third-party internals
+luabind::detail::registered_class<std::vector<Lua_Object, std::allocator<Lua_Object> > >::id	X	third-party internals
+luabind::detail::registered_class<std::vector<Lua_Spawn, std::allocator<Lua_Spawn> > >::id	X	third-party internals
+luabind::detail::registered_class<std::vector<unsigned int, std::allocator<unsigned int> > >::id	X	third-party internals
+rang::rang_implementation::controlMode()::value	X	third-party internals
+rang::rang_implementation::g_is_forced_tty	X	third-party internals
+rang::rang_implementation::isTerminal(std::basic_streambuf<char, std::char_traits<char> > const*)::cerr_term	X	third-party internals
+rang::rang_implementation::isTerminal(std::basic_streambuf<char, std::char_traits<char> > const*)::cout_term	X	third-party internals
+rang::rang_implementation::supportsColor()::result	X	third-party internals
+std::__cxx11::regex_traits<char>::lookup_collatename<char const*>(char const*, char const*) const::__collatenames	X	third-party internals
+std::__detail::_AnyMatcher<std::__cxx11::regex_traits<char>, false, false, false>::operator()(char) const::__nul	X	third-party internals
+std::__detail::_AnyMatcher<std::__cxx11::regex_traits<char>, false, false, true>::operator()(char) const::__nul	X	third-party internals
+std::__detail::_AnyMatcher<std::__cxx11::regex_traits<char>, false, true, false>::operator()(char) const::__nul	X	third-party internals
+std::__detail::_AnyMatcher<std::__cxx11::regex_traits<char>, false, true, true>::operator()(char) const::__nul	X	third-party internals
+termcolor::_internal::colorize_index	X	third-party internals
+websocketpp::base64_chars	X	third-party internals
+websocketpp::error::get_category()::instance	X	third-party internals
+websocketpp::http::empty_header	X	third-party internals
+websocketpp::http::error::get_category()::instance	X	third-party internals
+websocketpp::lib::net::_htonll(unsigned long)::typ	X	third-party internals
+websocketpp::processor::error::get_processor_category()::instance	X	third-party internals
+websocketpp::transport::error::get_category()::instance	X	third-party internals
+websocketpp::transport::iostream::error::get_category()::instance	X	third-party internals
+websocketpp::versions_supported	X	third-party internals
+ZoneOwner::(anonymous namespace)::Host()::host	H	process-wide: the host id the leases name (zo::HostId(), one per process), a function static made once (S5-13)
+ZoneOwner::(anonymous namespace)::g_side	Z	the zone thread's own epoch, renewer id and verdict, thread_local (S5-13)
+ZoneOwner::(anonymous namespace)::g_renewer_mutex	H	process-wide: guards g_renewer, the one renewer of the process (S5-13)
+ZoneOwner::(anonymous namespace)::g_renewer	H	process-wide: the one lease renewer of the process (every zone thread's lease), made once under g_renewer_mutex, never freed (S5-13)
+hs::zone_owner::(anonymous namespace)::t_zone_id	Z	the zone the calling thread runs (its zone-table units join the fence), thread_local (S5-13)
+hs::zone_owner::(anonymous namespace)::t_instance_id	Z	the instance the calling thread runs, thread_local (S5-13)
+EQ::(anonymous namespace)::s_late_closed	H	process-wide counter: kept event loops closed at their thread's end (FinishKeptLoop, wave 9), an atomic
+EQ::(anonymous namespace)::KeptLoopKey()::key	H	process-wide: the pthread key whose destructor closes a thread's kept event loop (wave 9), made once
+EQ::(anonymous namespace)::AsyncSink()::fd	H	process-wide: the eventfd kept loops' async fd points at once their own is closed (wave 9), made once, never read
+(anonymous namespace)::t_server_holds	Z	this thread's DB-server down holds, thread_local (DBT)
+hs::placement::PlacementFromRow(std::vector<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::allocator<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > const&)::{lambda(unsigned long)#1}::operator()(unsigned long) const::empty	R	function-local const empty string (H5-7)
+hs::zone_db::(anonymous namespace)::g_host_options	L	the mutex zone threads take to apply the host's DB options at a rules reload (DBT)
+hs::zone_db::(anonymous namespace)::t_sync	Z	a zone thread's DB session phase and owed reconnect, thread_local (DBT)
+hs::zone_move_z::(anonymous namespace)::g	Z	the zone's planned-move state, thread_local (S5-17)
+hs::zone_state::(anonymous namespace)::t_carry_recent_freed	Z	a take on this zone thread carries recently freed ids (moves only), thread_local (S5-17)
+hs::(anonymous namespace)::t_sandbox_calls	Z	thread_local sandbox call counter
+hs::reload_gen_z::(anonymous namespace)::t	Z	thread_local reload generation tracker
+hs::reload_gen_z::(anonymous namespace)::next_try_ms	Z	thread_local reload retry deadline
+hs::zone_copy_z::(anonymous namespace)::t_copy	Z	thread_local continuous copy stream
+hs::zone_state::ZoneAccess::IdleAiTimers(NPC*)::defaults	R	function-local const timer defaults copied for each NPC
+EQ::Net::ReliableStreamConnectionManager::ProcessResend()::data	T	thread_local receive buffer for the pre-retry drain
+hs::resume::move::OpcodeByName(std::basic_string_view<char, std::char_traits<char> >)::by_name	R	immutable opcode lookup initialized once
+hs::reload_gen::(anonymous namespace)::StaticDataOnly()::types	R	const list of static reload types
+hs::zone_state::DeltaProducer::Next(hs::zone_state::Header const&, hs::zone_state::CopyFrame const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >&, hs::zone_state::DeltaStats&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >&)::kNone	R	empty const record map
+hs::zone_state::DeltaProducer::Next(hs::zone_state::Header const&, hs::zone_state::CopyFrame const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >&, hs::zone_state::DeltaStats&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >&)::kNoneSent	R	empty const sent-record map
+hs::zone_state::(anonymous namespace)::t_timers_without_left	Z	thread_local timer encoding mode

@@ -1,0 +1,6 @@
+# Slice N8b, live, step 1, character B (a GM; camp_forge.sh starts it once A's logout-now was sent): A is still in
+# the zone, and stays for 10 s more: linkdead, not logged out. Then B kicks A so the next step can log A in.
+zone qeynos2
+expect-spawn %A% hold 10
+say #kick %A%
+wait 3

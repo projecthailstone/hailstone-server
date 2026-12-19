@@ -1,0 +1,19 @@
+{
+	"format": 1,
+	"name": "refuse/Tome_Handins",
+	"title": "",
+	"return_items": "rule",
+	"enabled": true,
+	"notes": "",
+	"say": [
+		{
+			"keywords": [{"match": "contains", "text": "hail"}],
+			"stop": true,
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "quest_say", "text": "I train monks."}
+			]
+		}
+	],
+	"trade": []
+}

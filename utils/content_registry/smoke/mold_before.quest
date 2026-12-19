@@ -1,0 +1,18 @@
+# Wave 4's manual check of slice R3c, part 1 (through mold.sh, after mold_edit.sql): the blade is added by an apply and
+# summoned with the mold (MOLD_ID is replaced by mold.sh). The cursor must start empty. The blade is equipped in the
+# primary hand before the mold is summoned: a second summoned item waits in the server's cursor queue, and the client
+# drops a cursor packet while its cursor is full (RoF2's ItemPacket_PlaceItemIfSlotEmpty), so the mold would never show.
+stop-on-fail
+expect-at 33 -1 0
+say #content apply registry mold
+wait 10
+expect-chat zones took it
+say #nukeitem 1040002
+wait 2
+say #summonitem 1040002
+wait 2
+expect-item 1040002
+equip 1040002 13
+say #summonitem MOLD_ID
+wait 2
+expect-item MOLD_ID

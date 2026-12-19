@@ -1,0 +1,10 @@
+# Slice H5-5a, live, two players: B in @Z2@, who gets A's message and accepts A's invite. See h5_5a_a.quest.
+stop-on-fail
+zone @Z2@
+group-wait-invite
+expect-chat h5_5a hello across the host
+group-answer yes
+wait 5
+expect-group-member @A@
+wait 20
+group-leave

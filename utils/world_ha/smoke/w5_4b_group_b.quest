@@ -1,0 +1,12 @@
+# Warm boot, live (slice W5-4b): B, who accepts A's invite. See w5_4b_group_a.quest.
+stop-on-fail
+zone bazaar
+group-wait-invite
+group-answer yes
+wait 5
+expect-group-member %A%
+wait %HOLD%
+expect-group-member %A%
+wait 10
+group-leave
+camp

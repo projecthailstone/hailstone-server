@@ -1,0 +1,30 @@
+# Client resume, slice C5-8 (docs/server/client-resume.md 18): one login that walks every resume path the probe can
+# reach before CR3, so metrics.sh can compare GET cluster/resume's counters with the zone's log lines over the run.
+# Expected at least: offers zone_in 1, gm 1, backup_changed 1, accepted 1; hellos 3 (refused bad_token 2, accepted A2
+# 1); resyncs gm 1, client_asked 1, reconnect 1; holds 2 (the GM's, then the probe's exit) with 1 ran out; silence 1.
+# metrics.sh fills in @ZONE@ and the coordinates. Played by playprobe (--quest), a GM of status 255; about a minute,
+# then the zone holds the probe's lost link for the 90 s window.
+zone @ZONE@
+goto @X@ @Y@ @Z@
+resume status granted
+resume status offered
+# two refusals of reason 1 (5.4 step 3): a flipped MAC, then no token at all
+hello tampered to owner expect refused 1
+hello zero to owner expect refused 1
+# a GM resync (reason 6), a client-asked one (reason 5, the first in its interval is allowed), offers of reason gm and
+# backup changed
+say #resync
+wait 3
+say #resync ask 2
+wait 3
+say #resync offer
+wait 2
+say #resync offer all
+wait 3
+# held by the GM command (the live stream parked), then a hello: case A2 with a reconnect resync and an accepted offer;
+# the parked game session is closed (the probe waits for the hello's answer when the close comes first, so the run
+# goes on). The hello's session dies with the probe: held again, then the hold runs out after the window
+say #resync hold
+wait 3
+hello newest to owner expect accepted
+expect-link-death 0 20

@@ -1,0 +1,17 @@
+# Zone state, slice S5-16 round 1, B: accepts A's invite and stays in the group while A saves and loads the zone state
+# (zs_players_a.quest). After the load B is still grouped and its client still gets content-feed answers.
+stop-on-fail
+zone @ZONE@
+group-wait-invite
+group-answer yes
+wait 5
+expect-group-member @A@
+wait 45
+expect-group-member @A@
+expect-content-version any
+# feed begin
+wait 10
+expect-spell-name 3 Feed Test Spell
+# feed end
+wait 20
+camp

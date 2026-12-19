@@ -1,0 +1,37 @@
+{
+	"format": 1,
+	"name": "conv/Say_Run",
+	"title": "",
+	"return_items": "rule",
+	"enabled": true,
+	"notes": "conv/Say_Run.pl: converted from Perl by utils/quests/convert/pl2lua.py\na run of separate ifs: every match answers (rules that do not stop)",
+	"say": [
+		{
+			"keywords": [{"match": "contains", "text": "Hail"}],
+			"stop": false,
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "quest_say", "text": "Ah, welcome. I sell [cloth] and [silk]."}
+			]
+		},
+		{
+			"keywords": [{"match": "contains", "text": "cloth"}],
+			"stop": false,
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "quest_say", "text": "Cloth is cheap."},
+				{"kind": "item", "form": "quest", "item": 13045, "charges": 1}
+			]
+		},
+		{
+			"keywords": [{"match": "contains", "text": "silk"}],
+			"stop": true,
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "quest_say", "text": "Silk is dear."},
+				{"kind": "cash", "form": "quest", "copper": 0, "silver": 5, "gold": 0, "platinum": 0}
+			]
+		}
+	],
+	"trade": []
+}

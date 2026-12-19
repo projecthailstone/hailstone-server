@@ -1,0 +1,14 @@
+# Client resume, slice C5-4b (client-resume.md 7.3 A2): S's zone session drops everything both ways for @BLACKOUT@ s.
+# The zone's stream goes stale after 60 s without data; with Zone:ResumeHoldLinkDead on the zone holds the link death
+# for the rest of the window (Zone:ClientLinkdeadMS from the last datagram: about 30 s), with it off (or without bit 3)
+# the stock lost-link branch runs. The probe (no resume engine before CR3) dies when its session answers again.
+# reconnect.sh puts a `#resync hold` check first for the runs where it must be refused (rule off, no bit 3: its answer
+# then reaches S at once) and leaves both lines empty otherwise. Played by playprobe (--quest), a GM of status 255.
+zone @ZONE@
+goto @X@ @Y@ @Z@
+resume status @OFFERED@
+@HOLDSAY@
+@HOLDEXPECT@
+wait 3
+blackout @BLACKOUT@
+expect-link-death 55 140

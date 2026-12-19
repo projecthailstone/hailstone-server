@@ -1,0 +1,41 @@
+# Clock fields in zone/ (docs/server/zone-state.md 2.3; slice S5-2): every name assigned from the process clock
+# (Timer::GetCurrentTime()) or steady_clock::now() outside a plain local declaration. A saved state never holds such a
+# value: each is carried as "remaining" or "age" ms by the slice named, or is not carried at all.
+#
+# One line per field: <file under zone/> <name> <treatment>. ZoneStateClockLintTest fails on a field found in the
+# code that is not listed here: add it with its treatment (and the slice that carries it) when you add one.
+addon_sandbox.cpp deadline_ not carried: one call's time budget, never open across a tick
+bot.cpp m_dont_buff_me_before remaining (S5-5)
+bot.cpp oSpellWillFinish not carried: an out parameter
+bot.cpp result not carried: a local
+bot.cpp timer_value remaining: bot_timers (S5-5)
+botspellsai.cpp time_cancast remaining: AIBot_spells (S5-5)
+cheat_manager.cpp m_time_since_last_memorization age (S5-16)
+cheat_manager.cpp m_time_since_last_position_check age (S5-16)
+client.h m_last_moved age, steady_clock (S5-16)
+client_hailstone_notices.cpp m_pvp_prompt_sent_ms age (S5-16)
+client_packet.cpp tmHidden age (S5-16)
+client_packet.cpp tmSitting age (S5-16)
+entity.cpp tsFirstSpawnOnQueue not carried: the client spawn queue is rebuilt (3.5, 3.12)
+gm_commands/zonestate.cpp clock not carried: #zonestate pause's test probe, read within the pause (H5-4b)
+hailstone_zone_links.cpp g_next_look_ms not carried: a cache (3.12)
+hate_list.cpp last_modified age (S5-4)
+heal_rotation.cpp m_creation_time_ms age (S5-5)
+heal_rotation.cpp m_last_heal_time_ms age (S5-5)
+heal_rotation.cpp m_next_cast_time_ms remaining (S5-5)
+heal_rotation.cpp time_base not carried: a local
+housing.cpp g_catalog_ms not carried: a cache (3.12)
+housing.cpp g_pending_transfers remaining: expires (S5-10)
+merc.cpp result not carried: a local
+merc.cpp time_cancast remaining: merc_spells (S5-5)
+merc_transfer.cpp expires remaining (S5-10)
+mob_ai.cpp m_dont_buff_me_before remaining (S5-4)
+mob_ai.cpp time_cancast remaining: AIspells (S5-4)
+mob_ai.cpp time_until_can_move remaining (S5-4)
+mob_movement_manager.cpp LastResetTime not carried: statistics
+npc.cpp time_until_can_move remaining (S5-4)
+spells.cpp oSpellWillFinish not carried: an out parameter
+spells.cpp start_time not carried: a packet field
+trophy_tribute.cpp received_ms age (S5-10)
+worldserver.cpp data not carried: a packet field
+worldserver.cpp m_groupid_request_ms not carried: pacing of a request to world

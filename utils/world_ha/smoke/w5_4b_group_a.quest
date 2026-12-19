@@ -1,0 +1,14 @@
+# Warm boot, live (docs/server/world-ha.md 4.1-4.3, slice W5-4b): A, the inviter, played by w5_4b_warm.sh with
+# w5_4b_group_b.quest. A and B group in the bazaar and stay in game, grouped, while the script kills world (or pauses
+# the DB) and a new world boots; the group must still be there when it is back. %B% and %HOLD% are filled in.
+stop-on-fail
+zone bazaar
+wait 30
+group-invite %B%
+wait 10
+expect-group-member %B%
+wait %HOLD%
+expect-group-member %B%
+group-leave
+wait 3
+camp

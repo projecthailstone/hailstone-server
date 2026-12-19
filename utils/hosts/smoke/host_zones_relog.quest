@@ -1,0 +1,9 @@
+# Slice H5-5c, live: after the killed host was started again, the player logs back in: its zone (@Z1@, where it was)
+# boots again on demand on the restarted host; then it zones on. Ends in @Z1@.
+stop-on-fail
+wait 2
+say #rules current
+wait 1
+expect-chat currently running rule set
+zone @Z2@
+zone @Z1@

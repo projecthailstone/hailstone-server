@@ -1,0 +1,19 @@
+# Slice R4, live: an item a player wears follows an apply. Played by playprobe (--quest) through items.sh, after
+# cap_edit.sql (item 1001 renamed and its hp raised by 50 in the table, not applied yet); a GM character of status 255
+# with worn slot 2 (the head) free or holding anything but item 1001. The server refreshes the worn cap in place, sends
+# its slot: the client sees the new name and hp without zoning. (The character's maximum hp is not checked: RoF2 adds
+# the items' hp itself, so the server's OP_HPUpdate to the player leaves them out and its max_hp does not move.)
+stop-on-fail
+say #nukeitem 1001
+wait 2
+expect-no-item 1001
+say #summonitem 1001
+wait 2
+equip 1001 2
+expect-item-name 1001 Cloth Cap
+expect-item-stat 1001 hp 0
+say #content apply registry items live
+wait 10
+expect-chat zones took it
+expect-item-name 1001 Registry Test Cap
+expect-item-stat 1001 hp 50

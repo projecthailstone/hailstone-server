@@ -1,0 +1,14 @@
+# Slice N8b, live (min_build.sh runs min_build.sql first): a GM already in the world applies [client] min_build =
+# 99.0.0; #content status shows the served server keys. While this run waits, min_build.sh logs a second account in
+# and expects the one character "Update Hailstone to play here". This character then zones twice and stays in:
+# raising min_build never touches a player who is zoning.
+zone qeynos2
+say #content apply
+expect-chat Content applied
+say #content status
+expect-chat Server policy: min_build 99.0.0
+wait 45
+zone qeynos
+zone qeynos2
+say #content status
+expect-chat Server policy: min_build 99.0.0

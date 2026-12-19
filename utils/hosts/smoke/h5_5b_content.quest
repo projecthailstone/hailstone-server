@@ -1,0 +1,11 @@
+# Slice H5-5b, live: a #content apply while the TSan host's zones run (each zone thread swaps its registry pin at its
+# own tick, H5-2). Played by playprobe through h5_5b.sh after utils/content_registry/smoke/cap_edit.sql (item 1001
+# renamed to "Registry Test Cap", not applied yet); h5_5b.sh reads the ack line ("X of Y zones took it": X = Y).
+# h5_5b_content_restore.quest puts it back after cap_restore.sql. Ends in @ZR@.
+stop-on-fail
+zone @ZR@
+say #content apply registry h5-5b tsan host
+wait 10
+expect-chat zones took it
+say #find item 1001
+expect-chat registry test cap

@@ -1,0 +1,16 @@
+# Client policy change sets live (docs/server/management.md slice 6b), played by policy_live.sh. Any client with
+# the content feed; the policy is content domain 6, read with the N0 verbs expect-policy / expect-no-policy (they wait).
+zone @ZONE@
+wait 3
+# marker 1: the probe key is not in the fed policy yet
+expect-no-policy [qol] hs_m6b_probe = on
+# (a polled step waits 60 s: the wait gives the review and the publish 90 s in all)
+wait 30
+# policy_live.sh: the developer's change set P ([qol] npc_level = @NEW@, and the key Hailstone does not know,
+# [qol] hs_m6b_probe = on, published with a warning) is submitted, then approved and published by the owner
+expect-policy [qol] hs_m6b_probe = on
+# marker 2
+expect-policy [qol] npc_level = @NEW@
+# policy_live.sh reverts P and publishes the revert
+expect-no-policy [qol] hs_m6b_probe = on
+@AFTER_REVERT@

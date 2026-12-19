@@ -1,0 +1,7 @@
+# Slice H5-4a, live: `#zoneshutdown` of an empty zone (qcat, left by h5_4a.quest) ends its zone thread and, with
+# Zone:KillProcessOnDynamicShutdown on (the default), its process, as before (h5_4a.sh checks the process is gone).
+stop-on-fail
+zone qeynos2
+say #zoneshutdown zone qcat
+wait 2
+expect-chat Attempting to shut down

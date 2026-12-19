@@ -1,0 +1,9 @@
+# Slice H5-7, live (docs/server/zone-hosts.md 6.3; h5_7.sh drain): a player idles in @Z@ on zonehost-1 while
+# h5_7.sh drains the host with a short deadline. The player is warned in chat ("being emptied for maintenance") at
+# the drain (a deadline under 5 minutes warns at once) and again at 1 minute; at the deadline the zone stops
+# (Stop{shutdown}: saved, back to world) and the player zones back in on zonehost-2. h5_7.sh checks the warning in
+# this run's log and where @Z@ runs afterwards; the run may end with the link closed at the deadline.
+zone @Z@
+wait 40
+expect-chat being emptied for maintenance
+wait 300

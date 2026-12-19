@@ -1,0 +1,17 @@
+# Slice D5-4b, live (docs/server/hot-patch-ops.md 6.7; live-d5-4b.sh probe): after the cutover the player zones
+# through zones that world boots on hs-node's zone hosts (no legacy zone process runs), and each zone answers a GM
+# command. Ends in qeynos2. Played by playprobe with a GM character of status 255.
+stop-on-fail
+zone qeynos2
+say #rules current
+wait 1
+expect-chat currently running rule set
+zone qeynos
+say #rules current
+wait 1
+expect-chat currently running rule set
+zone freporte
+say #rules current
+wait 1
+expect-chat currently running rule set
+zone qeynos2

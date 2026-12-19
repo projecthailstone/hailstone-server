@@ -1,0 +1,3199 @@
+/*	EQEmu: EQEmulator
+
+	Copyright (C) 2001-2026 EQEmu Development Team
+
+	This program is free software; you can redistribute it and/or modify
+	it under the terms of the GNU General Public License as published by
+	the Free Software Foundation; either version 3 of the License, or
+	(at your option) any later version.
+
+	This program is distributed in the hope that it will be useful,
+	but WITHOUT ANY WARRANTY; without even the implied warranty of
+	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+	GNU General Public License for more details.
+
+	You should have received a copy of the GNU General Public License
+	along with this program. If not, see <http://www.gnu.org/licenses/>.
+*/
+#include "spdat.h"
+
+#include "common/classes.h"
+#include "common/eqemu_logsys.h"
+#include "common/rulesys.h"
+#include "common/strings.h"
+
+#ifndef WIN32
+#include "common/unix.h"
+#endif
+#include <cstdlib>
+
+/*
+
+	General outline of spell casting process
+
+	1.
+		a)	Client clicks a spell bar gem, ability, or item. client_process.cpp
+		gets the op and calls CastSpell() with all the relevant info including
+		cast time.
+
+		b) NPC does CastSpell() from AI
+
+	2.
+		a)	CastSpell() determines there is a cast time and sets some state keeping
+		flags to be used to check the progress of casting and finish it later.
+
+		b)	CastSpell() sees there's no cast time, and calls CastedSpellFinished()
+		Go to step 4.
+
+	3.
+		SpellProcess() notices that the spell casting timer which was set by
+		CastSpell() is expired, and calls CastedSpellFinished()
+
+	4.
+		CastedSpellFinished() checks some timed spell specific things, like
+		wether to interrupt or not, due to movement or melee. If successful
+		SpellFinished() is called.
+
+	5.
+		SpellFinished() checks some things like LoS, reagents, target and
+		figures out what's going to get hit by this spell based on its type.
+
+	6.
+		a)	Single target spell, SpellOnTarget() is called.
+
+		b)	AE spell, Entity::AESpell() is called.
+
+		c)	Group spell, Group::CastGroupSpell()/SpellOnTarget() is called as
+		needed.
+
+	7.
+		SpellOnTarget() may or may not call SpellEffect() to cause effects to
+		the target
+
+	8.
+		If this was timed, CastedSpellFinished() will restore the client's
+		spell bar gems.
+
+
+	Most user code should call CastSpell(), with a 0 casting time if needed,
+	and not SpellFinished().
+
+*/
+
+
+///////////////////////////////////////////////////////////////////////////////
+// spell property testing functions
+
+bool IsTargetableAESpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	return (
+		spells[spell_id].target_type == ST_AETarget ||
+		spells[spell_id].target_type == ST_TargetAETap ||
+		spells[spell_id].target_type == ST_AETargetHateList ||
+		spells[spell_id].target_type == ST_TargetAENoPlayersPets ||
+		spells[spell_id].target_type == ST_UndeadAE ||
+		spells[spell_id].target_type == ST_SummonedAE
+	);
+}
+
+bool IsSacrificeSpell(int32 spell_id)
+{
+	return IsEffectInSpell(spell_id, SpellEffect::Sacrifice);
+}
+
+bool IsLifetapSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	const auto& spell = spells[spell_id];
+
+	if (
+		spell.target_type == ST_Tap ||
+		spell.target_type == ST_TargetAETap ||
+		spell_id == SPELL_ANCIENT_LIFEBANE
+	) {
+		return true;
+	}
+
+	return false;
+}
+
+bool IsMesmerizeSpell(int32 spell_id)
+{
+	return IsEffectInSpell(spell_id, SpellEffect::Mez);
+}
+
+bool SpellBreaksMez(int32 spell_id)
+{
+	return (IsValidSpell(spell_id) && IsDetrimentalSpell(spell_id) && IsAnyDamageSpell(spell_id));
+}
+
+bool IsStunSpell(int32 spell_id)
+{
+	return (IsValidSpell(spell_id) && IsEffectInSpell(spell_id, SpellEffect::Stun) || IsEffectInSpell(spell_id, SpellEffect::SpinTarget));
+}
+
+bool IsSummonSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	const auto& spell = spells[spell_id];
+
+	for (int i = 0; i < EFFECT_COUNT; i++) {
+		const auto effect_id = spell.effect_id[i];
+		if (
+			effect_id == SpellEffect::SummonPet ||
+			effect_id == SpellEffect::SummonItem ||
+			effect_id == SpellEffect::SummonPC
+		) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool IsDamageSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	if (IsLifetapSpell(spell_id)) {
+		return false;
+	}
+
+	const auto& spell = spells[spell_id];
+
+	for (int i = 0; i < EFFECT_COUNT; i++) {
+		const auto effect_id = spell.effect_id[i];
+		if (
+			spell.base_value[i] < 0 &&
+			(effect_id == SpellEffect::CurrentHPOnce || effect_id == SpellEffect::CurrentHP)
+		) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool IsAnyDamageSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	if (IsLifetapSpell(spell_id)) {
+		return false;
+	}
+
+	const auto& spell = spells[spell_id];
+
+	for (int i = 0; i < EFFECT_COUNT; i++) {
+		const auto effect_id = spell.effect_id[i];
+
+		if (
+			spell.base_value[i] < 0 &&
+			(
+				effect_id == SpellEffect::CurrentHPOnce ||
+				(
+					effect_id == SpellEffect::CurrentHP &&
+					spell.buff_duration < 1
+				)
+			)
+		) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool IsDamageOverTimeSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	if (IsLifetapSpell(spell_id)) {
+		return false;
+	}
+
+	const auto& spell = spells[spell_id];
+
+	if (spell.good_effect || !spell.buff_duration_formula) {
+		return false;
+	}
+
+	for (int i = 0; i < EFFECT_COUNT; i++) {
+		const auto effect_id = spell.effect_id[i];
+		if (
+			spell.base_value[i] < 0 &&
+			effect_id == SpellEffect::CurrentHP &&
+			spell.buff_duration > 1
+		) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool IsFearSpell(int32 spell_id)
+{
+	return IsEffectInSpell(spell_id, SpellEffect::Fear);
+}
+
+bool IsCureSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	auto has_cure_effect = false;
+
+	const auto& spell = spells[spell_id];
+
+	for (int i = 0; i < EFFECT_COUNT; i++) {
+		if (
+			spell.effect_id[i] == SpellEffect::DiseaseCounter ||
+			spell.effect_id[i] == SpellEffect::PoisonCounter ||
+			spell.effect_id[i] == SpellEffect::CurseCounter ||
+			spell.effect_id[i] == SpellEffect::CorruptionCounter
+		) {
+			has_cure_effect = true;
+		}
+	}
+
+	if (
+		has_cure_effect &&
+		IsBeneficialSpell(spell_id)
+	) {
+		return true;
+	}
+
+	return false;
+}
+
+bool IsSlowSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	const auto& spell = spells[spell_id];
+
+	for (int i = 0; i < EFFECT_COUNT; i++) {
+		const auto effect_id = spell.effect_id[i];
+		if (
+			effect_id == SpellEffect::AttackSpeed4 ||
+			(
+				effect_id == SpellEffect::AttackSpeed &&
+				spell.base_value[i] < 100
+			)
+		) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool IsHasteSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	const auto& spell = spells[spell_id];
+
+	for (int i = 0; i < EFFECT_COUNT; i++) {
+		if (spell.effect_id[i] == SpellEffect::AttackSpeed) {
+			return (spell.base_value[i] < 100);
+		}
+	}
+
+	return false;
+}
+
+bool IsHarmonySpell(int32 spell_id)
+{
+	return (
+		IsEffectInSpell(spell_id, SpellEffect::ChangeFrenzyRad) ||
+		IsEffectInSpell(spell_id, SpellEffect::Harmony) ||
+		IsEffectInSpell(spell_id, SpellEffect::Lull)
+	);
+}
+
+bool IsPercentalHealSpell(int32 spell_id)
+{
+	return IsEffectInSpell(spell_id, SpellEffect::PercentalHeal);
+}
+
+bool IsGroupOnlySpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	return spells[spell_id].good_effect == BENEFICIAL_EFFECT_GROUP_ONLY;
+}
+
+bool IsBeneficialSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	return IsBeneficialSpell(spells[spell_id]);
+}
+
+bool IsBeneficialSpell(const SPDat_Spell_Struct& spell)
+{
+	if (!IsValidSpellRecord(spell)) {
+		return false;
+	}
+
+	// You'd think just checking goodEffect flag would be enough?
+	if (spell.good_effect == BENEFICIAL_EFFECT) {
+		// If the target type is ST_Self or ST_Pet and is a SpellEffect::CancleMagic spell
+		// it is not Beneficial
+		const auto target_type = spell.target_type;
+		if (
+			target_type != ST_Self &&
+			target_type != ST_Pet &&
+			IsEffectInSpell(spell, SpellEffect::CancelMagic)
+		) {
+			return false;
+		}
+
+		// When our targetarget_typeype is ST_Target, ST_AETarget, ST_Aniaml, ST_Undead, or ST_Pet
+		// We need to check more things!
+		if (
+			target_type == ST_Target ||
+			target_type == ST_AETarget ||
+			target_type == ST_Animal ||
+			target_type == ST_Undead ||
+			target_type == ST_Pet
+		) {
+			const auto spell_affect_index = spell.spell_affect_index;
+
+			// If the resisttype is magic and SpellAffectIndex is Calm/memblur/dispell sight
+			// it's not beneficial
+			if (spell.resist_type == RESIST_MAGIC) {
+				// checking these SAI cause issues with the rng defensive proc line
+				// So I guess instead of fixing it for real, just a quick hack :P
+				if (
+					spell.effect_id[0] != SpellEffect::DefensiveProc &&
+					(
+						spell_affect_index == SAI_Calm ||
+						spell_affect_index == SAI_Dispell_Sight ||
+						spell_affect_index == SAI_Memory_Blur ||
+						spell_affect_index == SAI_Calm_Song
+					)
+				) {
+					return false;
+				}
+			} else {
+				// If the resisttype is not magic and spell is Bind Sight or Cast Sight
+				// It's not beneficial
+				if (
+					(
+						spell_affect_index == SAI_Calm &&
+						IsEffectInSpell(spell, SpellEffect::Harmony)
+					) ||
+					(
+						spell_affect_index == SAI_Calm_Song &&
+						IsEffectInSpell(spell, SpellEffect::BindSight)
+					) ||
+					(
+						spell_affect_index == SAI_Dispell_Sight &&
+						spell.skill == EQ::skills::SkillDivination &&
+						!IsEffectInSpell(spell, SpellEffect::VoiceGraft)
+					)
+				) {
+					return false;
+				}
+			}
+		}
+	}
+
+	// And finally, if goodEffect is not 0 or if it's a group spell it's beneficial
+	return (
+		spell.good_effect != DETRIMENTAL_EFFECT ||
+		IsGroupSpell(spell)
+	);
+}
+
+bool IsDetrimentalSpell(int32 spell_id)
+{
+	return !IsBeneficialSpell(spell_id);
+}
+
+bool IsDetrimentalSpell(const SPDat_Spell_Struct& spell)
+{
+	return !IsBeneficialSpell(spell);
+}
+
+bool IsInvisibleSpell(int32 spell_id)
+{
+	return (
+		IsEffectInSpell(spell_id, SpellEffect::Invisibility) ||
+		IsEffectInSpell(spell_id, SpellEffect::Invisibility2) ||
+		IsEffectInSpell(spell_id, SpellEffect::InvisVsUndead) ||
+		IsEffectInSpell(spell_id, SpellEffect::InvisVsUndead2) ||
+		IsEffectInSpell(spell_id, SpellEffect::InvisVsAnimals) ||
+		IsEffectInSpell(spell_id, SpellEffect::ImprovedInvisAnimals)
+	);
+}
+
+bool IsInvulnerabilitySpell(int32 spell_id)
+{
+	return IsEffectInSpell(spell_id, SpellEffect::DivineAura);
+}
+
+bool IsCompleteHealDurationSpell(int32 spell_id)
+{
+	return IsEffectInSpell(spell_id, SpellEffect::CompleteHeal);
+}
+
+bool IsPoisonCounterSpell(int32 spell_id)
+{
+	return IsEffectInSpell(spell_id, SpellEffect::PoisonCounter);
+}
+
+bool IsDiseaseCounterSpell(int32 spell_id)
+{
+	return IsEffectInSpell(spell_id, SpellEffect::DiseaseCounter);
+}
+
+bool IsSummonItemSpell(int32 spell_id)
+{
+	return IsEffectInSpell(spell_id, SpellEffect::SummonItem);
+}
+
+bool IsSummonSkeletonSpell(int32 spell_id)
+{
+	return IsEffectInSpell(spell_id, SpellEffect::NecPet);
+}
+
+bool IsSummonPetSpell(int32 spell_id)
+{
+	return (
+		IsEffectInSpell(spell_id, SpellEffect::SummonPet) ||
+		IsEffectInSpell(spell_id, SpellEffect::SummonBSTPet) ||
+		IsEffectInSpell(spell_id, SpellEffect::Familiar) ||
+		IsEffectInSpell(spell_id, SpellEffect::NecPet)
+	);
+}
+
+bool IsPetSpell(int32 spell_id)
+{
+	return (
+		IsSummonPetSpell(spell_id) ||
+		IsSummonSkeletonSpell(spell_id)
+	);
+}
+
+bool IsSummonPCSpell(int32 spell_id)
+{
+	return IsEffectInSpell(spell_id, SpellEffect::SummonPC);
+}
+
+bool IsCharmSpell(int32 spell_id)
+{
+	return IsEffectInSpell(spell_id, SpellEffect::Charm);
+}
+
+bool IsResurrectionSicknessSpell(int32 spell_id) {
+	return (
+		spell_id == SPELL_RESURRECTION_SICKNESS ||
+		spell_id == SPELL_RESURRECTION_SICKNESS2 ||
+		spell_id == SPELL_RESURRECTION_SICKNESS3 ||
+		spell_id == SPELL_RESURRECTION_SICKNESS4 ||
+		spell_id == SPELL_REVIVAL_SICKNESS
+	);
+}
+
+bool IsBlindSpell(int32 spell_id)
+{
+	return IsEffectInSpell(spell_id, SpellEffect::Blind);
+}
+
+bool IsHealthSpell(int32 spell_id)
+{
+	return IsEffectInSpell(spell_id, SpellEffect::CurrentHP);
+}
+
+bool IsCastTimeReductionSpell(int32 spell_id)
+{
+	return IsEffectInSpell(spell_id, SpellEffect::IncreaseSpellHaste);
+}
+
+bool IsIncreaseDurationSpell(int32 spell_id)
+{
+	return IsEffectInSpell(spell_id, SpellEffect::IncreaseSpellDuration);
+}
+
+bool IsManaCostReductionSpell(int32 spell_id)
+{
+	return IsEffectInSpell(spell_id, SpellEffect::ReduceManaCost);
+}
+
+bool IsIncreaseRangeSpell(int32 spell_id)
+{
+	return IsEffectInSpell(spell_id, SpellEffect::IncreaseRange);
+}
+
+bool IsImprovedHealingSpell(int32 spell_id)
+{
+	return IsEffectInSpell(spell_id, SpellEffect::ImprovedHeal);
+}
+
+bool IsImprovedDamageSpell(int32 spell_id)
+{
+	return IsEffectInSpell(spell_id, SpellEffect::ImprovedDamage);
+}
+
+bool IsAEDurationSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	const auto& spell = spells[spell_id];
+
+	/*
+		There are plenty of spells with aoe_duration set at single digit numbers, but these
+		do not act as duration effects.
+	*/
+	if (
+		spell.aoe_duration >= 2500 &&
+		(
+			spell.target_type == ST_AETarget ||
+			spell.target_type == ST_UndeadAE ||
+			spell.target_type == ST_AECaster ||
+			spell.target_type == ST_Ring
+		)
+	) {
+		return true;
+	}
+
+	return false;
+}
+
+bool IsPureNukeSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	auto effect_count = 0;
+
+	for (int i = 0; i < EFFECT_COUNT; i++) {
+		if (!IsBlankSpellEffect(spell_id, i)) {
+			effect_count++;
+		}
+	}
+
+	if (
+		effect_count == 1 &&
+		IsEffectInSpell(spell_id, SpellEffect::CurrentHP) &&
+		spells[spell_id].buff_duration == 0 &&
+		IsDamageSpell(spell_id)
+	) {
+		return true;
+	}
+
+	return false;
+}
+
+bool IsAENukeSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	if (
+		IsPureNukeSpell(spell_id) &&
+		spells[spell_id].aoe_range > 0
+	) {
+		return true;
+	}
+
+	return false;
+}
+
+bool IsPBAENukeSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	const auto& spell = spells[spell_id];
+
+	if (
+		IsPureNukeSpell(spell_id) &&
+		!IsTargetRequiredForSpell(spell_id)
+	) {
+		return true;
+	}
+
+	return false;
+}
+
+bool IsAERainNukeSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	const auto& spell = spells[spell_id];
+
+	if (
+		IsPureNukeSpell(spell_id) &&
+		spell.aoe_range > 0 &&
+		spell.aoe_duration > 1000
+	) {
+		return true;
+	}
+
+	return false;
+}
+
+bool IsAnyNukeOrStunSpell(int32 spell_id) {
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	if (IsSelfConversionSpell(spell_id) || IsEscapeSpell(spell_id)) {
+		return false;
+	}
+
+	if (
+		IsPBAENukeSpell(spell_id) ||
+		IsAERainNukeSpell(spell_id) ||
+		IsPureNukeSpell(spell_id) ||
+		IsStunSpell(spell_id) ||
+		(IsDamageSpell(spell_id) && !IsDamageOverTimeSpell(spell_id))
+	) {
+		return true;
+	}
+
+	return false;
+}
+
+bool IsAnyAESpell(int32 spell_id) {
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	return (
+		IsTargetableAESpell(spell_id) ||
+		IsAESpell(spell_id) ||
+		IsPBAESpell(spell_id) ||
+		IsAEDurationSpell(spell_id) ||
+		IsAERainNukeSpell(spell_id) ||
+		IsAERainSpell(spell_id) ||
+		IsPBAENukeSpell(spell_id)
+	);
+}
+
+bool IsAESpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	switch (spells[spell_id].target_type) {
+		case ST_TargetOptional:
+		case ST_GroupTeleport :
+		case ST_Target:
+		case ST_Self:
+		case ST_Animal:
+		case ST_Undead:
+		case ST_Summoned:
+		case ST_Tap:
+		case ST_Pet:
+		case ST_Corpse:
+		case ST_Plant:
+		case ST_Giant:
+		case ST_Dragon:
+		case ST_LDoNChest_Cursed:
+		case ST_Muramite:
+		case ST_SummonedPet:
+		case ST_GroupNoPets:
+		case ST_Group:
+		case ST_GroupClientAndPet:
+		case ST_TargetsTarget:
+		case ST_PetMaster:
+			return false;
+		default:
+			break;
+	}
+
+	if (
+		spells[spell_id].aoe_range > 0
+		) {
+		return true;
+	}
+
+	return false;
+}
+
+bool IsPBAESpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	const auto& spell = spells[spell_id];
+
+	if (
+		spell.aoe_range > 0 &&
+		!IsTargetRequiredForSpell(spell_id)
+	) {
+		return true;
+	}
+
+	return false;
+}
+
+bool IsAERainSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	const auto& spell = spells[spell_id];
+
+	if (
+		spell.aoe_range > 0 &&
+		spell.aoe_duration > 1000
+		) {
+		return true;
+	}
+
+	return false;
+}
+
+bool IsPartialResistableSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	const auto& spell = spells[spell_id];
+
+	if (spell.no_partial_resist) {
+		return false;
+	}
+
+	// spell uses 600 (partial) scale if first effect is damage, else it uses 200 scale.
+	// this includes DoTs.  no_partial_resist excludes spells like necro snares
+	for (int o = 0; o < EFFECT_COUNT; o++) {
+		const auto effect_id = spell.effect_id[o];
+
+		if (IsBlankSpellEffect(spell_id, o)) {
+			continue;
+		}
+
+		if (
+			spell.base_value[o] < 0 &&
+			(
+				effect_id == SpellEffect::CurrentHPOnce ||
+				effect_id == SpellEffect::CurrentHP
+			)
+		) {
+			return true;
+		}
+
+		return false;
+	}
+
+	return false;
+}
+
+bool IsResistableSpell(int32 spell_id)
+{
+	// for now only detrimental spells are resistable. later on i will
+	// add specific exceptions for the beneficial spells that are resistable
+	return IsDetrimentalSpell(spell_id);
+}
+
+// checks if this spell affects your group
+bool IsGroupSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	return IsGroupSpell(spells[spell_id]);
+}
+
+bool IsGroupSpell(const SPDat_Spell_Struct& spell)
+{
+	if (!IsValidSpellRecord(spell)) {
+		return false;
+	}
+
+	return (
+		spell.target_type == ST_AEBard ||
+		spell.target_type == ST_Group ||
+		spell.target_type == ST_GroupTeleport
+	);
+}
+
+// checks if this spell can be targeted
+bool IsTGBCompatibleSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	if (
+		!IsDetrimentalSpell(spell_id) &&
+		spells[spell_id].buff_duration != 0 &&
+		!IsBardSong(spell_id) &&
+		!IsEffectInSpell(spell_id, SpellEffect::Illusion)
+	) {
+		return true;
+	}
+
+	return false;
+}
+
+bool IsBardSong(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	return IsBardSong(spells[spell_id]);
+}
+
+bool IsBardSong(const SPDat_Spell_Struct& spell)
+{
+	if (!IsValidSpellRecord(spell)) {
+		return false;
+	}
+
+	if (
+		spell.classes[Class::Bard - 1] < UINT8_MAX &&
+		!spell.is_discipline
+	) {
+		return true;
+	}
+
+	return false;
+}
+
+bool IsEffectInSpell(int32 spell_id, int effect_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	return IsEffectInSpell(spells[spell_id], effect_id);
+}
+
+bool IsEffectInSpell(const SPDat_Spell_Struct& spell, int effect_id)
+{
+	if (!IsValidSpellRecord(spell)) {
+		return false;
+	}
+
+	for (int i = 0; i < EFFECT_COUNT; i++) {
+		if (spell.effect_id[i] == effect_id) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+int32 GetSpellTriggerSpellID(int32 spell_id, int effect_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	const auto& spell = spells[spell_id];
+
+	for (int i = 0; i < EFFECT_COUNT; i++) {
+		if (
+			spell.effect_id[i] == SpellEffect::TriggerOnCast ||
+			spell.effect_id[i] == SpellEffect::SpellTrigger ||
+			spell.effect_id[i] == SpellEffect::ApplyEffect ||
+			spell.effect_id[i] == SpellEffect::Trigger_Spell_Non_Item
+		) {
+			const auto trigger_spell_id = spell.limit_value[i];
+			if (
+				IsValidSpell(trigger_spell_id) &&
+				IsEffectInSpell(trigger_spell_id, effect_id)
+			) {
+				return trigger_spell_id;
+			}
+		}
+	}
+
+	return 0;
+}
+
+// arguments are spell id and the index of the effect to check.
+// this is used in loops that process effects inside a spell to skip
+// the blanks
+bool IsBlankSpellEffect(int32 spell_id, int effect_index)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	return IsBlankSpellEffect(spells[spell_id], effect_index);
+}
+
+bool IsBlankSpellEffect(const SPDat_Spell_Struct& spell, int effect_index)
+{
+	if (!IsValidSpellRecord(spell)) {
+		return false;
+	}
+
+	const auto effect     = spell.effect_id[effect_index];
+	const auto base_value = spell.base_value[effect_index];
+	const auto formula    = spell.formula[effect_index];
+
+	// SpellEffect::CHA is "spacer"
+	// SpellEffect::Stacking* are also considered blank where this is used
+	if (
+		effect == SpellEffect::Blank ||
+		(
+			effect == SpellEffect::CHA &&
+			base_value == 0 &&
+			formula == 100
+		) ||
+		effect == SpellEffect::StackingCommand_Block ||
+		effect == SpellEffect::StackingCommand_Overwrite
+	) {
+		return true;
+	}
+
+	return false;
+}
+
+// A record as IsValidSpell judges its id: the zeroed record of an id a version lacks is not valid. For the record
+// overloads, which a running buff calls with the data it was cast with (BuffSpell, content-registry.md 9.2).
+bool IsValidSpellRecord(const SPDat_Spell_Struct& spell)
+{
+	return spell.id >= 2 && spell.player_1[0];
+}
+
+bool IsValidSpellOrRecord(int32 spell_id, const SPDat_Spell_Struct* record)
+{
+	return record ? IsValidSpellRecord(*record) : IsValidSpell(spell_id);
+}
+
+// checks some things about a spell id, to see if we can proceed
+bool IsValidSpell(int32 spell_id)
+{
+	if (
+		SPDAT_RECORDS > 0 &&
+		spell_id >= 2 &&
+		spell_id != UINT32_MAX &&
+		spell_id < SPDAT_RECORDS &&
+		spells[spell_id].player_1[0]
+	) {
+		return true;
+	}
+
+	return false;
+}
+
+bool IsHarmTouchSpell(int32 spell_id)
+{
+	return spell_id == SPELL_HARM_TOUCH ||
+		   spell_id == SPELL_HARM_TOUCH2 ||
+		   spell_id == SPELL_IMP_HARM_TOUCH;
+}
+
+// returns the lowest level of any caster which can use the spell
+uint8 GetSpellMinimumLevel(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return UINT8_MAX;
+	}
+
+	uint8 minimum_level = UINT8_MAX;
+
+	const auto& spell = spells[spell_id];
+
+	for (int i = 0; i < Class::PLAYER_CLASS_COUNT; i++) {
+		if (spell.classes[i] < minimum_level) {
+			minimum_level = spell.classes[i];
+		}
+	}
+
+	// if we can't cast the spell return 0
+	// just so it wont screw up calculations used in other areas of the code
+	// seen 127, 254, 255
+	return minimum_level;
+}
+
+uint8 GetSpellLevel(int32 spell_id, uint8 class_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return UINT8_MAX;
+	}
+
+	if (class_id < Class::Warrior || class_id > Class::PLAYER_CLASS_COUNT) {
+		return UINT8_MAX;
+	}
+
+	return spells[spell_id].classes[class_id - 1];
+}
+
+// this will find the first occurrence of effect. this is handy
+// for spells like mez and charm, but if the effect appears more than once
+// in a spell this will just give back the first one.
+int GetSpellEffectIndex(int32 spell_id, int effect_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return -1;
+	}
+
+	const auto& spell = spells[spell_id];
+
+	for (int i = 0; i < EFFECT_COUNT; i++) {
+		if (spell.effect_id[i] == effect_id) {
+			return i;
+		}
+	}
+
+	return -1;
+}
+
+int CalculatePoisonCounters(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return 0;
+	}
+
+	return CalculatePoisonCounters(spells[spell_id]);
+}
+
+int CalculatePoisonCounters(const SPDat_Spell_Struct& spell)
+{
+	if (!IsValidSpellRecord(spell)) {
+		return 0;
+	}
+
+	auto counters = 0;
+
+	for (int i = 0; i < EFFECT_COUNT; i++) {
+		if (
+			spell.effect_id[i] == SpellEffect::PoisonCounter &&
+			spell.base_value[i] > 0
+		) {
+			counters += spell.base_value[i];
+		}
+	}
+
+	return counters;
+}
+
+int CalculateDiseaseCounters(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return 0;
+	}
+
+	return CalculateDiseaseCounters(spells[spell_id]);
+}
+
+int CalculateDiseaseCounters(const SPDat_Spell_Struct& spell)
+{
+	if (!IsValidSpellRecord(spell)) {
+		return 0;
+	}
+
+	auto counters = 0;
+
+	for (int i = 0; i < EFFECT_COUNT; i++) {
+		if (
+			spell.effect_id[i] == SpellEffect::DiseaseCounter &&
+			spell.base_value[i] > 0
+		) {
+			counters += spell.base_value[i];
+		}
+	}
+
+	return counters;
+}
+
+int CalculateCurseCounters(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return 0;
+	}
+
+	return CalculateCurseCounters(spells[spell_id]);
+}
+
+int CalculateCurseCounters(const SPDat_Spell_Struct& spell)
+{
+	if (!IsValidSpellRecord(spell)) {
+		return 0;
+	}
+
+	auto counters = 0;
+
+	for (int i = 0; i < EFFECT_COUNT; i++) {
+		if (
+			spell.effect_id[i] == SpellEffect::CurseCounter &&
+			spell.base_value[i] > 0
+		) {
+			counters += spell.base_value[i];
+		}
+	}
+
+	return counters;
+}
+
+int CalculateCorruptionCounters(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return 0;
+	}
+
+	return CalculateCorruptionCounters(spells[spell_id]);
+}
+
+int CalculateCorruptionCounters(const SPDat_Spell_Struct& spell)
+{
+	if (!IsValidSpellRecord(spell)) {
+		return 0;
+	}
+
+	auto counters = 0;
+
+	for (int i = 0; i < EFFECT_COUNT; i++) {
+		if (
+			spell.effect_id[i] == SpellEffect::CorruptionCounter &&
+			spell.base_value[i] > 0) {
+			counters += spell.base_value[i];
+		}
+	}
+
+	return counters;
+}
+
+int CalculateCounters(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return 0;
+	}
+
+	auto counter = CalculatePoisonCounters(spell_id);
+	if (counter) {
+		return counter;
+	}
+
+	counter = CalculateDiseaseCounters(spell_id);
+	if (counter) {
+		return counter;
+	}
+
+	counter = CalculateCurseCounters(spell_id);
+	if (counter) {
+		return counter;
+	}
+
+	counter = CalculateCorruptionCounters(spell_id);
+	return counter;
+}
+
+bool IsDisciplineBuff(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	const auto& spell = spells[spell_id];
+
+	if (
+		spell.is_discipline &&
+		spell.target_type == ST_Self
+	) {
+		return true;
+	}
+
+	return false;
+}
+
+bool IsDiscipline(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	return IsDiscipline(spells[spell_id]);
+}
+
+bool IsDiscipline(const SPDat_Spell_Struct& spell)
+{
+	if (!IsValidSpellRecord(spell)) {
+		return false;
+	}
+
+	if (
+		spell.mana == 0 &&
+		(
+			spell.endurance_cost ||
+			spell.endurance_upkeep
+		)
+	) {
+		return true;
+	}
+
+	return false;
+}
+
+bool IsCombatSkill(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	const auto& spell = spells[spell_id];
+
+	//Check if Discipline
+	if (
+		spell.mana == 0 &&
+		(
+			spell.endurance_cost ||
+			spell.endurance_upkeep
+		)
+	) {
+		return true;
+	}
+
+	return false;
+}
+
+bool IsResurrectionEffects(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	// spell id 756 is Resurrection Effects spell
+	if (
+		spell_id == RuleI(Character, ResurrectionSicknessSpellID) ||
+		spell_id == RuleI(Character, OldResurrectionSicknessSpellID)
+	) {
+		return true;
+	}
+
+	return false;
+}
+
+int8 GetSpellResurrectionSicknessCheck(int32 spell_id_one, int32 spell_id_two)
+{
+	if (
+		!IsValidSpell(spell_id_one) ||
+		!IsValidSpell(spell_id_two)
+	) {
+		return RuleI(Spells, ResurrectionEffectBlock);
+	}
+
+	const int8  rule_value = RuleI(Spells, ResurrectionEffectBlock);
+	const auto& spell_one  = spells[spell_id_one];
+	const auto& spell_two  = spells[spell_id_two];
+
+	if (rule_value == RES_EFFECTS_BLOCK) {
+		LogSpells(
+			"[{}] is blocked by [{}]",
+			spell_two.name,
+			spell_one.name
+		);
+		return RES_EFFECTS_CANNOT_STACK;
+	} else if (rule_value == RES_EFFECTS_BLOCK_WITH_BUFFS) {
+		LogSpells(
+			"[{}] is blocked by [{}], moving to empty slot if available",
+			spell_one.name,
+			spell_two.name
+		);
+		return MOVE_NEW_SLOT; // move to empty slot if available
+	}
+
+	return NO_RES_EFFECTS_BLOCK;
+}
+
+bool IsRuneSpell(int32 spell_id)
+{
+	return IsEffectInSpell(spell_id, SpellEffect::Rune);
+}
+
+bool IsMagicRuneSpell(int32 spell_id)
+{
+	return IsEffectInSpell(spell_id, SpellEffect::AbsorbMagicAtt);
+}
+
+bool IsManaTapSpell(int32 spell_id)
+{
+	return (
+		IsEffectInSpell(spell_id, SpellEffect::CurrentMana) &&
+		spells[spell_id].target_type == ST_Tap
+	);
+}
+
+bool IsAllianceSpell(int32 spell_id)
+{
+	return IsEffectInSpell(spell_id, SpellEffect::AddFaction);
+}
+
+bool IsDeathSaveSpell(int32 spell_id)
+{
+	return IsEffectInSpell(spell_id, SpellEffect::DeathSave);
+}
+
+// Deathsave spells with base of 1 are partial
+bool IsPartialDeathSaveSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	const auto& spell = spells[spell_id];
+
+	for (int i = 0; i < EFFECT_COUNT; i++) {
+		if (
+			spell.effect_id[i] == SpellEffect::DeathSave &&
+			spell.base_value[i] == PARTIAL_DEATH_SAVE
+		) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+// Deathsave spells with base 2 are "full"
+bool IsFullDeathSaveSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	const auto& spell = spells[spell_id];
+
+	for (int i = 0; i < EFFECT_COUNT; i++) {
+		if (
+			spell.effect_id[i] == SpellEffect::DeathSave &&
+			spell.base_value[i] == FULL_DEATH_SAVE
+		) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool IsShadowStepSpell(int32 spell_id)
+{
+	return IsEffectInSpell(spell_id, SpellEffect::ShadowStep);
+}
+
+bool IsSuccorSpell(int32 spell_id)
+{
+	return IsEffectInSpell(spell_id, SpellEffect::Succor);
+}
+
+bool IsTeleportSpell(int32 spell_id)
+{
+	return IsEffectInSpell(spell_id, SpellEffect::Teleport);
+}
+
+bool IsTranslocateSpell(int32 spell_id)
+{
+	return IsEffectInSpell(spell_id, SpellEffect::Translocate);
+}
+
+bool IsGateSpell(int32 spell_id)
+{
+	return IsEffectInSpell(spell_id, SpellEffect::Gate);
+}
+
+bool IsIllusionSpell(int32 spell_id)
+{
+	return (
+		IsEffectInSpell(spell_id, SpellEffect::Illusion) &&
+		spells[spell_id].target_type == ST_Self
+	);
+}
+
+int GetSpellEffectDescriptionNumber(int32 spell_id)
+{
+	if (IsValidSpell(spell_id)) {
+		return spells[spell_id].effect_description_id;
+	}
+
+	return -1;
+}
+
+DmgShieldType GetDamageShieldType(int32 spell_id, int damage_shield_type)
+{
+	if (!IsValidSpell(spell_id)) {
+		return DS_THORNS;
+	}
+
+	return GetDamageShieldType(spells[spell_id], damage_shield_type);
+}
+
+DmgShieldType GetDamageShieldType(const SPDat_Spell_Struct& spell, int damage_shield_type)
+{
+	if (!IsValidSpellRecord(spell)) {
+		return DS_THORNS;
+	}
+
+	// If we have a DamageShieldType for this spell from the damageshieldtypes table, return that,
+	// else, make a guess, based on the resist type. Default return value is DS_THORNS
+	LogSpells(
+		"DamageShieldType for spell [{}] ([{}]) is [{}]",
+		spell.id,
+		spell.name,
+		spell.damage_shield_type
+	);
+
+	if (spell.damage_shield_type) {
+		return static_cast<DmgShieldType>(spell.damage_shield_type);
+	}
+
+	switch (spell.resist_type) {
+		case RESIST_COLD:
+			return DS_TORMENT;
+		case RESIST_FIRE:
+			return DS_BURN;
+		case RESIST_DISEASE:
+			return DS_DECAY;
+		default:
+			return DS_THORNS;
+	}
+
+	if (damage_shield_type) {
+		return static_cast<DmgShieldType>(damage_shield_type);
+	}
+
+	return DS_THORNS;
+}
+
+bool IsLDoNObjectSpell(int32 spell_id)
+{
+	return (
+		IsEffectInSpell(spell_id, SpellEffect::AppraiseLDonChest) ||
+		IsEffectInSpell(spell_id, SpellEffect::DisarmLDoNTrap) ||
+		IsEffectInSpell(spell_id, SpellEffect::UnlockLDoNChest)
+	);
+}
+
+int GetSpellResistType(int32 spell_id)
+{
+	return spells[spell_id].resist_type;
+}
+
+int GetSpellTargetType(int32 spell_id)
+{
+	return static_cast<int>(spells[spell_id].target_type);
+}
+
+bool IsHealOverTimeSpell(int32 spell_id)
+{
+	if (
+		(
+			IsEffectInSpell(spell_id, SpellEffect::HealOverTime) ||
+			GetSpellTriggerSpellID(spell_id, SpellEffect::HealOverTime)
+		) &&
+		!IsGroupSpell(spell_id)
+	) {
+		return true;
+	}
+
+	return false;
+}
+
+bool IsCompleteHealSpell(int32 spell_id)
+{
+	if (
+		(
+			spell_id == SPELL_COMPLETE_HEAL ||
+			IsEffectInSpell(spell_id, SpellEffect::CompleteHeal) ||
+			IsPercentalHealSpell(spell_id) ||
+			GetSpellTriggerSpellID(spell_id, SpellEffect::CompleteHeal)
+		) &&
+		!IsGroupSpell(spell_id)
+	) {
+		return true;
+	}
+
+	return false;
+
+}
+
+bool IsFastHealSpell(int32 spell_id) {
+	spell_id = (
+		IsEffectInSpell(spell_id, SpellEffect::CurrentHP) ?
+			spell_id :
+			GetSpellTriggerSpellID(spell_id, SpellEffect::CurrentHP)
+	);
+
+	if (!spell_id) {
+		spell_id = (
+			IsEffectInSpell(spell_id, SpellEffect::CurrentHPOnce) ?
+				spell_id :
+				GetSpellTriggerSpellID(spell_id, SpellEffect::CurrentHPOnce)
+		);
+	}
+
+	if (IsValidSpell(spell_id)) {
+		if (
+			spell_id != SPELL_MINOR_HEALING &&
+			(spells[spell_id].cast_time > MAX_VERY_FAST_HEAL_CASTING_TIME && spells[spell_id].cast_time <= MAX_FAST_HEAL_CASTING_TIME) &&
+			spells[spell_id].good_effect &&
+			!IsGroupSpell(spell_id)
+		) {
+			for (int i = 0; i < EFFECT_COUNT; i++) {
+				if (
+					spells[spell_id].base_value[i] > 0 &&
+					(
+						spells[spell_id].effect_id[i] == SpellEffect::CurrentHP ||
+						spells[spell_id].effect_id[i] == SpellEffect::CurrentHPOnce
+					)
+				) {
+					return true;
+				}
+			}
+		}
+	}
+
+	return false;
+}
+
+bool IsVeryFastHealSpell(int32 spell_id)
+{
+	spell_id = (
+		IsEffectInSpell(spell_id, SpellEffect::CurrentHP) ?
+		spell_id :
+		GetSpellTriggerSpellID(spell_id, SpellEffect::CurrentHP)
+	);
+
+	if (!spell_id) {
+		spell_id = (
+			IsEffectInSpell(spell_id, SpellEffect::CurrentHPOnce) ?
+			spell_id :
+			GetSpellTriggerSpellID(spell_id, SpellEffect::CurrentHPOnce)
+		);
+	}
+
+	if (IsValidSpell(spell_id)) {
+		if (
+			spell_id != SPELL_MINOR_HEALING &&
+			spells[spell_id].cast_time <= MAX_VERY_FAST_HEAL_CASTING_TIME &&
+			spells[spell_id].good_effect &&
+			!IsGroupSpell(spell_id)
+		) {
+			for (int i = 0; i < EFFECT_COUNT; i++) {
+				if (
+					spells[spell_id].base_value[i] > 0 &&
+					(
+						spells[spell_id].effect_id[i] == SpellEffect::CurrentHP ||
+						spells[spell_id].effect_id[i] == SpellEffect::CurrentHPOnce
+					)
+				) {
+					return true;
+				}
+			}
+		}
+	}
+
+	return false;
+}
+
+bool IsRegularSingleTargetHealSpell(int32 spell_id)
+{
+	spell_id = (
+		IsEffectInSpell(spell_id, SpellEffect::CurrentHP) ?
+		spell_id :
+		GetSpellTriggerSpellID(spell_id, SpellEffect::CurrentHP)
+	);
+
+	if (!spell_id) {
+		spell_id = (
+			IsEffectInSpell(spell_id, SpellEffect::CurrentHPOnce) ?
+			spell_id :
+			GetSpellTriggerSpellID(spell_id, SpellEffect::CurrentHPOnce)
+		);
+	}
+
+	if (IsValidSpell(spell_id)) {
+		if (spell_id == SPELL_MINOR_HEALING) {
+			return true;
+		}
+
+		if (
+			spells[spell_id].cast_time > MAX_FAST_HEAL_CASTING_TIME &&
+			spells[spell_id].target_type == ST_Target &&
+			!IsCompleteHealSpell(spell_id) &&
+			!IsHealOverTimeSpell(spell_id) &&
+			!IsGroupSpell(spell_id)
+		) {
+			for (int i = 0; i < EFFECT_COUNT; i++) {
+				if (
+					spells[spell_id].base_value[i] > 0 &&
+					spells[spell_id].buff_duration == 0 &&
+					(
+						spells[spell_id].effect_id[i] == SpellEffect::CurrentHP ||
+						spells[spell_id].effect_id[i] == SpellEffect::CurrentHPOnce
+					)
+				) {
+					return true;
+				}
+			}
+		}
+	}
+
+	return false;
+}
+
+bool IsRegularPetHealSpell(int32 spell_id)
+{
+	spell_id = (
+		IsEffectInSpell(spell_id, SpellEffect::CurrentHP) ?
+		spell_id :
+		GetSpellTriggerSpellID(spell_id, SpellEffect::CurrentHP)
+	);
+
+	if (!spell_id) {
+		spell_id = (
+			IsEffectInSpell(spell_id, SpellEffect::CurrentHPOnce) ?
+			spell_id :
+			GetSpellTriggerSpellID(spell_id, SpellEffect::CurrentHPOnce)
+		);
+	}
+
+	if (IsValidSpell(spell_id)) {
+		if (spell_id == SPELL_MINOR_HEALING) {
+			return true;
+		}
+
+		if (
+			spells[spell_id].cast_time > MAX_FAST_HEAL_CASTING_TIME &&
+			(spells[spell_id].target_type == ST_Pet || spells[spell_id].target_type == ST_SummonedPet) &&
+			!IsCompleteHealSpell(spell_id) &&
+			!IsHealOverTimeSpell(spell_id) &&
+			!IsGroupSpell(spell_id)
+		) {
+			for (int i = 0; i < EFFECT_COUNT; i++) {
+				if (
+					spells[spell_id].base_value[i] > 0 &&
+					spells[spell_id].buff_duration == 0 &&
+					(
+						spells[spell_id].effect_id[i] == SpellEffect::CurrentHP ||
+						spells[spell_id].effect_id[i] == SpellEffect::CurrentHPOnce
+					)
+				) {
+					return true;
+				}
+			}
+		}
+	}
+
+	return false;
+}
+
+bool IsRegularGroupHealSpell(int32 spell_id)
+{
+	spell_id = (
+		IsEffectInSpell(spell_id, SpellEffect::CurrentHP) ?
+		spell_id :
+		GetSpellTriggerSpellID(spell_id, SpellEffect::CurrentHP)
+	);
+
+	if (!spell_id) {
+		spell_id = (
+			IsEffectInSpell(spell_id, SpellEffect::CurrentHPOnce) ?
+			spell_id :
+			GetSpellTriggerSpellID(spell_id, SpellEffect::CurrentHPOnce)
+		);
+	}
+
+	if (IsValidSpell(spell_id)) {
+		if (
+			IsGroupSpell(spell_id) &&
+			!IsCompleteHealSpell(spell_id) &&
+			!IsHealOverTimeSpell(spell_id)
+		) {
+			for (int i = 0; i < EFFECT_COUNT; i++) {
+				if (
+					spells[spell_id].base_value[i] > 0 &&
+					spells[spell_id].buff_duration == 0 &&
+					(
+						spells[spell_id].effect_id[i] == SpellEffect::CurrentHP ||
+						spells[spell_id].effect_id[i] == SpellEffect::CurrentHPOnce
+					)
+				) {
+					return true;
+				}
+			}
+		}
+	}
+
+	return false;
+}
+
+bool IsGroupCompleteHealSpell(int32 spell_id) {
+    if (
+        IsValidSpell(spell_id) &&
+        (
+            spell_id == SPELL_COMPLETE_HEAL ||
+            IsEffectInSpell(spell_id, SpellEffect::CompleteHeal) ||
+            IsPercentalHealSpell(spell_id) ||
+            GetSpellTriggerSpellID(spell_id, SpellEffect::CompleteHeal)
+        ) &&
+        IsGroupSpell(spell_id)
+    ) {
+        return true;
+    }
+
+    return false;
+}
+
+bool IsGroupHealOverTimeSpell(int32 spell_id) {
+    if (
+        IsValidSpell(spell_id) &&
+        (
+            IsEffectInSpell(spell_id, SpellEffect::HealOverTime) ||
+            GetSpellTriggerSpellID(spell_id, SpellEffect::HealOverTime)
+        ) &&
+        IsGroupSpell(spell_id)
+    ) {
+        return true;
+    }
+
+    return false;
+}
+
+bool IsAnyHealSpell(int32 spell_id) {
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	if (spell_id == SPELL_NATURES_RECOVERY) {
+		return false;
+	}
+
+	//spell_id != SPELL_ADRENALINE_SWELL &&
+	//spell_id != SPELL_ADRENALINE_SWELL_RK2 &&
+	//spell_id != SPELL_ADRENALINE_SWELL_RK3 &&
+	if (
+		IsHealOverTimeSpell(spell_id) ||
+		IsGroupHealOverTimeSpell(spell_id) ||
+		IsFastHealSpell(spell_id) ||
+		IsVeryFastHealSpell(spell_id) ||
+		IsRegularSingleTargetHealSpell(spell_id) ||
+		IsRegularGroupHealSpell(spell_id) ||
+		IsCompleteHealSpell(spell_id) ||
+		IsGroupCompleteHealSpell(spell_id) ||
+		IsRegularPetHealSpell(spell_id)
+	) {
+		return true;
+	}
+
+	return false;
+}
+
+bool IsAnyBuffSpell(int32 spell_id) {
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	if (
+		spell_id == SPELL_NATURES_RECOVERY ||
+		IsBuffSpell(spell_id) &&
+		IsBeneficialSpell(spell_id) &&
+		!IsBardSong(spell_id) &&
+		!IsEscapeSpell(spell_id) &&
+		(!IsSummonPetSpell(spell_id) && !IsEffectInSpell(spell_id, SpellEffect::TemporaryPets))
+	) {
+		return true;
+	}
+
+	return false;
+}
+bool IsDispelSpell(int32 spell_id) {
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	if (
+		IsEffectInSpell(spell_id, SpellEffect::CancelMagic) ||
+		IsEffectInSpell(spell_id, SpellEffect::DispelBeneficial) ||
+		IsEffectInSpell(spell_id, SpellEffect::DispelBeneficial)
+	) {
+		return true;
+	}
+
+	return false;
+}
+
+bool IsEscapeSpell(int32 spell_id) {
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	return (
+		IsInvulnerabilitySpell(spell_id) ||
+		IsEffectInSpell(spell_id, SpellEffect::FeignDeath) ||
+		IsEffectInSpell(spell_id, SpellEffect::DeathSave) ||
+		IsEffectInSpell(spell_id, SpellEffect::Destroy) ||
+		(
+			IsEffectInSpell(spell_id, SpellEffect::WipeHateList) &&
+			spells[spell_id].base_value[GetSpellEffectIndex(spell_id, SpellEffect::WipeHateList)] > 0
+		)
+	);
+}
+
+bool IsDebuffSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	return !(
+		IsBeneficialSpell(spell_id) ||
+		IsHealthSpell(spell_id) ||
+		IsStunSpell(spell_id) ||
+		IsMesmerizeSpell(spell_id) ||
+		IsCharmSpell(spell_id) ||
+		IsSlowSpell(spell_id) ||
+		IsEffectInSpell(spell_id, SpellEffect::Root) ||
+		IsEffectInSpell(spell_id, SpellEffect::CancelMagic) ||
+		IsEffectInSpell(spell_id, SpellEffect::MovementSpeed) ||
+		IsFearSpell(spell_id) ||
+		IsEffectInSpell(spell_id, SpellEffect::InstantHate) ||
+		IsEffectInSpell(spell_id, SpellEffect::TossUp)
+	);
+}
+
+bool IsHateReduxSpell(int32 spell_id) {
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	return (
+		(
+			IsEffectInSpell(spell_id, SpellEffect::InstantHate) &&
+			spells[spell_id].base_value[GetSpellEffectIndex(spell_id, SpellEffect::InstantHate)] < 0
+		) ||
+		(
+			IsEffectInSpell(spell_id, SpellEffect::Hate) &&
+			spells[spell_id].base_value[GetSpellEffectIndex(spell_id, SpellEffect::Hate)] < 0
+		) ||
+		(
+			IsEffectInSpell(spell_id, SpellEffect::ReduceHate) &&
+			spells[spell_id].base_value[GetSpellEffectIndex(spell_id, SpellEffect::ReduceHate)] < 0
+		)
+	);
+}
+
+bool IsResistDebuffSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	return (
+		!IsBeneficialSpell(spell_id) &&
+		(
+			IsEffectInSpell(spell_id, SpellEffect::ResistFire) ||
+			IsEffectInSpell(spell_id, SpellEffect::ResistCold) ||
+			IsEffectInSpell(spell_id, SpellEffect::ResistPoison) ||
+			IsEffectInSpell(spell_id, SpellEffect::ResistDisease) ||
+			IsEffectInSpell(spell_id, SpellEffect::ResistMagic) ||
+			IsEffectInSpell(spell_id, SpellEffect::ResistAll) ||
+			IsEffectInSpell(spell_id, SpellEffect::ResistCorruption)
+		)
+	);
+}
+
+bool IsSelfConversionSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	return (
+		GetSpellTargetType(spell_id) == ST_Self &&
+		IsEffectInSpell(spell_id, SpellEffect::CurrentMana) &&
+		IsEffectInSpell(spell_id, SpellEffect::CurrentHP) &&
+		spells[spell_id].base_value[GetSpellEffectIndex(spell_id, SpellEffect::CurrentMana)] > 0 &&
+		spells[spell_id].base_value[GetSpellEffectIndex(spell_id, SpellEffect::CurrentHP)] < 0
+	);
+}
+
+// returns true for both detrimental and beneficial buffs
+bool IsBuffSpell(int32 spell_id)
+{
+	return (
+		IsValidSpell(spell_id) &&
+		(
+			spells[spell_id].buff_duration ||
+			spells[spell_id].buff_duration_formula
+		)
+	);
+}
+
+bool IsPersistDeathSpell(int32 spell_id)
+{
+	if (
+		IsValidSpell(spell_id) &&
+		spells[spell_id].persist_death
+	) {
+		return true;
+	}
+
+	return false;
+}
+
+bool IsSuspendableSpell(int32 spell_id)
+{
+	return IsSuspendableSpell(spells[spell_id]);
+}
+
+bool IsSuspendableSpell(const SPDat_Spell_Struct& spell)
+{
+	if (!IsValidSpellRecord(spell)) {
+		return false;
+	}
+
+	if (
+		spell.player_1[0] &&
+		spell.suspendable
+	) {
+		return true;
+	}
+
+	return false;
+}
+
+bool IsCastOnFadeDurationSpell(int32 spell_id)
+{
+	for (int i = 0; i < EFFECT_COUNT; ++i) {
+		if (
+			spells[spell_id].effect_id[i] == SpellEffect::CastOnFadeEffect ||
+			spells[spell_id].effect_id[i] == SpellEffect::CastOnFadeEffectNPC ||
+			spells[spell_id].effect_id[i] == SpellEffect::CastOnFadeEffectAlways
+		) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool IsDistanceModifierSpell(int32 spell_id)
+{
+	if (
+		IsValidSpell(spell_id) &&
+		spells[spell_id].max_distance > spells[spell_id].min_distance &&
+		(
+			spells[spell_id].max_distance_mod ||
+			spells[spell_id].min_distance_mod
+		)
+	) {
+		return true;
+	}
+
+	return false;
+}
+
+int GetSpellPartialMeleeRuneReduction(int32 spell_id)
+{
+	for (int i = 0; i < EFFECT_COUNT; ++i) {
+		if (spells[spell_id].effect_id[i] == SpellEffect::MitigateMeleeDamage) {
+			return spells[spell_id].base_value[i];
+		}
+	}
+
+	return 0;
+}
+
+int GetSpellPartialMagicRuneReduction(int32 spell_id)
+{
+	for (int i = 0; i < EFFECT_COUNT; ++i) {
+		if (spells[spell_id].effect_id[i] == SpellEffect::MitigateSpellDamage) {
+			return spells[spell_id].base_value[i];
+		}
+	}
+
+	return 0;
+}
+
+int GetSpellPartialMeleeRuneAmount(int32 spell_id)
+{
+	for (int i = 0; i < EFFECT_COUNT; ++i) {
+		if (spells[spell_id].effect_id[i] == SpellEffect::MitigateMeleeDamage) {
+			return spells[spell_id].max_value[i];
+		}
+	}
+
+	return 0;
+}
+
+int GetSpellPartialMagicRuneAmount(int32 spell_id)
+{
+	for (int i = 0; i < EFFECT_COUNT; ++i) {
+		if (spells[spell_id].effect_id[i] == SpellEffect::MitigateSpellDamage) {
+			return spells[spell_id].max_value[i];
+		}
+	}
+
+	return 0;
+}
+
+bool IsRestAllowedSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	return IsRestAllowedSpell(spells[spell_id]);
+}
+
+bool IsRestAllowedSpell(const SPDat_Spell_Struct& spell)
+{
+	if (!IsValidSpellRecord(spell)) {
+		return false;
+	}
+
+	return spell.allow_rest;
+}
+
+bool IsNoDetrimentalSpellAggroSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	return spells[spell_id].no_detrimental_spell_aggro;
+}
+
+bool IsStackableDOT(int32 spell_id)
+{
+	// rules according to client
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	const auto &spell = spells[spell_id];
+
+	if (
+		spell.unstackable_dot ||
+		spell.good_effect ||
+		!spell.buff_duration_formula) {
+		return false;
+	}
+
+	return (
+		IsEffectInSpell(spell_id, SpellEffect::CurrentHP) ||
+		IsEffectInSpell(spell_id, SpellEffect::GravityEffect)
+	);
+}
+
+bool IsBardOnlyStackEffect(int effect_id)
+{
+	switch (effect_id) {
+		case SpellEffect::BardAEDot:
+			return true;
+		default:
+			return false;
+	}
+}
+
+bool IsCastWhileInvisibleSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	const auto &spell = spells[spell_id];
+
+	if (
+		spell.cast_not_standing ||
+		spell.sneak
+	) {
+		return true;
+	}
+
+	return false;
+}
+
+bool IsEffectIgnoredInStacking(int effect_id)
+{
+	// this should match RoF2
+	switch (effect_id) {
+		case SpellEffect::SeeInvis:
+		case SpellEffect::DiseaseCounter:
+		case SpellEffect::PoisonCounter:
+		case SpellEffect::Levitate:
+		case SpellEffect::InfraVision:
+		case SpellEffect::UltraVision:
+		case SpellEffect::CurrentHPOnce:
+		case SpellEffect::CurseCounter:
+		case SpellEffect::ImprovedDamage:
+		case SpellEffect::ImprovedHeal:
+		case SpellEffect::SpellResistReduction:
+		case SpellEffect::IncreaseSpellHaste:
+		case SpellEffect::IncreaseSpellDuration:
+		case SpellEffect::IncreaseRange:
+		case SpellEffect::SpellHateMod:
+		case SpellEffect::ReduceReagentCost:
+		case SpellEffect::ReduceManaCost:
+		case SpellEffect::FcStunTimeMod:
+		case SpellEffect::LimitMaxLevel:
+		case SpellEffect::LimitResist:
+		case SpellEffect::LimitTarget:
+		case SpellEffect::LimitEffect:
+		case SpellEffect::LimitSpellType:
+		case SpellEffect::LimitSpell:
+		case SpellEffect::LimitMinDur:
+		case SpellEffect::LimitInstant:
+		case SpellEffect::LimitMinLevel:
+		case SpellEffect::LimitCastTimeMin:
+		case SpellEffect::LimitCastTimeMax:
+		case SpellEffect::StackingCommand_Block:
+		case SpellEffect::StackingCommand_Overwrite:
+		case SpellEffect::PetPowerIncrease:
+		case SpellEffect::SkillDamageAmount:
+		case SpellEffect::ChannelChanceSpells:
+		case SpellEffect::Blank:
+		case SpellEffect::FcDamageAmt:
+		case SpellEffect::SpellDurationIncByTic:
+		case SpellEffect::FcSpellVulnerability:
+		case SpellEffect::FcDamageAmtIncoming:
+		case SpellEffect::FcDamagePctCrit:
+		case SpellEffect::FcDamageAmtCrit:
+		case SpellEffect::ReduceReuseTimer:
+		case SpellEffect::LimitCombatSkills:
+		case SpellEffect::BlockNextSpellFocus:
+		case SpellEffect::SpellTrigger:
+		case SpellEffect::LimitManaMin:
+		case SpellEffect::CorruptionCounter:
+		case SpellEffect::ApplyEffect:
+		case SpellEffect::NegateSpellEffect:
+		case SpellEffect::LimitSpellGroup:
+		case SpellEffect::LimitManaMax:
+		case SpellEffect::FcHealAmt:
+		case SpellEffect::FcHealPctIncoming:
+		case SpellEffect::FcHealAmtIncoming:
+		case SpellEffect::FcHealPctCritIncoming:
+		case SpellEffect::FcHealAmtCrit:
+		case SpellEffect::LimitClass:
+		case SpellEffect::LimitRace:
+		case SpellEffect::FcBaseEffects:
+		case SpellEffect::FFItemClass:
+		case SpellEffect::SkillDamageAmount2:
+		case SpellEffect::FcLimitUse:
+		case SpellEffect::FcIncreaseNumHits:
+		case SpellEffect::LimitUseMin:
+		case SpellEffect::LimitUseType:
+		case SpellEffect::GravityEffect:
+		case SpellEffect::Display:
+			//Spell effects implemented after ROF2, following same pattern, lets assume these should go here.
+		case SpellEffect::Fc_Spell_Damage_Pct_IncomingPC:
+		case SpellEffect::Fc_Spell_Damage_Amt_IncomingPC:
+		case SpellEffect::Ff_CasterClass:
+		case SpellEffect::Ff_Same_Caster:
+		case SpellEffect::Proc_Timer_Modifier:
+		case SpellEffect::Weapon_Stance:
+		case SpellEffect::TwinCastBlocker:
+		case SpellEffect::Fc_CastTimeAmt:
+		case SpellEffect::Fc_CastTimeMod2:
+		case SpellEffect::Ff_DurationMax:
+		case SpellEffect::Ff_Endurance_Max:
+		case SpellEffect::Ff_Endurance_Min:
+		case SpellEffect::Ff_ReuseTimeMin:
+		case SpellEffect::Ff_ReuseTimeMax:
+		case SpellEffect::Ff_Value_Min:
+		case SpellEffect::Ff_Value_Max:
+		case SpellEffect::Ff_FocusTimerMin:
+			return true;
+		default:
+			return false;
+	}
+}
+
+bool IsFocusLimit(int effect_id)
+{
+	switch (effect_id) {
+		case SpellEffect::LimitMaxLevel:
+		case SpellEffect::LimitResist:
+		case SpellEffect::LimitTarget:
+		case SpellEffect::LimitEffect:
+		case SpellEffect::LimitSpellType:
+		case SpellEffect::LimitSpell:
+		case SpellEffect::LimitMinDur:
+		case SpellEffect::LimitInstant:
+		case SpellEffect::LimitMinLevel:
+		case SpellEffect::LimitCastTimeMin:
+		case SpellEffect::LimitCastTimeMax:
+		case SpellEffect::LimitCombatSkills:
+		case SpellEffect::LimitManaMin:
+		case SpellEffect::LimitSpellGroup:
+		case SpellEffect::LimitManaMax:
+		case SpellEffect::LimitSpellClass:
+		case SpellEffect::LimitSpellSubclass:
+		case SpellEffect::LimitClass:
+		case SpellEffect::LimitRace:
+		case SpellEffect::LimitCastingSkill:
+		case SpellEffect::LimitUseMin:
+		case SpellEffect::LimitUseType:
+		case SpellEffect::Ff_Override_NotFocusable:
+		case SpellEffect::Ff_CasterClass:
+		case SpellEffect::Ff_Same_Caster:
+		case SpellEffect::Ff_DurationMax:
+		case SpellEffect::Ff_Endurance_Max:
+		case SpellEffect::Ff_Endurance_Min:
+		case SpellEffect::Ff_ReuseTimeMin:
+		case SpellEffect::Ff_ReuseTimeMax:
+		case SpellEffect::Ff_Value_Min:
+		case SpellEffect::Ff_Value_Max:
+		case SpellEffect::Ff_FocusTimerMin:
+		case SpellEffect::FFItemClass:
+			return true;
+		default:
+			return false;
+	}
+}
+
+int GetSpellNimbusEffect(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return 0;
+	}
+
+	return GetSpellNimbusEffect(spells[spell_id]);
+}
+
+int GetSpellNimbusEffect(const SPDat_Spell_Struct& spell)
+{
+	if (!IsValidSpellRecord(spell)) {
+		return 0;
+	}
+
+	return spell.nimbus_effect;
+}
+
+int GetSpellFuriousBash(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return 0;
+	}
+
+	bool found_effect_limit = false;
+	auto mod                = 0;
+
+	for (int i = 0; i < EFFECT_COUNT; ++i) {
+		if (spells[spell_id].effect_id[i] == SpellEffect::SpellHateMod) {
+			mod = spells[spell_id].base_value[i];
+		} else if (
+			spells[spell_id].effect_id[i] == SpellEffect::LimitEffect &&
+			spells[spell_id].base_value[i] == 999
+		) {
+			found_effect_limit = true;
+		}
+	}
+
+	if (found_effect_limit) {
+		return mod;
+	}
+
+	return 0;
+}
+
+bool IsShortDurationBuff(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	return spells[spell_id].short_buff_box != 0;
+}
+
+bool IsSpellUsableInThisZoneType(int32 spell_id, uint8 zone_type)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	//check if spell can be cast in any zone (-1 or 255), then if spell zonetype matches zone's zonetype
+	// || spells[spell_id].zonetype == 255 comparing signed 8 bit int to 255 is always false
+	if (
+		spells[spell_id].zone_type == -1 ||
+		spells[spell_id].zone_type == zone_type
+	) {
+		return true;
+	}
+
+	return false;
+}
+
+const char* GetSpellName(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return "INVALID SPELL ID IN GETSPELLNAME";
+	}
+
+	return spells[spell_id].name;
+}
+
+bool IsTargetRequiredForSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	const auto& spell = spells[spell_id];
+
+	if (
+		spell.target_type == ST_AEClientV1 ||
+		spell.target_type == ST_Self ||
+		spell.target_type == ST_AECaster ||
+		spell.target_type == ST_Ring ||
+		spell.target_type == ST_Beam
+	) {
+		return false;
+	}
+
+	return true;
+}
+
+bool IsInstrumentModifierAppliedToSpellEffect(int32 spell_id, int effect_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	return IsInstrumentModifierAppliedToSpellEffect(spells[spell_id], effect_id);
+}
+
+bool IsInstrumentModifierAppliedToSpellEffect(const SPDat_Spell_Struct& spell, int effect_id)
+{
+	if (!IsValidSpellRecord(spell)) {
+		return false;
+	}
+
+	//Effects that are verified modifiable by bard instrument/singing mods, or highly likely due to similiar type of effect.
+	switch (effect_id) {
+		//Only modify instant endurance or mana effects (Ie. Mana drain, Crescendo line)
+		case SpellEffect::CurrentEndurance:
+		case SpellEffect::CurrentMana: {
+			return spell.buff_duration == 0;
+		}
+
+		case SpellEffect::CurrentHP:
+		case SpellEffect::ArmorClass:
+		case SpellEffect::ACv2:
+		case SpellEffect::MovementSpeed:
+		case SpellEffect::ATK:
+		case SpellEffect::STR:
+		case SpellEffect::DEX:
+		case SpellEffect::AGI:
+		case SpellEffect::STA:
+		case SpellEffect::INT:
+		case SpellEffect::WIS:
+		case SpellEffect::CHA:
+		case SpellEffect::AllStats:
+		case SpellEffect::ResistFire:
+		case SpellEffect::ResistCold:
+		case SpellEffect::ResistPoison:
+		case SpellEffect::ResistDisease:
+		case SpellEffect::ResistMagic:
+		case SpellEffect::ResistAll:
+		case SpellEffect::ResistCorruption:
+		case SpellEffect::Rune:
+		case SpellEffect::AbsorbMagicAtt:
+		case SpellEffect::DamageShield:
+		case SpellEffect::MitigateDamageShield:
+		case SpellEffect::Amplification: //On live Amplification is modified by singing mods, including itself.
+		case SpellEffect::TripleAttackChance:
+		case SpellEffect::Flurry:
+		case SpellEffect::DamageModifier:
+		case SpellEffect::DamageModifier2:
+		case SpellEffect::MinDamageModifier:
+		case SpellEffect::ProcChance:
+		case SpellEffect::PetFlurry: // ? Need verified
+		case SpellEffect::DiseaseCounter:
+		case SpellEffect::PoisonCounter:
+		case SpellEffect::CurseCounter:
+		case SpellEffect::CorruptionCounter:
+			return true;
+
+		/*
+			Following are confirmed NOT modifiable by instrument/singing mods.
+			Focus Effects, Proc Effects, Spell Triggers are not modified but handled elsewhere, not neccessary to checked here.
+		*/
+
+		case SpellEffect::AttackSpeed: //(Haste AND Slow not modifiable)
+		case SpellEffect::AttackSpeed2:
+		case SpellEffect::AttackSpeed3:
+		case SpellEffect::Lull:
+		case SpellEffect::ChangeFrenzyRad:
+		case SpellEffect::Harmony:
+		case SpellEffect::AddFaction:
+		//case SpellEffect::CurrentMana: // duration only
+		case SpellEffect::ManaRegen_v2:
+		//case SpellEffect::CurrentEndurance: // duration only
+		case SpellEffect::PersistentEffect:
+		case SpellEffect::ReduceReuseTimer:
+		case SpellEffect::Stun:
+		case SpellEffect::Mez:
+		case SpellEffect::WipeHateList: //?
+		case SpellEffect::CancelMagic:
+		case SpellEffect::ManaAbsorbPercentDamage:
+		case SpellEffect::ResistSpellChance:
+		case SpellEffect::Reflect:
+		case SpellEffect::MitigateSpellDamage:
+		case SpellEffect::MitigateMeleeDamage:
+		case SpellEffect::AllInstrumentMod:
+		case SpellEffect::AddSingingMod:
+		case SpellEffect::SongModCap:
+		case SpellEffect::BardSongRange:
+		case SpellEffect::TemporaryPets:
+		case SpellEffect::SpellOnDeath:
+		case SpellEffect::Invisibility:
+		case SpellEffect::Invisibility2:
+		case SpellEffect::InvisVsUndead:
+		case SpellEffect::InvisVsUndead2:
+		case SpellEffect::InvisVsAnimals:
+		case SpellEffect::ImprovedInvisAnimals:
+		case SpellEffect::SeeInvis:
+		case SpellEffect::Levitate:
+		case SpellEffect::WaterBreathing:
+		case SpellEffect::ModelSize:
+		case SpellEffect::ChangeHeight:
+		case SpellEffect::MakeDrunk:
+			return false;
+		default:
+			return true;
+	}
+	//Allowing anything not confirmed to be restricted / allowed to receive modifiers, as to not inhbit anyone making custom bard songs.
+}
+
+bool IsPulsingBardSong(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	if (
+		spells[spell_id].buff_duration == 0xFFFF ||
+		spells[spell_id].recast_time > 0 ||
+		spells[spell_id].mana > 0 ||
+		IsEffectInSpell(spell_id, SpellEffect::TemporaryPets) ||
+		IsEffectInSpell(spell_id, SpellEffect::Familiar)
+	) {
+		return false;
+	}
+
+	return true;
+}
+
+int GetSpellStatValue(int32 spell_id, const char* stat_identifier, uint8 slot)
+{
+	if (!IsValidSpell(spell_id)) {
+		return 0;
+	}
+
+	if (!stat_identifier) {
+		return 0;
+	}
+
+	if (slot > 0) {
+		slot -= 1;
+	}
+
+	const auto id = Strings::ToLower(stat_identifier);
+
+	if (slot < 16) {
+		if (id == "classes") { return spells[spell_id].classes[slot]; }
+		else if (id == "deities") { return spells[spell_id].deities[slot]; }
+	}
+
+	if (slot < 12) {
+		if (id == "base") { return spells[spell_id].base_value[slot]; }
+		else if (id == "base2") { return spells[spell_id].limit_value[slot]; }
+		else if (id == "max") { return spells[spell_id].max_value[slot]; }
+		else if (id == "formula") { return spells[spell_id].formula[slot]; }
+		else if (id == "effectid") { return spells[spell_id].effect_id[slot]; }
+	}
+
+	if (slot < 4) {
+		if (id == "components") { return spells[spell_id].component[slot]; }
+		else if (id == "component_counts") { return spells[spell_id].component_count[slot]; }
+		else if (id == "noexpendreagent") { return spells[spell_id].no_expend_reagent[slot]; }
+	}
+
+	if (id == "range") { return static_cast<int32>(spells[spell_id].range); }
+	else if (id == "aoe_range") { return static_cast<int32>(spells[spell_id].aoe_range); }
+	else if (id == "push_back") { return static_cast<int32>(spells[spell_id].push_back); }
+	else if (id == "push_up") { return static_cast<int32>(spells[spell_id].push_up); }
+	else if (id == "cast_time") { return spells[spell_id].cast_time; }
+	else if (id == "recovery_time") { return spells[spell_id].recovery_time; }
+	else if (id == "recast_time") { return spells[spell_id].recast_time; }
+	else if (id == "buff_duration_formula") { return spells[spell_id].buff_duration_formula; }
+	else if (id == "buff_duration") { return spells[spell_id].buff_duration; }
+	else if (id == "aeduration") { return spells[spell_id].aoe_duration; }
+	else if (id == "mana") { return spells[spell_id].mana; }
+	//else if (id == "LightType") {stat = spells[spell_id].LightType; } - Not implemented
+	else if (id == "goodeffect") { return spells[spell_id].good_effect; }
+	else if (id == "activated") { return spells[spell_id].activated; }
+	else if (id == "resisttype") { return spells[spell_id].resist_type; }
+	else if (id == "targettype") { return spells[spell_id].target_type; }
+	else if (id == "basediff") { return spells[spell_id].base_difficulty; }
+	else if (id == "skill") { return spells[spell_id].skill; }
+	else if (id == "zonetype") { return spells[spell_id].zone_type; }
+	else if (id == "environmenttype") { return spells[spell_id].environment_type; }
+	else if (id == "timeofday") { return spells[spell_id].time_of_day; }
+	else if (id == "castinganim") { return spells[spell_id].casting_animation; }
+	else if (id == "spellaffectindex") { return spells[spell_id].spell_affect_index; }
+	else if (id == "disallow_sit") { return spells[spell_id].disallow_sit; }
+	//else if (id == "spellanim") {stat = spells[spell_id].spellanim; } - Not implemented
+	else if (id == "uninterruptable") { return spells[spell_id].uninterruptable; }
+	else if (id == "resistdiff") { return spells[spell_id].resist_difficulty; }
+	else if (id == "dot_stacking_exempt") { return spells[spell_id].unstackable_dot; }
+	else if (id == "recourselink") { return spells[spell_id].recourse_link; }
+	else if (id == "no_partial_resist") { return spells[spell_id].no_partial_resist; }
+	else if (id == "short_buff_box") { return spells[spell_id].short_buff_box; }
+	else if (id == "descnum") { return spells[spell_id].description_id; }
+	else if (id == "effectdescnum") { return spells[spell_id].effect_description_id; }
+	else if (id == "npc_no_los") { return spells[spell_id].npc_no_los; }
+	else if (id == "feedbackable") { return spells[spell_id].feedbackable; }
+	else if (id == "reflectable") { return spells[spell_id].reflectable; }
+	else if (id == "bonushate") { return spells[spell_id].bonus_hate; }
+	else if (id == "endurcost") { return spells[spell_id].endurance_cost; }
+	else if (id == "endurtimerindex") { return spells[spell_id].timer_id; }
+	else if (id == "isdisciplinebuff") { return spells[spell_id].is_discipline; }
+	else if (id == "hateadded") { return spells[spell_id].hate_added; }
+	else if (id == "endurupkeep") { return spells[spell_id].endurance_upkeep; }
+	else if (id == "numhitstype") { return spells[spell_id].hit_number_type; }
+	else if (id == "numhits") { return spells[spell_id].hit_number; }
+	else if (id == "pvpresistbase") { return spells[spell_id].pvp_resist_base; }
+	else if (id == "pvpresistcalc") { return spells[spell_id].pvp_resist_per_level; }
+	else if (id == "pvpresistcap") { return spells[spell_id].pvp_resist_cap; }
+	else if (id == "spell_category") { return spells[spell_id].spell_category; }
+	else if (id == "can_mgb") { return spells[spell_id].can_mgb; }
+	else if (id == "dispel_flag") { return spells[spell_id].dispel_flag; }
+	else if (id == "minresist") { return spells[spell_id].min_resist; }
+	else if (id == "maxresist") { return spells[spell_id].max_resist; }
+	else if (id == "viral_targets") { return spells[spell_id].viral_targets; }
+	else if (id == "viral_timer") { return spells[spell_id].viral_timer; }
+	else if (id == "nimbuseffect") { return spells[spell_id].nimbus_effect; }
+	else if (id == "directional_start") { return static_cast<int32>(spells[spell_id].directional_start); }
+	else if (id == "directional_end") { return static_cast<int32>(spells[spell_id].directional_end); }
+	else if (id == "not_focusable") { return spells[spell_id].not_focusable; }
+	else if (id == "suspendable") { return spells[spell_id].suspendable; }
+	else if (id == "viral_range") { return spells[spell_id].viral_range; }
+	else if (id == "spellgroup") { return spells[spell_id].spell_group; }
+	else if (id == "rank") { return spells[spell_id].rank; }
+	else if (id == "no_resist") { return spells[spell_id].no_resist; }
+	else if (id == "castrestriction") { return spells[spell_id].cast_restriction; }
+	else if (id == "allowrest") { return spells[spell_id].allow_rest; }
+	else if (id == "incombat") { return spells[spell_id].can_cast_in_combat; }
+	else if (id == "outofcombat") { return spells[spell_id].can_cast_out_of_combat; }
+	else if (id == "aemaxtargets") { return spells[spell_id].aoe_max_targets; }
+	else if (id == "no_heal_damage_item_mod") { return spells[spell_id].no_heal_damage_item_mod; }
+	else if (id == "persistdeath") { return spells[spell_id].persist_death; }
+	else if (id == "min_dist") { return static_cast<int32>(spells[spell_id].min_distance); }
+	else if (id == "min_dist_mod") { return static_cast<int32>(spells[spell_id].min_distance_mod); }
+	else if (id == "max_dist") { return static_cast<int32>(spells[spell_id].max_distance); }
+	else if (id == "min_range") { return static_cast<int32>(spells[spell_id].min_range); }
+	else if (id == "damageshieldtype") { return spells[spell_id].damage_shield_type; }
+
+	return 0;
+}
+
+bool IsVirusSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	return IsVirusSpell(spells[spell_id]);
+}
+
+bool IsVirusSpell(const SPDat_Spell_Struct& spell)
+{
+	if (!IsValidSpellRecord(spell)) {
+		return false;
+	}
+
+	return (
+		GetSpellViralMinimumSpreadTime(spell) &&
+		GetSpellViralMaximumSpreadTime(spell) &&
+		GetSpellViralSpreadRange(spell)
+	);
+}
+
+int GetSpellViralMinimumSpreadTime(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return 0;
+	}
+
+	return GetSpellViralMinimumSpreadTime(spells[spell_id]);
+}
+
+int GetSpellViralMinimumSpreadTime(const SPDat_Spell_Struct& spell)
+{
+	if (!IsValidSpellRecord(spell)) {
+		return 0;
+	}
+
+	return spell.viral_targets;
+}
+
+int GetSpellViralMaximumSpreadTime(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return 0;
+	}
+
+	return GetSpellViralMaximumSpreadTime(spells[spell_id]);
+}
+
+int GetSpellViralMaximumSpreadTime(const SPDat_Spell_Struct& spell)
+{
+	if (!IsValidSpellRecord(spell)) {
+		return 0;
+	}
+
+	return spell.viral_timer;
+}
+
+int GetSpellViralSpreadRange(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return 0;
+	}
+
+	return GetSpellViralSpreadRange(spells[spell_id]);
+}
+
+int GetSpellViralSpreadRange(const SPDat_Spell_Struct& spell)
+{
+	if (!IsValidSpellRecord(spell)) {
+		return 0;
+	}
+
+	return spell.viral_range;
+}
+
+int GetSpellProcLimitTimer(int32 spell_id, int proc_type)
+{
+	if (!IsValidSpell(spell_id)) {
+		return 0;
+	}
+
+	return GetSpellProcLimitTimer(spells[spell_id], proc_type);
+}
+
+int GetSpellProcLimitTimer(const SPDat_Spell_Struct& spell, int proc_type)
+{
+	if (!IsValidSpellRecord(spell)) {
+		return 0;
+	}
+
+	//This allows for support for effects that may have multiple different proc types and timers.
+	auto use_next_timer = false;
+
+	for (int i = 0; i < EFFECT_COUNT; ++i) {
+		if (proc_type == ProcType::MELEE_PROC) {
+			if (
+				spell.effect_id[i] == SpellEffect::WeaponProc ||
+				spell.effect_id[i] == SpellEffect::AddMeleeProc
+			) {
+				use_next_timer = true;
+			}
+		}
+
+		if (proc_type == ProcType::RANGED_PROC) {
+			if (spell.effect_id[i] == SpellEffect::RangedProc) {
+				use_next_timer = true;
+			}
+		}
+
+		if (proc_type == ProcType::DEFENSIVE_PROC) {
+			if (spell.effect_id[i] == SpellEffect::DefensiveProc) {
+				use_next_timer = true;
+			}
+		}
+
+		if (
+			use_next_timer &&
+			spell.effect_id[i] == SpellEffect::Proc_Timer_Modifier
+		) {
+			return spell.limit_value[i];
+		}
+	}
+
+	return 0;
+}
+
+bool IsCastRestrictedSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	switch (spell_id) {
+		case SPELL_TOUCH_OF_VINITRAS:
+		case SPELL_DESPERATE_HOPE:
+		case SPELL_CHARM:
+		case SPELL_METAMORPHOSIS65:
+		case SPELL_JT_BUFF:
+		case SPELL_CAN_O_WHOOP_ASS:
+		case SPELL_PHOENIX_CHARM:
+		case SPELL_CAZIC_TOUCH:
+		case SPELL_AVATAR_KNOCKBACK:
+		case SPELL_SHAPECHANGE65:
+		case SPELL_SUNSET_HOME1218:
+		case SPELL_SUNSET_HOME819:
+		case SPELL_SHAPECHANGE75:
+		case SPELL_SHAPECHANGE80:
+		case SPELL_SHAPECHANGE85:
+		case SPELL_SHAPECHANGE90:
+		case SPELL_SHAPECHANGE95:
+		case SPELL_SHAPECHANGE100:
+		case SPELL_SHAPECHANGE25:
+		case SPELL_SHAPECHANGE30:
+		case SPELL_SHAPECHANGE35:
+		case SPELL_SHAPECHANGE40:
+		case SPELL_SHAPECHANGE45:
+		case SPELL_SHAPECHANGE50:
+		case SPELL_NPC_AEGOLISM:
+		case SPELL_SHAPECHANGE55:
+		case SPELL_SHAPECHANGE60:
+		case SPELL_COMMAND_OF_DRUZZIL:
+		case SPELL_SHAPECHANGE70:
+		case SPELL_GMHP25K:
+		case SPELL_GMHP50K:
+		case SPELL_GMHP100K:
+		case SPELL_GMHP225K:
+		case SPELL_GMHP475K:
+		case SPELL_GMHP925K:
+		case SPELL_GMHP2M:
+		case SPELL_GMHP3M:
+		case SPELL_GMHP5M:
+		case SPELL_GUIDE_ACTING_ONE:
+		case SPELL_GUIDE_ALLIANCE_ONE:
+		case SPELL_GUIDE_CANCEL_MAGIC_ONE:
+		case SPELL_GUIDE_JOURNEY_ONE:
+		case SPELL_GUIDE_VISION_ONE:
+		case SPELL_GUIDE_HEALTH_ONE:
+		case SPELL_GUIDE_INVULNERABILITY_ONE:
+		case SPELL_GUIDE_BOLT_ONE:
+		case SPELL_GUIDE_MEMORY_BLUR_ONE:
+		case SPELL_GUIDE_ACTING_TWO:
+		case SPELL_GUIDE_CANCEL_MAGIC_TWO:
+		case SPELL_GUIDE_JOURNEY_TWO:
+		case SPELL_GUIDE_VISION_TWO:
+		case SPELL_GUIDE_HEALTH_TWO:
+		case SPELL_GUIDE_INVULNERABILITY_TWO:
+		case SPELL_GUIDE_BOLT_TWO:
+		case SPELL_GUIDE_MEMORY_BLUR_TWO:
+		case SPELL_GUIDE_ALLIANCE_TWO:
+		case SPELL_GUIDE_EVACUATION:
+		case SPELL_GUIDE_LEVITATION:
+		case SPELL_GUIDE_SPELL_HASTE:
+		case SPELL_GUIDE_HASTE:
+			return true;
+		default:
+			return false;
+	}
+}
+
+bool IsCastNotStandingSpell(int32 spell_id) {
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	/*
+		field 'cast_not_standing' allows casting when sitting, stunned, mezed, Divine Aura, through SPA 343 Interrupt casting
+		Likely also allows for casting while feared, but need to confirm. Possibly also while charmed.
+		This field also allows for damage to ignore DA immunity.
+	*/
+	return spells[spell_id].cast_not_standing;
+}
+
+bool IsAegolismSpell(int32 spell_id) {
+
+	if (!IsValidSpell(spell_id)) {
+		return 0;
+	}
+
+	bool has_max_hp = false;
+	bool has_current_hp = false;
+	bool has_ac = false;
+
+	for (int i = 0; i < EFFECT_COUNT; ++i) {
+
+		if (i == 0 && spells[spell_id].effect_id[i] != SpellEffect::StackingCommand_Block) {
+			return 0;
+		}
+
+		if (i == 1 && spells[spell_id].effect_id[i] == SpellEffect::TotalHP) {
+			has_max_hp = true;
+		}
+
+		if (i == 2 && spells[spell_id].effect_id[i] == SpellEffect::CurrentHPOnce) {
+			has_current_hp = true;
+		}
+
+		if (i == 3 && spells[spell_id].effect_id[i] == SpellEffect::ArmorClass) {
+			has_ac = true;
+		}
+
+		if (i == 4 && spells[spell_id].effect_id[i] != SpellEffect::StackingCommand_Overwrite) {
+			return 0;
+		}
+	}
+
+	if (has_max_hp && has_current_hp && has_ac) {
+		return 1;
+	}
+	return 0;
+}
+
+
+bool AegolismStackingIsSymbolSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return 0;
+	}
+
+	return AegolismStackingIsSymbolSpell(spells[spell_id]);
+}
+
+bool AegolismStackingIsSymbolSpell(const SPDat_Spell_Struct& spell)
+{
+	if (!IsValidSpellRecord(spell)) {
+		return 0;
+	}
+
+	/*
+		This is hardcoded to be specific to the type of HP buffs that are removed if a mob has an Aegolism buff.
+	*/
+
+	bool has_max_hp = false;
+	bool has_current_hp = false;
+
+	for (int i = 0; i < EFFECT_COUNT; ++i) {
+		if ((i < 2 && spell.effect_id[i] != SpellEffect::CHA) ||
+			i > 3 && spell.effect_id[i] != SpellEffect::Blank) {
+			return 0;
+		}
+
+		if (i == 2 && spell.effect_id[i] == SpellEffect::TotalHP) {
+			has_max_hp = true;
+		}
+
+		if (i == 3 && spell.effect_id[i] == SpellEffect::CurrentHPOnce) {
+			has_current_hp = true;
+		}
+	}
+
+	if (has_max_hp && has_current_hp) {
+		return 1;
+	}
+
+	return 0;
+}
+
+bool AegolismStackingIsArmorClassSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return 0;
+	}
+
+	return AegolismStackingIsArmorClassSpell(spells[spell_id]);
+}
+
+bool AegolismStackingIsArmorClassSpell(const SPDat_Spell_Struct& spell)
+{
+	if (!IsValidSpellRecord(spell)) {
+		return 0;
+	}
+
+	/*
+		This is hardcoded to be specific to the type of AC buffs that are removed if a mob has an Aegolism buff.
+	*/
+	bool has_ac = false;
+
+	for (int i = 0; i < EFFECT_COUNT; ++i) {
+		if ((i < 3 && spell.effect_id[i] != SpellEffect::CHA) ||
+			i > 3 && spell.effect_id[i] != SpellEffect::Blank) {
+			return 0;
+		}
+
+		if (i == 3 && spell.effect_id[i] == SpellEffect::ArmorClass) {
+			has_ac = true;
+		}
+	}
+
+	if (has_ac) {
+		return 1;
+	}
+
+	return 0;
+}
+
+int8 SpellEffectsCount(int32 spell_id) {
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	int8 x = 0;
+
+	for (int i = 0; i < EFFECT_COUNT; i++) {
+		if (!IsBlankSpellEffect(spell_id, i)) {
+			++x;
+		}
+	}
+
+	return x;
+}
+
+bool IsLichSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	return (
+		GetSpellTargetType(spell_id) == ST_Self &&
+		IsEffectInSpell(spell_id, SpellEffect::CurrentMana) &&
+		IsEffectInSpell(spell_id, SpellEffect::CurrentHP) &&
+		spells[spell_id].base_value[GetSpellEffectIndex(spell_id, SpellEffect::CurrentMana)] > 0 &&
+		spells[spell_id].base_value[GetSpellEffectIndex(spell_id, SpellEffect::CurrentHP)] < 0 &&
+		spells[spell_id].buff_duration > 0
+	);
+}
+
+bool IsInstantHealSpell(int32 spell_id) {
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	return (
+		IsRegularSingleTargetHealSpell(spell_id) ||
+		IsRegularGroupHealSpell(spell_id) ||
+		IsRegularPetHealSpell(spell_id) ||
+		IsRegularGroupHealSpell(spell_id) ||
+		spell_id == SPELL_COMPLETE_HEAL
+	);
+}
+
+bool IsResurrectSpell(int32 spell_id)
+{
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	return IsEffectInSpell(spell_id, SpellEffect::Revive);
+}
+
+bool IsResistanceBuffSpell(int32 spell_id) {
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	const auto& spell = spells[spell_id];
+
+	for (int i = 0; i < EFFECT_COUNT; i++) {
+		if (IsBlankSpellEffect(spell_id, i)) {
+			continue;
+		}
+
+		if (
+			spell.effect_id[i] == SpellEffect::ResistFire ||
+			spell.effect_id[i] == SpellEffect::ResistCold ||
+			spell.effect_id[i] == SpellEffect::ResistPoison ||
+			spell.effect_id[i] == SpellEffect::ResistDisease ||
+			spell.effect_id[i] == SpellEffect::ResistMagic ||
+			spell.effect_id[i] == SpellEffect::ResistCorruption ||
+			spell.effect_id[i] == SpellEffect::ResistAll
+		) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool IsResistanceOnlySpell(int32 spell_id) {
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	const auto& spell = spells[spell_id];
+
+	for (int i = 0; i < EFFECT_COUNT; i++) {
+		if (IsBlankSpellEffect(spell_id, i)) {
+			continue;
+		}
+
+		if (
+			spell.effect_id[i] == SpellEffect::ResistFire ||
+			spell.effect_id[i] == SpellEffect::ResistCold ||
+			spell.effect_id[i] == SpellEffect::ResistPoison ||
+			spell.effect_id[i] == SpellEffect::ResistDisease ||
+			spell.effect_id[i] == SpellEffect::ResistMagic ||
+			spell.effect_id[i] == SpellEffect::ResistCorruption ||
+			spell.effect_id[i] == SpellEffect::ResistAll
+		) {
+			continue;
+		}
+
+		return false;
+	}
+
+	return true;
+}
+
+bool IsDamageShieldOnlySpell(int32 spell_id) {
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	const auto& spell = spells[spell_id];
+
+	for (int i = 0; i < EFFECT_COUNT; i++) {
+		if (IsBlankSpellEffect(spell_id, i)) {
+			continue;
+		}
+
+		if (
+			spell.effect_id[i] != SpellEffect::DamageShield
+		) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
+bool IsDamageShieldAndResistSpell(int32 spell_id) {
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	const auto& spell = spells[spell_id];
+
+	for (int i = 0; i < EFFECT_COUNT; i++) {
+		if (IsBlankSpellEffect(spell_id, i)) {
+			continue;
+		}
+
+		if (
+			spell.effect_id[i] != SpellEffect::DamageShield &&
+			spell.effect_id[i] != SpellEffect::ResistFire &&
+			spell.effect_id[i] != SpellEffect::ResistCold &&
+			spell.effect_id[i] != SpellEffect::ResistPoison &&
+			spell.effect_id[i] != SpellEffect::ResistDisease &&
+			spell.effect_id[i] != SpellEffect::ResistMagic &&
+			spell.effect_id[i] != SpellEffect::ResistCorruption &&
+			spell.effect_id[i] != SpellEffect::ResistAll
+		) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
+bool IsHateSpell(int32 spell_id) {
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	return (
+		(
+			IsEffectInSpell(spell_id, SpellEffect::Hate) &&
+			spells[spell_id].base_value[GetSpellEffectIndex(spell_id, SpellEffect::Hate)] > 0
+		) ||
+		(
+			IsEffectInSpell(spell_id, SpellEffect::InstantHate) &&
+			spells[spell_id].base_value[GetSpellEffectIndex(spell_id, SpellEffect::InstantHate)] > 0
+		)
+	);
+}
+
+
+bool IsDisciplineTome(const EQ::ItemData* item)
+{
+	if (!item->IsClassCommon() || item->ItemType != EQ::item::ItemTypeSpell) {
+		return false;
+	}
+
+	//Need a way to determine the difference between a spell and a tome
+	//so they cant turn in a spell and get it as a discipline
+	//this is kinda a hack:
+
+	const std::string item_name = item->Name;
+
+	if (
+		!Strings::BeginsWith(item_name, "Tome of ") &&
+		!Strings::BeginsWith(item_name, "Skill: ")
+		) {
+		return false;
+	}
+
+	//we know for sure none of the int casters get disciplines
+	uint32 class_bit = 0;
+	class_bit |= 1 << (Class::Wizard - 1);
+	class_bit |= 1 << (Class::Enchanter - 1);
+	class_bit |= 1 << (Class::Magician - 1);
+	class_bit |= 1 << (Class::Necromancer - 1);
+	if (item->Classes & class_bit) {
+		return false;
+	}
+
+	const auto& spell_id = static_cast<uint32>(item->Scroll.Effect);
+	if (!IsValidSpell(spell_id)) {
+		return false;
+	}
+
+	if (!IsDiscipline(spell_id)) {
+		return false;
+	}
+
+	const auto &spell = spells[spell_id];
+	if (
+		spell.classes[Class::Wizard - 1] != 255 &&
+		spell.classes[Class::Enchanter - 1] != 255 &&
+		spell.classes[Class::Magician - 1] != 255 &&
+		spell.classes[Class::Necromancer - 1] != 255
+		) {
+		return false;
+	}
+
+	return true;
+}

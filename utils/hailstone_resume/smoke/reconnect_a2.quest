@@ -1,0 +1,15 @@
+# Client resume, slice C5-4b (client-resume.md 7.3 A2; zone-state.md S5-15's live part): S holds its own link death
+# with `#resync hold` (test servers: ZoneState:AllowFaultCommands), which parks the live game session and puts S on a
+# BufferedStream as a lost link does; the command's own answer is the first packet the buffer keeps. Then S says
+# hello: case A2, the buffer binds the new session (accepted, the buffered packets, the resync bracket, a fresh offer),
+# and the parked game session is closed (the probe waits for the hello's answer when the close comes first, so the
+# run goes on to its end). reconnect.sh checks the zone's lines. Played by playprobe (--quest), a GM of status 255.
+zone @ZONE@
+goto @X@ @Y@ @Z@
+resume status granted
+resume status offered
+wait 3
+say #resync hold
+wait 3
+hello newest to owner expect accepted
+expect-link-death 0 20

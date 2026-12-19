@@ -1,0 +1,16 @@
+# Slice R3c, live: the restore. Item 1040000 and spell 44994 were deleted (items_restore.sql), so the apply
+# retires them: #find marks them and #summonitem refuses the item. Item 1001 is stock again. Played through server.sh.
+stop-on-fail
+say #content apply registry smoke restore
+wait 10
+expect-chat zones took it
+say #find item 1040000
+expect-chat (retired)
+say #summonitem 1040000
+wait 2
+expect-chat is retired
+expect-no-item 1040000
+say #find item 1001
+expect-chat Cloth Cap
+say #find spell 44994
+expect-chat (retired)

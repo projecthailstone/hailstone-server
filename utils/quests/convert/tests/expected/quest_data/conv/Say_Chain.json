@@ -1,0 +1,37 @@
+{
+	"format": 1,
+	"name": "conv/Say_Chain",
+	"title": "",
+	"return_items": "rule",
+	"enabled": true,
+	"notes": "an if/elseif chain ending in else: rules that stop, the else a rule without keywords",
+	"say": [
+		{
+			"keywords": [{"match": "contains", "text": "hail"}],
+			"stop": true,
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "quest_say", "text": "Hello."}
+			]
+		},
+		{
+			"keywords": [{"match": "contains", "text": "work"}],
+			"stop": true,
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "quest_say", "text": "There is work for a {class} like you, {name}."},
+				{"kind": "ding"},
+				{"kind": "exp", "amount": 250}
+			]
+		},
+		{
+			"keywords": [],
+			"stop": true,
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "quest_say", "text": "What?"}
+			]
+		}
+	],
+	"trade": []
+}

@@ -1,0 +1,447 @@
+{
+ "results": [
+  {
+   "case": {
+    "event": "say",
+    "vars": {
+     "text": "Hail, Test NPC"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Hail, Tester! Spend your time wisely in the city of [Qeynos]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "vars": {
+     "text": "hail"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Hail, Tester! Spend your time wisely in the city of [Qeynos]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "vars": {
+     "text": "I want to hail now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Hail, Tester! Spend your time wisely in the city of [Qeynos]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "vars": {
+     "text": "qeynos"
+    }
+   },
+   "trace": [
+    [
+     "quest.say",
+     "The city, Human Warrior. Bring me [fangs]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "vars": {
+     "text": "I want to qeynos now"
+    }
+   },
+   "trace": [
+    [
+     "quest.say",
+     "The city, Human Warrior. Bring me [fangs]."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "vars": {
+     "text": "fangs"
+    }
+   },
+   "trace": [
+    [
+     "npc:Emote",
+     "points north. {four} of them."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "vars": {
+     "text": "I want to fangs now"
+    }
+   },
+   "trace": [
+    [
+     "npc:Emote",
+     "points north. {four} of them."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "vars": {
+     "text": "xyzzy"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      13915,
+      1
+     ],
+     [
+      13915,
+      1
+     ],
+     [
+      13915,
+      1
+     ],
+     [
+      13915,
+      1
+     ]
+    ],
+    "money": {}
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Very good! One less gnoll the people of Qeynos need to fear."
+    ],
+    [
+     "client:SummonItem",
+     10070
+    ],
+    [
+     "client:SendSound"
+    ],
+    [
+     "client:Faction",
+     219,
+     4,
+     0
+    ],
+    [
+     "quest.faction",
+     135,
+     1,
+     0
+    ],
+    [
+     "client:AddEXP",
+     28000
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      13915,
+      1
+     ],
+     [
+      13915,
+      1
+     ],
+     [
+      13915,
+      1
+     ],
+     [
+      13915,
+      1
+     ],
+     [
+      13005,
+      1
+     ]
+    ],
+    "money": {}
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Very good! One less gnoll the people of Qeynos need to fear."
+    ],
+    [
+     "client:SummonItem",
+     10070
+    ],
+    [
+     "client:SendSound"
+    ],
+    [
+     "client:Faction",
+     219,
+     4,
+     0
+    ],
+    [
+     "quest.faction",
+     135,
+     1,
+     0
+    ],
+    [
+     "client:AddEXP",
+     28000
+    ],
+    [
+     "return",
+     13005,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      13915,
+      1
+     ],
+     [
+      13915,
+      1
+     ],
+     [
+      13915,
+      1
+     ],
+     [
+      13915,
+      1
+     ]
+    ],
+    "money": {
+     "copper": 1
+    }
+   },
+   "trace": [
+    [
+     "return",
+     13915,
+     1
+    ],
+    [
+     "return",
+     13915,
+     1
+    ],
+    [
+     "return",
+     13915,
+     1
+    ],
+    [
+     "return",
+     13915,
+     1
+    ],
+    [
+     "return_money",
+     1,
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      13915,
+      1
+     ],
+     [
+      13915,
+      1
+     ],
+     [
+      13915,
+      1
+     ]
+    ],
+    "money": {}
+   },
+   "trace": [
+    [
+     "return",
+     13915,
+     1
+    ],
+    [
+     "return",
+     13915,
+     1
+    ],
+    [
+     "return",
+     13915,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      18912,
+      1
+     ]
+    ],
+    "money": {}
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "So, an assassin has been sent to Qeynos!"
+    ],
+    [
+     "client:SendSound"
+    ],
+    [
+     "client:AddEXP",
+     500
+    ],
+    [
+     "client:GiveCash",
+     1,
+     1,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      18912,
+      1
+     ],
+     [
+      13005,
+      1
+     ]
+    ],
+    "money": {}
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "So, an assassin has been sent to Qeynos!"
+    ],
+    [
+     "client:SendSound"
+    ],
+    [
+     "client:AddEXP",
+     500
+    ],
+    [
+     "client:GiveCash",
+     1,
+     1,
+     0,
+     1
+    ],
+    [
+     "return",
+     13005,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      18912,
+      1
+     ]
+    ],
+    "money": {
+     "copper": 1
+    }
+   },
+   "trace": [
+    [
+     "return",
+     18912,
+     1
+    ],
+    [
+     "return_money",
+     1,
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [],
+    "money": {}
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      13005,
+      1
+     ]
+    ]
+   },
+   "trace": [
+    [
+     "return",
+     13005,
+     1
+    ]
+   ]
+  }
+ ],
+ "script": "test/Data_Tillin.lua",
+ "source": "lua"
+}

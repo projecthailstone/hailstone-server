@@ -1,0 +1,25 @@
+# A publish through hs-control reaching the client and every zone (docs/server/management.md slice M4a). Played by
+# published.sh after edit.sql and `hs-control content:publish`, which journaled a version world was not told about.
+# A GM character of status 255 (world's one summary line goes to GM Admin and up). At the marker the script runs
+# `hsctl content published`: world adopts the journal (the feed checks wait up to 60 s for it), sends every zone the
+# invalidation, and tells the GMs one line. That line goes, as stock "<type> reloaded for <zone>." lines do, only to
+# zone servers with a GM whose GM flag is on: the quest turns it on, and off again at the end.
+say #gm on
+wait 2
+expect-content-version any
+expect-spell-name 3 Summon Corpse
+expect-zone-name 2 North Qeynos
+say #content status
+wait 2
+expect-chat version
+# marker passed: published.sh runs `hsctl content published --summary "M4a smoke publish" ...` now
+expect-spell-name 3 Feed Test Spell
+expect-zone-name 2 North Feedtown
+expect-base-hp 10 1 251
+wait 3
+expect-chat M4a smoke publish
+say #find spell 3
+wait 2
+expect-chat Feed Test Spell
+say #gm off
+wait 1

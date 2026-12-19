@@ -1,0 +1,35 @@
+{
+	"format": 1,
+	"name": "conv/Keywords",
+	"title": "",
+	"return_items": "rule",
+	"enabled": true,
+	"notes": "keywords: findi with and without ~= nil, joined by or; a pattern character makes a pattern keyword",
+	"say": [
+		{
+			"keywords": [{"match": "contains", "text": "hail"}],
+			"stop": true,
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "say", "text": "Hail, {name}! Ask me about [rats] or the [dogs%s]."}
+			]
+		},
+		{
+			"keywords": [{"match": "contains", "text": "rats"}, {"match": "contains", "text": "vermin"}],
+			"stop": true,
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "say", "text": "Rats {{everywhere}}, {cleanname}."}
+			]
+		},
+		{
+			"keywords": [{"match": "pattern", "text": "dogs?"}],
+			"stop": true,
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "emote", "text": "growls at the {race} {class}."}
+			]
+		}
+	],
+	"trade": []
+}

@@ -1,0 +1,12 @@
+# Zone state, slice S5-16 round 3, B: waits for A to zone to @OTHER@, loads zs_players_c in place (A is not here: its
+# record, pet and bot are held for it), shows the hold, and stays in the zone while A zones back (zs_players_a4.quest).
+zone @ZONE@
+wait 35
+say #zonestate load zs_players_c
+wait 5
+expect-chat zonestate load done
+say #zonestate held
+wait 2
+expect-chat zonestate held @A@
+wait 45
+camp

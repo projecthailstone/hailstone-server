@@ -1,0 +1,9 @@
+# Slice H5-5a, live: while h5_5a.sh has stopped @Z2@ through the host's control FIFO, the host's other two zones run
+# on: the player zones between them. Never zones to @Z2@ (world would boot it in a legacy process). Ends in @Z1@.
+stop-on-fail
+zone @Z1@
+zone @Z3@
+say #rules current
+wait 1
+expect-chat currently running rule set
+zone @Z1@

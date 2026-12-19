@@ -1,0 +1,10 @@
+# Slice N8b, live, step 1, character B (a GM of status 255; camp_forge.sh starts it once A is waiting in qeynos2):
+# a level 1 NPC beside A, set on A (#attack needs status 150, so B does it). B's run ends before A camps.
+# %A% is A's name (camp_forge.sh fills it in).
+zone qeynos2
+near %A%
+say #spawn Camp_Forge_Rat 36 1 0 2000
+wait 2
+near Camp_Forge_Rat
+say #attack %A%
+expect-chat Attacking

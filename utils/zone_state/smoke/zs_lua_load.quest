@@ -1,0 +1,26 @@
+# Zone state, slice S5-8, after zs_lua.quest: the zone booted fresh (player.lua's state as its load leaves it);
+# zone_state/zs_lua_a is loaded into it in place. zs_lua.sh fills in @ZONE@ and reads the "chat:" lines: the state
+# before and after the load, the lua section against the file, a bump after the load (the handlers go on from the
+# carried state), and verify.
+zone @ZONE@
+wait 8
+say zs_lua status
+wait 2
+expect-chat zs_lua status: counter 0
+say #zonestate load zs_lua_a
+wait 4
+expect-chat zonestate load done
+say zs_lua status
+wait 2
+expect-chat zs_lua status: counter 3
+say zs_lua npc
+wait 2
+say zs_lua bump
+wait 2
+expect-chat zs_lua bumped 4
+say zs_lua status
+wait 2
+say #zonestate verify
+wait 4
+expect-chat zonestate verify passed
+camp

@@ -1,0 +1,8 @@
+# Slice N8c, live, step 2 (policy_c1.sh runs policy_restore.sql first): the rules follow the apply back, live.
+wait 3
+say #content apply
+# world answers when the apply is done (a second or more): wait for it before the chat check
+wait 5
+expect-chat Content applied
+expect-no-policy vanilla = on
+expect-account-status 255

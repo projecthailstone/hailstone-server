@@ -1,0 +1,6 @@
+# The apply's publish lock, live (docs/server/content-registry.md slice 3a): while another connection holds
+# GET_LOCK('hs_content_publish'), #content apply is refused at once, without waiting for it. Played by
+# publish_lock.sh, which holds the lock; a GM character of status 255.
+say #content apply
+wait 3
+expect-chat being published

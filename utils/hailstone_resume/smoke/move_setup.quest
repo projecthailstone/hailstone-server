@@ -1,0 +1,6 @@
+# Client resume, slice C5-5 live test (move.sh): puts the GM in @ZONE@ and camps, so the runs after it start there
+# (a run's own zone-in is not counted by expect-no-zone-load; a #zone in the run would be). Played by playprobe
+# (--quest), a GM of status 255.
+zone @ZONE@
+wait 8
+camp

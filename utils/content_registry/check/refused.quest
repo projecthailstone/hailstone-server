@@ -1,0 +1,7 @@
+# Slice R3b, live: after refuse.sql, #content check refuses item 1001's click effect (a strict row: it changed
+# since world booted). Played by check.sh with a GM character of status 255; check.sh also finds "item 1001
+# clickeffect" in the same answer (an expect-chat clears what it saw, so a second one would not see that line).
+stop-on-fail
+say #content check
+wait 10
+expect-chat Content check refused

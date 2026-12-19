@@ -1,0 +1,20 @@
+# Slice H5-3a, live (docs/server/zone-hosts.md H5-3a): the per-zone globals are thread_local, the zone's port is
+# per zone, and the /find path culling runs on a libuv pool thread with the zone's map handed to it. Played by
+# playprobe through h5_3a.sh (or the client's tools/live_smoke.sh with this file); a GM character of status 255.
+# Zone through five stock PEQ zones (each boots and runs on its process's zone thread), then send a find path from
+# a spawned NPC: `#show proximity` on an NPC without a proximity sends an empty path through Client::SendPathPacket
+# (EQ::Task on the pool thread, the answer back on the zone thread, found again by entity id), which tells a GM
+# "Too few points".
+stop-on-fail
+zone qeynos2
+zone qeynos
+zone qcat
+zone qrg
+zone qeytoqrg
+say #spawn Smoke_Pather 1 5 0 1000
+wait 2
+near Smoke_Pather
+say #show proximity
+wait 3
+expect-chat too few points
+kill Smoke_Pather

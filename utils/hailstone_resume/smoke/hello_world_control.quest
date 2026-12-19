@@ -1,0 +1,8 @@
+# Client resume, slice C5-4a: hello_world.quest without the hello (the same steps and waits), so hello.sh can count the
+# world connections an ordinary login of these steps makes. Played by playprobe (--quest), a GM of status 255.
+zone @ZONE@
+resume status offered
+wait 3
+wait 7
+wait 3
+camp

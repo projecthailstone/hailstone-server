@@ -1,0 +1,26 @@
+# Client resume, slice C5-3 (docs/server/client-resume.md 2, 4.1, 6 and 18, step5-plan.md C5-3): offers and the
+# keepalive. With World:HailstoneResume on at this login (bit 3 granted) and Network:ZoneKeepaliveMS 500: an offer at
+# the zone-in, one every Zone:ResumeRefreshS (30 s) with a rising generation, one at once on #resync offer; while the
+# probe idles, a datagram from the zone at least every 500 ms (the probe's max-gap, with @MAXGAP@ ms for the network
+# and the zone's tick). offers.sh fills in @ZONE@, the coordinates and @MAXGAP@, and reads the cadence and the idle
+# datagram rate from the probe's lines. Played by playprobe (--quest), a GM of status 255.
+stop-on-fail
+zone @ZONE@
+goto @X@ @Y@ @Z@
+resume status granted
+resume status offered
+# the idle window: the status restarts the probe's gap count; nothing is done for 20 s
+resume status
+wait 20
+resume status max-gap @MAXGAP@
+# the refresh: a second offer 30 s after the zone-in, a third 30 s later, generations rising
+resume status offers 2
+wait 25
+resume status offers 3
+# a GM's offer at once (the path a backup change and an accepted resume use)
+say #resync offer
+wait 2
+expect-chat resync offer sent
+resume status offers 4
+resume status max-gap @MAXGAP@
+camp

@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# One-time setup of the runtime directory and database, run inside hailstorm-server:
+#   docker compose exec server hst-setup
+# Adapted from hailstone-test-server/scripts/hts-setup. Each step is skipped
+# when its result already exists, so it is safe to re-run. The database is
+# normally seeded beforehand from hts (see README.md); an empty database falls
+# back to a fresh PEQ import.
+set -euo pipefail
+cd /server
+
+sql() { mariadb -h db -u"$DB_USER" -p"$DB_PASSWORD" "$DB_NAME" "$@"; }
+say() { printf '\n== %s\n' "$*"; }
+
+[ -x /src/build/bin/world ] || { echo "no build: run hst-build first" >&2; exit 1; }
+
+say "runtime layout"
+mkdir -p assets/patches assets/opcodes logs shared
+ln -sfn /src/build/bin bin
+for f in patch_RoF.conf patch_RoF2.conf patch_SoD.conf patch_SoF.conf patch_Titanium.conf patch_UF.conf patch_TOB.conf \
+         opcodes.conf mail_opcodes.conf; do
+	[ -f "/src/utils/patches/$f" ] || continue
+	dir=assets/patches; case $f in *opcodes.conf) dir=assets/opcodes ;; esac
+	ln -sfn "/src/utils/patches/$f" "$dir/$f"
+done
+for f in login_opcodes.conf login_opcodes_sod.conf; do
+	ln -sfn "/src/loginserver/login_util/$f" "assets/opcodes/$f"
+done
+[ -d quests/.git ] || { echo "quests/ is missing (see README.md)" >&2; exit 1; }
+ln -sfn quests/plugins plugins
+ln -sfn quests/lua_modules lua_modules
+[ -d maps/base ] || { mkdir -p maps && unzip -q -o /downloads/maps.zip -d maps; }
+install -m 755 /downloads/spire/spire-linux-amd64 spire
+
+say "eqemu_config.json"
+if [ ! -f eqemu_config.json ]; then
+	jq -n \
+		--arg addr "$SERVER_ADDRESS" --arg longname "$SERVER_LONGNAME" --arg shortname "$SERVER_SHORTNAME" \
+		--arg key "$WORLD_KEY" --arg db "$DB_NAME" --arg user "$DB_USER" --arg pass "$DB_PASSWORD" \
+		--argjson minzones "${MIN_ZONE_PROCESSES:-5}" '
+	{ server: {
+		zones: { defaultstatus: "0", ports: { low: "7000", high: "7099" } },
+		database:   { host: "db", port: "3306", username: $user, password: $pass, db: $db },
+		qsdatabase: { host: "db", port: "3306", username: $user, password: $pass, db: $db },
+		ucs: { port: "7778", host: $addr },
+		world: {
+			loginserver1: { account: "", password: "", legacy: "0", host: "127.0.0.1", port: "5998" },
+			tcp:    { ip: "0.0.0.0", port: "9001" },
+			telnet: { ip: "0.0.0.0", port: "9000", enabled: "true" },
+			key: $key, shortname: $shortname, longname: $longname,
+			address: $addr, localaddress: $addr
+		},
+		files: { opcodes: "assets/opcodes/opcodes.conf", mail_opcodes: "assets/opcodes/mail_opcodes.conf" },
+		directories: {
+			patches: "assets/patches/", opcodes: "assets/opcodes/", maps: "maps/", quests: "quests/",
+			plugins: "plugins/", lua_modules: "lua_modules/", logs: "logs/", shared_memory: "shared/"
+		}
+	  },
+	  "web-admin": {
+		launcher: {
+			runSharedMemory: true, runLoginserver: true, runQueryServ: false, runUcs: true, isRunning: true,
+			minZoneProcesses: $minzones, staticZones: "",
+			updateOpcodesOnStart: false, deleteLogFilesOlderThanDays: 7
+		},
+		quests: { hotReload: true },
+		serverCodePath: "/src/"
+	  },
+	  spire: { http_port: 3000, launcher_start: true, disable_auto_updates: true }
+	}' > eqemu_config.json
+fi
+
+say "login.json"
+if [ ! -f login.json ]; then
+	jq --arg db "$DB_NAME" --arg user "$DB_USER" --arg pass "$DB_PASSWORD" '
+		.database = { host: "db", port: "3306", db: $db, user: $user, password: $pass }
+		| .client_configuration.titanium_opcodes = "assets/opcodes/login_opcodes.conf"
+		| .client_configuration.sod_opcodes = "assets/opcodes/login_opcodes_sod.conf"' \
+		/src/loginserver/login_util/login.json > login.json
+fi
+
+say "database"
+until sql -e 'select 1' >/dev/null 2>&1; do echo "waiting for db"; sleep 2; done
+if [ "$(sql -N -e 'show tables' | wc -l)" -eq 0 ]; then
+	echo "empty database: importing a fresh PEQ dump (not the hts copy)"
+	tmp=$(mktemp -d)
+	unzip -q /downloads/peq-dump.zip -d "$tmp"
+	(cd "$tmp/peq-dump" && sql -e 'source create_all_tables.sql')
+	rm -rf "$tmp"
+	sql -e 'source /src/loginserver/login_util/login_schema.sql'
+fi
+sql -N -e 'select version, custom_version from db_version' | sed 's/^/db_version before: /'
+bin/world database:updates
+sql -N -e 'select version, custom_version from db_version' | sed 's/^/db_version after:  /'
+
+say "shared memory + zone data injection"
+bin/shared_memory > logs/setup-shared_memory.log 2>&1
+(timeout 180 bin/zone > logs/setup-zone.log 2>&1 &)
+for _ in $(seq 180); do grep -q "Entering sleep mode" logs/setup-zone.log 2>/dev/null && break; sleep 1; done
+pkill -x zone || true
+
+say "spire admin + test login account"
+./spire spire:init "$SPIRE_ADMIN_USER" "$SPIRE_ADMIN_PASSWORD" || true
+# TEST_ACCOUNT goes into SQL below: allow only a plain account name.
+[[ "$TEST_ACCOUNT" =~ ^[A-Za-z0-9_]{1,30}$ ]] || { echo "TEST_ACCOUNT must be letters, digits or _" >&2; exit 1; }
+if [ "$(sql -N -e "select count(*) from login_accounts where account_name='$TEST_ACCOUNT'")" -eq 0 ]; then
+	bin/loginserver login-user:create "$TEST_ACCOUNT" "$TEST_PASSWORD"
+fi
+
+touch .setup-done
+say "done: docker compose restart server   (starts Spire, which boots the server)"

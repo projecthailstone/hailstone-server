@@ -1,0 +1,18 @@
+# Quest data published through hs-control reaches the zone at world's adopt (quest-data.md 11, slice 6; the zone side
+# of slice Q5's adopt): data_adopt.sh writes `data_probe.py adopt` (Tillin's 1-fang reply "Data probe adopt"), runs
+# `hs-control content:publish` and, at this quest's marker, `hsctl content published` (no quest reload). The zone
+# swaps the new rules in at the adopted version.
+stop-on-fail
+zone qeynos
+say #si 13915
+give Captain_Tillin 13915
+expect-chat Data probe v2
+say #content status
+wait 2
+expect-chat version
+# marker passed: data_adopt.sh runs `hsctl content published` now
+wait 20
+say #si 13915
+give Captain_Tillin 13915
+expect-chat Data probe adopt
+expect-item 13305

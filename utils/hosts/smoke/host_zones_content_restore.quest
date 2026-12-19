@@ -1,0 +1,8 @@
+# Slice H5-5c, live: the reverse of host_zones_content.quest, after utils/content_registry/smoke/cap_restore.sql. The
+# apply comes before stop-on-fail, so the content is put back even when the apply above failed.
+say #content apply registry h5-5c host zones restore
+wait 10
+stop-on-fail
+expect-chat zones took it
+say #find item 1001
+expect-chat cloth cap

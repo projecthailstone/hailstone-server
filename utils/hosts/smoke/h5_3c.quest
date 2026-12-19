@@ -1,0 +1,32 @@
+# Slice H5-3c, live (docs/server/zone-hosts.md H5-3c): DB connections per thread. Each zone thread has its own
+# `database` and `content_db` (thread_local); the host part has its own connections for the log settings, player
+# event settings, the migration check, the profanity list and the quest script store. On today's single-zone
+# processes the zone thread is the main thread, so every path must work exactly as before, on the right connection:
+#   - five zones boot (each connects its host and zone connections and loads from both);
+#   - a quest reload loads the script store through the host's content connection, and quests still run;
+#   - a log settings reload reads through the host connection;
+#   - rules, and the character's saves at each zoning, go through the zone's own connection.
+# Played by playprobe through h5_3c.sh (or the client's tools/live_smoke.sh with this file); a GM character of
+# status 255. The zoning and the GM commands also write player events (h5_3c.sh counts them with SQL set).
+stop-on-fail
+zone qeynos2
+zone qeynos
+zone qcat
+zone qrg
+zone qeytoqrg
+zone qeynos2
+# the script store, reloaded on the host's content connection; quests run afterwards
+say #reload quest
+wait 4
+expect-chat attempting to reload [quest]
+say #reload logs
+wait 3
+expect-chat attempting to reload [logs]
+# the zone's own connection: rules (each zoning above saved the character through it too)
+say #rules current
+wait 1
+expect-chat currently running rule set
+say #spawn Smoke_Conn 1 5 0 1000
+wait 2
+near Smoke_Conn
+kill Smoke_Conn

@@ -1,0 +1,7 @@
+# Wave 4's manual check of slice R3c, part 4 (through mold.sh, after the combine by hand): the retired blade came back
+# from the mold (SummonItem passes it because Client::m_summon_held is set). Then it is removed.
+stop-on-fail
+expect-item 1040002
+say #nukeitem 1040002
+wait 2
+expect-no-item 1040002

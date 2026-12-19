@@ -1,0 +1,24 @@
+# Slice H5-4a, live (docs/server/zone-hosts.md H5-4a, 4.2, 4.4): each zone process runs its zone on a zone thread
+# the host part (the main thread) started, no longer on the main thread. Everything a player does must work as before:
+# login, five zonings (each a zone process booted on its zone thread, through Spire's launcher unchanged), a quest
+# reload, rules, a spawned NPC. Ends in qeynos2, with qcat left empty for h5_4a_shutdown.quest. Played by playprobe
+# through h5_4a.sh (or the client's tools/live_smoke.sh with this file); a GM character of status 255.
+stop-on-fail
+zone qeynos2
+zone qeynos
+zone qcat
+zone qrg
+zone qeytoqrg
+zone qeynos2
+# the quest script store (the host part's snapshot) and the zone's parser
+say #reload quest
+wait 4
+expect-chat attempting to reload [quest]
+# the zone thread's own rules
+say #rules current
+wait 1
+expect-chat currently running rule set
+say #spawn Smoke_ZoneThread 1 5 0 1000
+wait 2
+near Smoke_ZoneThread
+kill Smoke_ZoneThread

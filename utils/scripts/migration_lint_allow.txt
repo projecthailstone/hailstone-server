@@ -1,0 +1,25 @@
+# Findings of utils/scripts/migration_lint.py that are accepted (docs/server/hot-patch-ops.md 5.3, slice D5-3b).
+# One line each, tab separated: <track> <version> <rule> <reason>. A line that excuses nothing fails, so remove it when
+# the finding is gone. Prefer fixing the entry: an excuse is for an entry already applied everywhere whose SQL cannot
+# change without changing what a fresh database gets.
+#
+# D5-3b's run over today's manifests (custom 1-18, upstream and bots entries that name a phase: none) found two
+# custom entries, 3 and 7, whose ADD COLUMN on a player table named no online algorithm. Both were fixed in the
+# manifest (ALGORITHM=INSTANT: a nullable or defaulted column at the end is instant on MariaDB 10.4 and later), so
+# nothing is excused today.
+#
+# D5-9 (custom 21-26, keyless tables get an INVISIBLE auto-increment primary key, one entry per table; renumber these lines with the entries at merge):
+custom	21	online-alter	MariaDB cannot add an AUTO_INCREMENT column with LOCK=NONE; trader_audit is small, so LOCK=SHARED holds writes for milliseconds (no ALGORITHM: MyISAM needs COPY)
+custom	22	online-alter	MariaDB cannot add an AUTO_INCREMENT column with LOCK=NONE; raid_leaders is small, so LOCK=SHARED holds writes for milliseconds (no ALGORITHM: MyISAM needs COPY)
+custom	23	online-alter	MariaDB cannot add an AUTO_INCREMENT column with LOCK=NONE; db_version is small, so LOCK=SHARED holds writes for milliseconds (no ALGORITHM: MyISAM needs COPY)
+custom	24	online-alter	MariaDB cannot add an AUTO_INCREMENT column with LOCK=NONE; eqtime is small, so LOCK=SHARED holds writes for milliseconds (no ALGORITHM: MyISAM needs COPY)
+custom	25	online-alter	MariaDB cannot add an AUTO_INCREMENT column with LOCK=NONE; profanity_list is small, so LOCK=SHARED holds writes for milliseconds (no ALGORITHM: MyISAM needs COPY)
+custom	26	online-alter	MariaDB cannot add an AUTO_INCREMENT column with LOCK=NONE; inventory_versions is small, so LOCK=SHARED holds writes for milliseconds (no ALGORITHM: MyISAM needs COPY)
+custom	22	replaced-table	raid_leaders has no unique key, so REPLACE is a plain INSERT before and after; the new column is filled by AUTO_INCREMENT, never by the old build (hot-patch-ops.md 5.5)
+custom	25	replaced-table	profanity_list has no unique key, so REPLACE is a plain INSERT before and after; the new column is filled by AUTO_INCREMENT, never by the old build (hot-patch-ops.md 5.5)
+#
+# Wave 16 (owner's answer 2026-12-17: fix the findings on custom 31 and 32 without changing what they do to a database
+# that ran them). 31 gained its rule-1 comment and 32 ALGORITHM=INSTANT; 32's replaced-table finding cannot be fixed in
+# the entry (the column is applied on the test server; a side table would change the schema), and its harm is the
+# design's own fallback (zone-state.md 16.13):
+custom	32	replaced-table	a build before 32 REPLACEs object_contents rows with hs_last_user back to 0 (unknown), which only makes the next opener clear no-drop and no-rent items as stock does; this build and later REPLACE then stamp the column in the same unit (zone/zonedb.cpp), so it is never lost between two builds that know it

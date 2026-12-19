@@ -1,0 +1,48 @@
+{
+	"format": 1,
+	"name": "test/M9_Edge-Cases#1",
+	"title": "Édition \"spéciale\" ☃",
+	"return_items": "rule",
+	"enabled": false,
+	"notes": "line one\nline\ttwo\\ \u0001 end",
+	"say": [
+		{
+			"keywords": [{"match": "contains", "text": "hail"}, {"match": "pattern", "text": "^%a+ rose$"}, {"match": "regex", "text": "\\bbeer(s)?\\b"}],
+			"stop": false,
+			"note": "two keywords, one rule",
+			"conditions": [
+				{"kind": "faction", "not": true, "form": "quest", "op": "le", "level": 5},
+				{"kind": "qglobal", "name": "m9_flag", "op": "eq", "value": "1"}
+			],
+			"actions": [
+				{"kind": "say", "form": "message", "color": 15, "text": "{{literal}} [beer] {link:secret|the secret} {silent:x|y} {npc}"},
+				{"kind": "spawn", "form": "unique", "npc_type": 1001, "grid": 0, "x": -12.5, "y": 0.1, "z": 3, "heading": 127.75},
+				{"kind": "timer", "name": "m9", "seconds": 0.001},
+				{"kind": "item_random", "items": [1001, 1002, 1003]},
+				{"kind": "zzz_future", "amount": 7, "aa": 1, "nested": {"a": "x", "b": [1, 2.5, true, null]}}
+			]
+		},
+		{
+			"keywords": [],
+			"stop": true,
+			"conditions": [],
+			"actions": []
+		}
+	],
+	"trade": [
+		{
+			"items": [{"item": 5, "count": 2}, {"item": 13915, "count": 1}, {"item": 4294967295, "count": 65535}],
+			"money": {"platinum": 1, "gold": 2, "silver": 3, "copper": 4},
+			"stop": false,
+			"conditions_when": "after",
+			"note": "money and items",
+			"conditions": [
+				{"kind": "hook", "name": "escort_free"}
+			],
+			"actions": [
+				{"kind": "hook", "name": "reward"},
+				{"kind": "qglobal_set", "form": "tar", "name": "m9", "value": 3, "duration": "F", "npc": "self", "char": 12, "zone": "self"}
+			]
+		}
+	]
+}

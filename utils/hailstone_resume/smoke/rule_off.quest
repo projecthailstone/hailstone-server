@@ -1,0 +1,7 @@
+# Client resume, slice C5-1: World:HailstoneResume off (its default) in the DB, reloaded in world and every zone.
+# Played by playprobe (--quest), a GM of status 255.
+say #rules setdb World:HailstoneResume false
+wait 2
+say #reload rules global
+wait 3
+camp

@@ -1,0 +1,122 @@
+/*	EQEmu: EQEmulator
+
+	Copyright (C) 2001-2026 EQEmu Development Team
+
+	This program is free software; you can redistribute it and/or modify
+	it under the terms of the GNU General Public License as published by
+	the Free Software Foundation; either version 3 of the License, or
+	(at your option) any later version.
+
+	This program is distributed in the hope that it will be useful,
+	but WITHOUT ANY WARRANTY; without even the implied warranty of
+	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+	GNU General Public License for more details.
+
+	You should have received a copy of the GNU General Public License
+	along with this program. If not, see <http://www.gnu.org/licenses/>.
+*/
+#pragma once
+
+#include "world_tcp_connection.h"
+
+#include "common/net/servertalk_server.h"
+#include "common/event/timer.h"
+#include "common/timer.h"
+#include "common/emu_constants.h"
+#include "common/hs_zone_routing.h"
+#include "world/console.h"
+
+#include <cstring>
+#include <string>
+
+class Client;
+class ServerPacket;
+
+class ZoneServer : public WorldTCPConnection {
+public:
+	ZoneServer(std::shared_ptr<EQ::Net::ServertalkServerConnection> in_connection, EQ::Net::ConsoleServer *in_console);
+	~ZoneServer();
+	virtual inline bool IsZoneServer() { return true; }
+
+	void        SendPacket(ServerPacket* pack) { tcpc->SendPacket(pack); }
+	void		SendEmoteMessage(const char* to, uint32 to_guilddbid, int16 to_minstatus, uint32 type, const char* message, ...);
+	void		SendEmoteMessageRaw(const char* to, uint32 to_guilddbid, int16 to_minstatus, uint32 type, const char* message);
+	void		SendKeepAlive();
+	bool		SetZone(uint32 in_zone_id, uint32 in_instance_id = 0, bool in_is_static_zone = false);
+	void		Disconnect() { auto handle = tcpc->Handle(); if (handle) { handle->Disconnect(); } }
+	void		IncomingClient(Client* client);
+	void		LSBootUpdate(uint32 zone_id, uint32 instance_id = 0, bool startup = false);
+	void		LSSleepUpdate(uint32 zone_id);
+	uint32		GetPrevZoneID() { return zone_server_previous_zone_id; }
+	void		ChangeWID(uint32 iCharID, uint32 iWID);
+	void		SendGroupIDs();
+	void        HandleMessage(uint16 opcode, const EQ::Net::Packet &p);
+
+	inline const char*	GetZoneName() const	{ return zone_name; }
+	inline const char*	GetZoneLongName() const	{ return long_name; }
+	inline std::string  GetCurrentVersion() const { return CURRENT_VERSION; }
+	void                CheckToClearTraderAndBuyerTables();
+	inline std::string  GetCompileDate() const { return COMPILE_DATE; }
+	const char*			GetCompileTime() const{ return compiled; }
+	void				SetCompile(char* in_compile){ strcpy(compiled,in_compile); }
+	inline uint32		GetZoneID() const	{ return zone_server_zone_id; }
+	inline bool         IsConnected() const { return tcpc->Handle() ? tcpc->Handle()->IsConnected() : false; }
+	inline std::string	GetIP() const		{ return tcpc->Handle() ? tcpc->Handle()->RemoteIP() : ""; }
+	inline uint16		GetPort() const		{ return tcpc->Handle() ? tcpc->Handle()->RemotePort() : 0; }
+	inline const char*	GetCAddress() const	{ return client_address; }
+	inline const char*	GetCLocalAddress() const { return client_local_address; }
+	inline uint16		GetCPort() const	{ return client_port; }
+	inline uint32		GetID() const		{ return zone_server_id; }
+	inline bool			IsBootingUp() const	{ return is_booting_up; }
+	inline bool			IsStaticZone() const{ return is_static_zone; }
+	inline uint32		NumPlayers() const	{ return zone_player_count; }
+	inline void			AddPlayer()			{ zone_player_count++; }
+	inline void			RemovePlayer()		{ zone_player_count--; }
+	inline const char * GetLaunchName() const { return(launcher_name.c_str()); }
+	inline const char * GetLaunchedName() const { return(launched_name.c_str()); }
+	std::string         GetUUID() const { return tcpc->GetUUID(); }
+	// the servertalk version this link speaks (the hello's negotiated version, D5-2a; 0 before the hello)
+	int                 PeerServertalk() const { return tcpc->PeerHello().Negotiated(); }
+
+	inline uint32		GetInstanceID() { return instance_id; }
+
+	inline uint32		GetZoneOSProcessID() { return zone_os_process_id; }
+
+	// hailstorm (S5-14): the claim this zone server registers its zone with (zone.owner; none until a zone sends
+	// one, which no zone does before S5-13). A claim names its zone and lasts one run of it: SetZone for another zone
+	// or for none, drop it, so a zone sends zone.owner (before its SetZone) on every boot.
+	struct OwnerClaim {
+		uint32                 zone_id     = 0;
+		uint32                 instance_id = 0;
+		uint64                 epoch       = 0;
+		hs::zone_routing::Role role        = hs::zone_routing::Role::Owner;
+		bool                   claimed     = false; // false: no zone.owner for this zone (ZSList::RegisterUnclaimed)
+	};
+	void              SetOwnerClaim(const OwnerClaim& claim) { m_owner_claim = claim; m_owner_claim.claimed = true; }
+	// For the zone this server runs now: its claim when the claim names that zone, else one with claimed false.
+	OwnerClaim        CurrentClaim() const;
+
+private:
+	std::shared_ptr<EQ::Net::ServertalkServerConnection> tcpc;
+	std::unique_ptr<EQ::Timer> boot_timer_obj;
+
+	uint32	zone_server_id;
+	char	client_address[250];
+	char	client_local_address[250];
+	uint16	client_port;
+	bool	is_booting_up;
+	bool	is_static_zone;
+	uint32	zone_player_count;
+	char	compiled[25];
+	char	zone_name[32];
+	char	long_name[256];
+	uint32	zone_server_zone_id;
+	uint32	zone_server_previous_zone_id;
+	Timer	zone_boot_timer;
+	uint32	instance_id;	//instance ids contain a zone id, and a zone version
+	uint32  zone_os_process_id;
+	std::string launcher_name;	//the launcher which started us
+	std::string launched_name;	//the name of the zone we launched.
+	EQ::Net::ConsoleServer *console;
+	OwnerClaim m_owner_claim;
+};

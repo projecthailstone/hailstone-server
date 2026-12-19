@@ -1,0 +1,13 @@
+# Client resume, slice C5-4b: the rules reconnect.sh runs with (it fills in the values): World:HailstoneResume,
+# Network:ZoneKeepaliveMS and Zone:ResumeHoldLinkDead, in the DB and reloaded in world and every zone. The same quest
+# restores the values they had before. World offers bit 3 from the next world login. Played by playprobe (--quest), a
+# GM of status 255.
+say #rules setdb World:HailstoneResume @RESUME@
+wait 2
+say #rules setdb Network:ZoneKeepaliveMS @KEEPALIVE@
+wait 2
+say #rules setdb Zone:ResumeHoldLinkDead @HOLD@
+wait 2
+say #reload rules global
+wait 3
+camp

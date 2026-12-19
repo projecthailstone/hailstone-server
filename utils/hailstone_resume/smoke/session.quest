@@ -1,0 +1,11 @@
+# Client resume, slice C5-1 (docs/server/client-resume.md 5.2): one world login and two zone changes, then a camp.
+# session.sh reads world's and the zones' "Hailstone session [...]" lines: one value for the whole login (world: "new"
+# at the login, "kept" at each zone change; each zone-in shows the same value). Played by playprobe (--quest), a GM
+# of status 255 (#zone).
+zone @ZONE_A@
+wait 5
+zone @ZONE_B@
+wait 5
+zone @ZONE_A@
+wait 5
+camp

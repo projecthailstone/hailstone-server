@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Host-side: start hst-build detached inside hailstorm-server; log in runtime/logs/hst-build.log.
+#   scripts/hst-build-bg [targets...]
+cd "$(dirname "$0")/.." || exit 1
+mkdir -p runtime/logs
+# Targets go through as separate arguments ("$@"), never through a shell string.
+docker exec -d hailstorm-server bash -c 'hst-build "$@" > /server/logs/hst-build.log 2>&1; echo exit=$? >> /server/logs/hst-build.log' hst-build-bg "$@"
+echo "started; tail -f runtime/logs/hst-build.log"

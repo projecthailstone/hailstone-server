@@ -1,0 +1,7 @@
+# Character online leases, slice W5-4a (docs/server/world-ha.md 5): Hailstorm:LeaseMode @MODE@ in the DB and
+# reloaded in world and every zone (0 off, 1 shadow, 2 enforce). Played by playprobe (--quest), a GM of status 255.
+say #rules setdb Hailstorm:LeaseMode @MODE@
+wait 2
+say #reload rules global
+wait 3
+camp

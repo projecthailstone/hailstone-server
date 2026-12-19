@@ -1,0 +1,14 @@
+# Slice N7a: after kits_restore.sql on the content database. Applies it and checks the list is whole again.
+zone qeynos2
+wait 3
+say #rules set Fellowship:RejoinCooldownSeconds 0
+say #content apply
+wait 5
+# "applied" after kits_edit.sql; "unchanged" after kits_bad.sql, whose apply was refused (both say "(set", no
+# refusal does)
+expect-chat (set
+fs-create
+fs-kits-in 6 34
+fs-kits-in 7 19
+fs-kits-in 1 1
+fs-end

@@ -1,0 +1,27 @@
+# #content undo puts the previous quest data back live (docs/server/quest-data.md 11, slice 7)
+# After data_bad.quest and `data_probe.py v2 QUESTS | mariadb <content db>` (the drafts back as v2 was applied, so the
+# tables hold no unapplied edit): the undo writes Tillin's v1 draft back from content history and applies it as a new
+# version (kind 3); the zone swaps it in with no reload. Aenia did not change at v2 and stays v1.
+# data_live.sh writes data_undo.quest from this file: @V1@ is the version that applied v1, @VU@ the undo's (the one
+# after v2's; data_live.sh has checked that v2's came right after v1's and is still the current one).
+stop-on-fail
+zone qeynos
+say #nukeitem 10070
+say #nukeitem 13305
+wait 2
+expect-no-item 10070
+expect-no-item 13305
+say #content undo data undo smoke
+wait 10
+expect-chat rolled back to version @V1@: version @VU@
+say #si 13915
+give Captain_Tillin 13915
+expect-chat One less gnoll
+expect-item 10070
+expect-no-item 13305
+# the history is one chat line: one expect-chat (each clears what came before it); this run's undo names its target
+say #content history quest qeynos/Captain_Tillin
+expect-chat (undo to v@V1@)
+zone qeynos2
+hail Aenia_Ghenson
+expect-chat (data v1)

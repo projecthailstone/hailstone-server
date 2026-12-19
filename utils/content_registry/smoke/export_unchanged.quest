@@ -1,0 +1,7 @@
+# Slice R8, live (docs/server/content-registry.md slice 8): after content:export into an empty folder and
+# content:import of that folder back, the tables hold exactly what was applied, so an apply finds nothing to do.
+# Played by playprobe (--quest) through export.sh; a GM character of status 255.
+stop-on-fail
+say #content apply export smoke unchanged
+wait 5
+expect-chat Content unchanged

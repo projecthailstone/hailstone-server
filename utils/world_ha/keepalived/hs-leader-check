@@ -1,0 +1,43 @@
+#!/bin/sh
+# keepalived's track script for the Hailstorm world leader (docs/server/world-ha.md 11.1, slice W5-10;
+# docs/server/runbook-world-ha.md). Exits with `hs-node leader-check world`'s code: 0 only when a world of this
+# machine leads. keepalived runs it every second, as root or the script_user, with an empty environment, so its
+# settings come from a file (default /etc/keepalived/leader-check.env, or HS_LEADER_CHECK_ENV):
+#
+#   HS_CONTROL_CONTAINER  set: keepalived runs on the host; the check runs inside this container with `docker exec`
+#                         (hs-node's own host name and /proc are then the world's). Empty: hs-node runs here (a
+#                         keepalived container in the control stack, with hs-node and eqemu_config.json mounted).
+#   HS_NODE_BIN           hs-node's path where it runs (default /server/bin/hs-node)
+#   HS_SERVER_DIR         the folder of eqemu_config.json where it runs (default /server)
+#   HS_LEADER_CHECK_ARGS  more arguments, e.g. "--machine control-a --proc off --db 10.77.0.20:3306"
+#   HS_LEADER_CHECK_TIMEOUT  seconds before the check counts as failed (default 2; exit 124)
+#   DOCKER                the docker command (default docker)
+#
+# The env file is read line by line (KEY=VALUE, '#' comments), never run as a script.
+env_file=${HS_LEADER_CHECK_ENV:-/etc/keepalived/leader-check.env}
+if [ -r "$env_file" ]; then
+	while IFS= read -r line || [ -n "$line" ]; do
+		case $line in '' | '#'*) continue ;; esac
+		key=${line%%=*}
+		value=${line#*=}
+		# a value in matching quotes loses them
+		case $value in \"*\") value=${value#\"}; value=${value%\"} ;; \'*\') value=${value#\'}; value=${value%\'} ;; esac
+		case $key in
+			HS_CONTROL_CONTAINER | HS_NODE_BIN | HS_SERVER_DIR | HS_LEADER_CHECK_ARGS | HS_LEADER_CHECK_TIMEOUT | DOCKER)
+				eval "$key=\$value" ;;
+		esac
+	done <"$env_file"
+fi
+node_bin=${HS_NODE_BIN:-/server/bin/hs-node}
+server_dir=${HS_SERVER_DIR:-/server}
+limit=${HS_LEADER_CHECK_TIMEOUT:-2}
+case $limit in '' | *[!0-9]*) limit=2 ;; esac
+docker_cmd=${DOCKER:-docker}
+
+# HS_LEADER_CHECK_ARGS is split on spaces on purpose (holder ids and host names have none)
+# shellcheck disable=SC2086
+if [ -n "${HS_CONTROL_CONTAINER:-}" ]; then
+	exec timeout -k 1 "$limit" $docker_cmd exec "$HS_CONTROL_CONTAINER" \
+		"$node_bin" leader-check world --server "$server_dir" ${HS_LEADER_CHECK_ARGS:-}
+fi
+exec timeout -k 1 "$limit" "$node_bin" leader-check world --server "$server_dir" ${HS_LEADER_CHECK_ARGS:-}

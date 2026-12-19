@@ -1,0 +1,14 @@
+# Zone state, slice S5-16 round 2, B: starts after A camps, loads zs_players_b in place (A is not here: its record, pet
+# and bot are held for it), shows the hold, and stays in the zone while A comes back (zs_players_a3.quest).
+zone @ZONE@
+wait 5
+say #zonestate load zs_players_b
+wait 5
+expect-chat zonestate load done
+say #zonestate held
+wait 2
+expect-chat zonestate held @A@
+wait 60
+say #zonestate held
+wait 2
+camp

@@ -1,0 +1,24 @@
+# Slice S5-11 (docs/server/zone-state.md 10.2): an item dropped in @ZONE@, then the zone shut down from @OTHER@ so
+# the next visit boots it fresh. Played by playprobe (--quest), a GM of status 255; zs_items.sh fills in @ZONE@,
+# @OTHER@ and @ITEM@ and checks hs_ground_items between this and zs_items_after.quest.
+zone @ZONE@
+wait 5
+say #reload quest
+wait 6
+say zs_items clean
+wait 2
+expect-chat zs_items clean: 0 left
+expect-no-item @ITEM@
+say zs_items count
+wait 2
+expect-chat zs_items count 0
+say zs_items drop
+wait 3
+expect-chat zs_items dropped: count 1
+# (no expect-no-item here: Client::DropItem called by a quest does not tell the client its cursor emptied, so the
+# probe's own view still holds the item; zs_items_after.quest checks the inventory after the next login)
+zone @OTHER@
+wait 5
+say #zoneshutdown zone @ZONE@
+wait 15
+camp

@@ -1,0 +1,33 @@
+# Client resume, slice C5-4b (client-resume.md 7.3 A2, question 9): W, the other group member, watches S's resume and
+# its held link death. reconnect.sh starts W first, then S (reconnect_a1.quest), which invites W. W checks that while
+# S is held nobody hears "has gone linkdead", S stays in the group and no zone-in or disconnect event fired for S
+# (reconnect_player.lua's counts), and that once the hold runs out (Zone:ClientLinkdeadMS after S's probe went) the
+# group hears it, S is out of the group and EVENT_DISCONNECT fired. Timing: S says hello about 10 s after W joins and
+# the hold runs out about 90 s after that; @QUIET@ and @LOUD@ (seconds) bracket that. Played by playprobe (--quest), a
+# GM of status 255.
+zone @ZONE@
+goto @X@ @Y@ @Z@
+say #reload quest
+wait 6
+group-wait-invite
+group-answer yes
+expect-group-member @S@
+say c54b reset @S@
+expect-chat c54b reset @S@
+wait 20
+# S has attached (A1) and its probe is gone: S is held link dead, still in the group, no event fired
+expect-group-member @S@
+say c54b counts @S@
+expect-chat c54b counts @S@ enter 0 connect 0 disconnect 0
+wait @QUIET@
+expect-no-chat has gone linkdead
+expect-group-member @S@
+say c54b counts @S@
+expect-chat c54b counts @S@ enter 0 connect 0 disconnect 0
+wait @LOUD@
+# the hold ran out: the held steps ran in the stock order (the group hears it, then OnDisconnect)
+expect-chat has gone linkdead
+expect-no-group-member @S@
+say c54b counts @S@
+expect-chat c54b counts @S@ enter 0 connect 0 disconnect
+camp

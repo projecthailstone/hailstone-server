@@ -1,0 +1,6 @@
+hailstone-addon 1
+name smoke_lib
+kind server
+version 1.0.0
+description A function smoke_core calls through hs.call.
+caps none

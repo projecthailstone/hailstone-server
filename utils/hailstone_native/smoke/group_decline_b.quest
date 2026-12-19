@@ -1,0 +1,31 @@
+# Group invites, live (slice N2): B, the invitee. See group_decline_a.quest for the timeline.
+zone qeytoqrg
+wait 40
+# 1. T0+5: a decline naming A with no invite from A, and a follow naming C with no invite from C: both dropped.
+wait 5
+group-forge-decline %A% 3
+group-forge-follow %C%
+wait 3
+expect-no-group-member %C%
+# 2. S (about T0+20): A's invite; hold it open. S+5: invite C while it is open (a raw invite: the client's /invite
+#    would accept A's instead). C accepts, so B leads a group with C and still holds A's recorded invite.
+group-wait-invite
+wait 5
+group-forge-invite %C%
+wait 15
+expect-group-member %C%
+#    S+20: decline A's invite while grouped (the client's decline, reason 3). It passes the check; B stays grouped.
+group-answer no
+wait 5
+expect-group-member %C%
+# 3. S+40: a reason 2 decline naming A, whose invite is answered: dropped, and B stays grouped.
+wait 15
+group-forge-decline %A% 2
+wait 5
+expect-group-member %C%
+# 4. About T0+80 A invites B again: refused by the server, nothing reaches B. B leaves (disbanding the group) at S+75,
+#    after A's check and C's last one, so the next run starts ungrouped.
+wait 30
+group-leave
+wait 3
+expect-no-group-member %C%

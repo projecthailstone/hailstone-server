@@ -1,0 +1,36 @@
+--- a/lobject.c
++++ b/lobject.c
+@@ -434,11 +434,9 @@
+     len = l_sprintf(buff, LUA_N2SBUFFSZ, LUA_NUMBER_FMT_N,
+                           (LUAI_UACNUMBER)n);
+   }
+-  /* looks like an integer? */
+-  if (buff[strspn(buff, "-0123456789")] == '\0') {
+-    buff[len++] = lua_getlocaledecpoint();
+-    buff[len++] = '0';  /* adds '.0' to result */
+-  }
++  /* Hailstorm (server only, libs/lua/hailstone-server.patch): a float with an
++  ** integral value is written as Lua 5.1 wrote it ("5", not "5.0"), so quest
++  ** text written for 5.1 reads the same. */
+   return len;
+ }
+ 
+--- a/lauxlib.c
++++ b/lauxlib.c
+@@ -449,6 +449,16 @@
+   int isnum;
+   lua_Integer d = lua_tointegerx(L, arg, &isnum);
+   if (l_unlikely(!isnum)) {
++    /* Hailstorm (server only, libs/lua/hailstone-server.patch): a number with a
++    ** fraction is cut toward zero, as Lua 5.1 did, instead of raising an
++    ** error (string.format("%d", 2.5), string.rep(s, n / 2)). */
++    if (lua_isnumber(L, arg)) {
++      lua_Number n = lua_tonumber(L, arg);
++      if (n != n) return 0;
++      if (n >= (lua_Number)LUA_MAXINTEGER) return LUA_MAXINTEGER;
++      if (n <= (lua_Number)LUA_MININTEGER) return LUA_MININTEGER;
++      return (lua_Integer)n;
++    }
+     interror(L, arg);
+   }
+   return d;

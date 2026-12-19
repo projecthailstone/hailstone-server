@@ -1,0 +1,15 @@
+# Slice H5-5a, live, two players (h5_5a.sh with USER2/PASS2/CHAR2): A in @Z1@ and B in @Z2@, two zones of one host.
+# A's message to B by name goes through world to B's zone thread (as a tell does), and A's group invite reaches B in
+# the other zone; both see the group, then A leaves it. Played with h5_5a_b.quest.
+stop-on-fail
+zone @Z1@
+wait 25
+say #emote @B@ 15 h5_5a hello across the host
+wait 3
+group-invite @B@
+wait 10
+expect-group-member @B@
+wait 10
+group-leave
+wait 3
+expect-no-group-member @B@

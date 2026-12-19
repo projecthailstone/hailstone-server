@@ -1,0 +1,29 @@
+# Zone state, slice S5-7, after zs_qt.quest: the zone booted fresh (no quest NPC, no quest timer); zone_state/zs_qt_a
+# is loaded into it in place. zs_quest_timer.sh fills in @ZONE@ and @WAIT@ (the saved time left on zs_qt_fire plus a
+# margin) and reads the "chat:" lines: the quest NPC's timers before and after the load, the quest section against the
+# file, when zs_qt_fire fires (once), the paused timer's time left, and verify.
+zone @ZONE@
+wait 8
+say zs_qt status
+wait 2
+expect-chat zs_qt status
+say #zonestate load zs_qt_a
+wait 4
+expect-chat zonestate load done
+say zs_qt status
+wait 1
+expect-chat zs_qt status: has_fire true
+say #zonestate timers
+wait 2
+expect-chat zonestate signal
+say #zonestate verify
+wait 4
+expect-chat zonestate verify passed
+wait @WAIT@
+expect-chat zs_qt fired zs_qt_fire
+say zs_qt resume
+wait 2
+expect-chat zs_qt resumed
+say zs_qt status
+wait 2
+camp

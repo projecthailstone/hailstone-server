@@ -1,0 +1,14 @@
+# Slice H5-8, live (docs/server/zone-hosts.md H5-8; h5_8.sh): a GM idles in @Z@ on zonehost-1 while h5_8.sh rolls
+# the zone hosts onto a new release. Its zone is moved to the new host by S5-17's planned move (a loading screen for
+# a client without CR4; none with CR4 once C5-5 is in); the player is never kicked and never logs in again.
+# `#zonestate owner` before and after names the zone server that runs @Z@: h5_8.sh checks that it changed and that
+# this run ends with its quest summary (not a disconnect). The run waits @WAIT@ seconds for the roll. The first ask
+# comes 3 s after the zone-in: h5_8.sh starts the roll about 10 s after it sees the probe in the zone.
+zone @Z@
+wait 3
+say #zonestate owner
+wait 3
+wait @WAIT@
+say #zonestate owner
+wait 3
+camp

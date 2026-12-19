@@ -1,0 +1,23 @@
+# Slice R4, live: the cursor rule. Two caps summoned before the apply (cap_edit.sql has run, not applied): one is on
+# the cursor, one queued behind it on the server. The apply refreshes both on the server but sends a packet for the
+# front only (a cursor packet replaces what the client's cursor holds): the client still holds one cap, renamed. The
+# equip auto-inventories the front; the server promotes the queued one with its new data. Played through items.sh.
+# The cursor must start empty (slot 33).
+stop-on-fail
+expect-at 33 -1 0
+say #nukeitem 1001
+wait 2
+expect-no-item 1001
+say #summonitem 1001
+wait 1
+say #summonitem 1001
+wait 2
+expect-item-count 1001 1
+say #content apply registry cursor live
+wait 10
+expect-chat zones took it
+expect-item-count 1001 1
+expect-item-name 1001 Registry Test Cap
+equip 1001 2
+expect-item-count 1001 2
+expect-item-name 1001 Registry Test Cap

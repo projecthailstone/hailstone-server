@@ -1,0 +1,24 @@
+# Guild invitations across zones (slice N3), the invitee B: see guild_invite_a.quest. A GM of status 255.
+stop-on-fail
+zone @ZONE_B@
+say #guild set @B@ 0
+expect-guild none
+# 1. Accept.
+guild-wait-invite
+guild-answer yes
+expect-guild @GUILD@
+expect-guild-rank 8
+say #guild set @B@ 0
+expect-guild none
+# 2. Decline.
+guild-wait-invite
+guild-answer no
+expect-guild none
+# 3. Zone with the prompt open, then accept from the new zone.
+guild-wait-invite
+zone @ZONE_C@
+guild-answer yes
+expect-guild @GUILD@
+expect-guild-rank 8
+say #guild set @B@ 0
+expect-guild none

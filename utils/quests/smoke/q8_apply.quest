@@ -1,0 +1,8 @@
+# Quest data slice Q8 (q8_live.sh): after `q8_batch.sh import N` (or `revert N`) put the batch's drafts live and
+# make every zone read the new scripts. The apply answers with "Content applied" (a refused apply fails here).
+stop-on-fail
+say #content apply
+wait 30
+expect-chat Content applied
+say #reload quest global
+wait 8

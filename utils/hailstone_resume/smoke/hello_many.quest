@@ -1,0 +1,10 @@
+# Client resume, slice C5-4a (client-resume.md 5.4 step 2): one of many probes from this machine's one address. Each
+# waits for its offer, then sleeps until the shared moment hello.sh filled in (@WAIT@ s after its start, so every probe
+# says hello within the same few seconds), and says hello with its newest token: none may be refused 7 (the per-IP
+# guard is Zone:ResumeHelloPerIPPerS, 500). Since C5-4b an accepted hello attaches (case A1) and the zone closes the
+# probe's game session, which ends the run; hello.sh counts the zone's "attached" lines. Played by playprobe (--quest)
+# on a load account (not a GM: no #zone).
+resume status offered
+wait @WAIT@
+hello newest to owner expect accepted
+expect-link-death 0 20

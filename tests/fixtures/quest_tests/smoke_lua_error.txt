@@ -1,0 +1,3 @@
+QTEST-RESULT {"cases": 4, "error_count": 1, "errors": [{"case": {"event": "say", "vars": {"text": "runner"}}, "error": ["error", "run", "attempt to index a nil value (local 'broken')"]}], "mode": "smoke", "problem": null, "script": "test/M5_Probe.lua"}
+test/M5_Probe.lua: 1 error(s); first: {"event": "say", "vars": {"text": "runner"}} -> ['error', 'run', "attempt to index a nil value (local 'broken')"]
+1 scripts, 1 with errors

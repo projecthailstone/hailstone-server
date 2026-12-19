@@ -1,0 +1,6 @@
+# Slice R3b, live: with item 1001 and the retired item back as they were, #content check passes again. Played by
+# check.sh, which also finds "0 added, 0 changed, 0 retired" in the answer (nothing differs from world's boot).
+stop-on-fail
+say #content check
+wait 10
+expect-chat Content check passed

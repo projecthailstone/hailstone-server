@@ -1,0 +1,3 @@
+# Applies hs_client_policy as it stands (after a *_restore.sql); a GM of status 255.
+say #content apply
+expect-chat Content applied

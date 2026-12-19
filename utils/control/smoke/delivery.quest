@@ -1,0 +1,21 @@
+# Merged delivery of published change sets (docs/server/management.md slice M4b), played by delivery.sh. Before
+# it: v1 of the probe script is live; with delivery held (control.debug_hold_delivery) the owner published v2 and
+# approved a content developer's change set carrying edit.sql. Neither reached world, so the client and the zone
+# still have the old values. At the marker delivery.sh releases the hold and restarts hs-control: world's hello
+# makes it send the pending sets as one content.published, and both arrive without zoning.
+zone @ZONE@
+say #gm on
+wait 3
+expect-spell-name 3 Summon Corpse
+say controltest
+wait 3
+expect-chat Control test one
+# marker passed: delivery.sh releases the hold and restarts hs-control now
+wait 40
+expect-spell-name 3 Feed Test Spell
+expect-zone-name 2 North Feedtown
+say controltest
+wait 3
+expect-chat Control test two
+say #gm off
+wait 1

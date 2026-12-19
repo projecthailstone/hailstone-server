@@ -1,0 +1,7 @@
+# #content apply, nothing else (data_live.sh step 6, the refused undo: once to apply the scratch quest, once to
+# remove it). data_live.sh checks the version it made in SQL.
+stop-on-fail
+zone qeynos
+say #content apply
+wait 10
+expect-chat Content applied: version

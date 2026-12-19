@@ -1,0 +1,43 @@
+# Zone state, slice S5-2 (docs/server/zone-state.md 16): the zone-level state saved by #zonestate. Played by
+# playprobe (--quest), a GM of status 255, after zs_zone_rules.quest turned both ZoneState rules off. zs_zone.sh fills
+# in @ZONE@, @OTHER@ and @PICKUP@ ("" to pick a ground spawn, "# " when the zone has none) and reads the "chat:" lines.
+#  1. crash, hang and load are refused with the rules off (the zone keeps running: the next steps answer);
+#  2. zs_zone_player.lua sets a zone variable and two zone timers and holds the nearest door open; a ground spawn is
+#     picked up (its respawn timer runs);
+#  3. #zonestate verify passes; the state is saved to zone_state/zs_zone_a; digest and size are printed;
+#  4. the zone is shut down from another zone, so the next visit boots it fresh.
+zone @ZONE@
+wait 5
+say #reload quest
+wait 6
+say #zonestate crash
+wait 2
+expect-chat crash is refused
+say #zonestate hang
+wait 2
+expect-chat hang is refused
+say #zonestate load zs_zone_a
+wait 2
+expect-chat load is refused
+say zs_zone setup
+wait 3
+expect-chat zs_zone setup done
+@PICKUP@pickup
+wait 2
+say #zonestate verify
+wait 3
+expect-chat zonestate verify passed
+say #zonestate save zs_zone_a
+wait 3
+expect-chat zonestate saved
+say #zonestate digest
+wait 2
+expect-chat zonestate digest
+say #zonestate size
+wait 2
+expect-chat zonestate size
+zone @OTHER@
+wait 5
+say #zoneshutdown zone @ZONE@
+wait 15
+camp

@@ -1,0 +1,92 @@
+{
+	"format": 1,
+	"name": "test/Data_Gates",
+	"title": "Gates, keyword kinds and hooks (fixture)",
+	"return_items": "rule",
+	"enabled": true,
+	"notes": "Every keyword match, a run of rules without stop, conditions with not, hooks wrapped by P.handlers, a money hand-in with conditions after.",
+	"say": [
+		{
+			"keywords": [{"match": "contains", "text": "hail"}],
+			"stop": false,
+			"conditions": [{"kind": "faction", "form": "quest", "op": "le", "level": 5}],
+			"actions": [
+				{"kind": "say", "form": "say", "text": "Greetings, {cleanname}. Ask about {link:dogs} or {silent:cats|the cats}."}
+			]
+		},
+		{
+			"keywords": [{"match": "contains", "text": "hail"}],
+			"stop": false,
+			"conditions": [{"kind": "faction", "form": "quest", "op": "gt", "level": 5}],
+			"actions": [
+				{"kind": "say", "form": "message", "color": 15, "text": "{npc} ignores you."}
+			]
+		},
+		{
+			"keywords": [{"match": "pattern", "text": "dog%s?"}],
+			"stop": true,
+			"conditions": [
+				{"kind": "level", "op": "ge", "value": 20},
+				{"kind": "class", "op": "ne", "class": 7}
+			],
+			"actions": [
+				{"kind": "say", "form": "shout", "text": "Dogs everywhere!"},
+				{"kind": "qglobal_set", "form": "set", "name": "gates_dogs", "value": 1, "options": 0, "duration": "F"},
+				{"kind": "signal", "npc_type": 1234, "signal": 7},
+				{"kind": "timer", "name": "bark", "seconds": 1.5}
+			]
+		},
+		{
+			"keywords": [{"match": "regex", "text": "\\bcat(s)?\\b"}],
+			"stop": true,
+			"conditions": [
+				{"kind": "qglobal", "name": "gates_dogs", "op": "eq", "value": "1"},
+				{"kind": "hook", "name": "cats_ok"}
+			],
+			"actions": [
+				{"kind": "say", "form": "say", "text": "The cats are in the yard."},
+				{"kind": "hook", "name": "after_cats"},
+				{"kind": "bucket_set", "key": "gates_cats", "value": "seen"}
+			]
+		},
+		{
+			"keywords": [{"match": "contains", "text": "secret"}],
+			"stop": true,
+			"conditions": [
+				{"kind": "bucket", "key": "gates_cats", "op": "eq", "value": "seen"},
+				{"kind": "gm", "value": true, "not": true}
+			],
+			"actions": [
+				{"kind": "say", "form": "quest_say", "text": "You found the secret."},
+				{"kind": "qglobal_delete", "name": "gates_dogs"},
+				{"kind": "bucket_delete", "key": "gates_cats"}
+			]
+		}
+	],
+	"trade": [
+		{
+			"items": [],
+			"money": {"platinum": 1, "gold": 0, "silver": 0, "copper": 5},
+			"stop": true,
+			"conditions_when": "after",
+			"conditions": [{"kind": "level", "op": "ge", "value": 20}],
+			"actions": [
+				{"kind": "item_random", "items": [1001, 1002, 1003]},
+				{"kind": "quest_reward", "copper": 5, "item": 1004, "exp": 100}
+			]
+		},
+		{
+			"items": [{"item": 1001, "count": 1}, {"item": 1002, "count": 2}],
+			"money": {"platinum": 0, "gold": 0, "silver": 0, "copper": 0},
+			"stop": true,
+			"conditions_when": "before",
+			"conditions": [{"kind": "qglobal", "name": "gates_dogs", "op": "set"}],
+			"actions": [
+				{"kind": "say", "form": "say", "text": "A full set."},
+				{"kind": "cash", "form": "quest", "copper": 1, "silver": 2, "gold": 3, "platinum": 4},
+				{"kind": "spell", "form": "npc_cast", "spell": 278},
+				{"kind": "task_assign", "task": 55}
+			]
+		}
+	]
+}

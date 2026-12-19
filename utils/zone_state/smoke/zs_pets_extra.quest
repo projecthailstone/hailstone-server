@@ -1,0 +1,68 @@
+# Zone state, slice S5-5, after zs_pets_load.quest (the review's findings 1 and 2): a heal rotation whose target goes
+# away after a load in place, and a swarm pet whose owner is gone when the state is loaded. zs_pets.sh fills in @ZONE@
+# and @BOT@ (a second bot @BOT@b is made as the rotation's target) and drops the swarm part (between its markers) when
+# no swarm spell was found; zs_pets_player.lua knows the spell.
+#  1. @BOT@ leads a heal rotation with the bot @BOT@b as its target, started; #zonestate pets shows it with 1 target;
+#     verify (its load in place rebuilds the rotation's targets); @BOT@b camps, so the target is freed; the rotation
+#     runs on for 10 s (a target left in the pool unlinked would be read after it was freed); ^healrotationlist and
+#     #zonestate pets show 0 targets, and the zone still answers.
+#  2. @BOT@ casts the swarm spell on a fresh quest NPC; the state is saved (zone_state/zs_pets_b); @BOT@ camps (its
+#     swarm pets go with it); zs_pets_b is loaded in place: the swarm pets are made from their records with no owner;
+#     #zonestate pets shows them (owner none); a save (zone_state/zs_pets_c) and verify still pass (a swarm pet with no
+#     owner was saved as an NPC and a swarm pet both: "added twice").
+zone @ZONE@
+wait 8
+say ^botspawn @BOT@
+wait 4
+say ^botcreate @BOT@b 2 1 0
+wait 3
+say ^botspawn @BOT@b
+wait 4
+say ^healrotationcreate @BOT@
+wait 2
+say ^healrotationaddtarget @BOT@b @BOT@
+wait 2
+say ^healrotationstart @BOT@
+wait 2
+say #zonestate pets
+wait 2
+expect-chat zonestate pets heal_rotation
+say #zonestate verify
+wait 5
+expect-chat zonestate verify passed
+say #zonestate pets
+wait 2
+say ^botcamp byname @BOT@b
+wait 10
+say ^healrotationlist @BOT@
+wait 2
+say #zonestate pets
+wait 2
+expect-chat zonestate pets heal_rotation
+# swarm begin
+say zs_pets swarm
+wait 3
+expect-chat zs_pets swarm done
+say #zonestate save zs_pets_b
+wait 2
+expect-chat zonestate saved
+say zs_pets camp
+wait 8
+say #zonestate load zs_pets_b
+wait 4
+expect-chat zonestate load done
+say #zonestate pets
+wait 2
+say #zonestate save zs_pets_c
+wait 2
+expect-chat zonestate saved
+say #zonestate verify
+wait 5
+expect-chat zonestate verify passed
+# swarm end
+say #zonestate size
+wait 2
+expect-chat zonestate size
+zone @OTHER@
+wait 5
+camp

@@ -1,0 +1,44 @@
+/*	EQEmu: EQEmulator
+
+	Copyright (C) 2001-2026 EQEmu Development Team
+
+	This program is free software; you can redistribute it and/or modify
+	it under the terms of the GNU General Public License as published by
+	the Free Software Foundation; either version 3 of the License, or
+	(at your option) any later version.
+
+	This program is distributed in the hope that it will be useful,
+	but WITHOUT ANY WARRANTY; without even the implied warranty of
+	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+	GNU General Public License for more details.
+
+	You should have received a copy of the GNU General Public License
+	along with this program. If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#pragma once
+
+#include "common/cli/argh.h"
+
+#include <string>
+
+class ZoneCLI {
+public:
+	static void CommandHandler(int argc, char **argv);
+	static void BenchmarkDatabuckets(int argc, char **argv, argh::parser &cmd, std::string &description);
+	static void SidecarServeHttp(int argc, char **argv, argh::parser &cmd, std::string &description);
+	static bool RanConsoleCommand(int argc, char **argv);
+	static bool RanSidecarCommand(int argc, char **argv);
+	static bool RanTestCommand(int argc, char **argv);
+	static void TestDataBuckets(int argc, char **argv, argh::parser &cmd, std::string &description);
+	static void TestNpcHandins(int argc, char **argv, argh::parser &cmd, std::string &description);
+	static void TestNpcHandinsMultiQuest(int argc, char **argv, argh::parser &cmd, std::string &description);
+	static void TestClientPlaceholder(int argc, char **argv, argh::parser &cmd, std::string &description);
+	static void TestClientResync(int argc, char **argv, argh::parser &cmd, std::string &description);
+	static void TestClientResumeOffer(int argc, char **argv, argh::parser &cmd, std::string &description);
+	static void TestClientResumeAttach(int argc, char **argv, argh::parser &cmd, std::string &description);
+	static void TestZoneState(int argc, char **argv, argh::parser &cmd, std::string &description);
+	static void TestZoneThreads(int argc, char **argv, argh::parser &cmd, std::string &description);
+	static void TestZoneTeardown(int argc, char **argv, argh::parser &cmd, std::string &description);
+	static void TestZoneThreadStart(int argc, char **argv, argh::parser &cmd, std::string &description);
+};

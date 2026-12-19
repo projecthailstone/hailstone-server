@@ -1,0 +1,10 @@
+# Client resume, slice C5-4a (client-resume.md 7.1): a hello to world's port. World registers no resume signature, so
+# the stream is never identified: no answer, and world makes no Client for it (hello.sh compares world's "New
+# connection" lines with hello_world_control.quest's, which is this quest without the hello). Played by playprobe
+# (--quest), a GM of status 255, with World:HailstoneResume on.
+zone @ZONE@
+resume status offered
+wait 3
+hello newest to world expect no-answer wait 5
+wait 3
+camp

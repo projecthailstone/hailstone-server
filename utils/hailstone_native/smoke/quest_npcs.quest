@@ -1,0 +1,29 @@
+# Slice N5, live: the zone answers the Find window's quest NPC request (0x1436 -> 0x1437) from quest_scripts.handlers
+# (docs/server/hailstone-native.md section 3). A template: quest_npcs.sh fills in @ZONE@, @SAY@ and @TRADE@ (two
+# NPC types of the zone that have no quest script of their own) and changes quest_scripts while it runs:
+#   before: every row's handlers set to NULL, and two probe scripts stored at hs_probe/ that attach by their headers
+#           to @ZONE@/v0/<id>: a say quest on @SAY@ and a trade quest on @TRADE@;
+#   at the first pause: the trade probe gains a say handler and the say probe is deleted;
+#   at the second pause: both probes are deleted.
+# Played by the Hailstone client's playprobe (--quest), a GM of status 255; needs the slice N0 verbs.
+zone @ZONE@
+# The store reloads: every handlers NULL is computed again from its body (stale-on-NULL).
+say #rq
+wait 5
+quest-npcs
+# A quest NPC of stock data is still listed after the NULLs, and the two probes with their handlers.
+expect-quest-npc Dranom_Ghenson
+expect-quest-npc @SAY@ 2
+expect-quest-npc @TRADE@ 1
+expect-no-quest-npc Probe_Nobody_Here
+# Pause 1: quest_npcs.sh sees this step start in the log and edits the probes.
+wait 20
+say #rq
+# Not asked again: the zone pushes the changed list to a client that asked.
+expect-quest-npc @TRADE@ 3
+expect-no-quest-npc @SAY@
+# Pause 2: quest_npcs.sh sees this step start in the log and deletes the probes.
+wait 21
+say #rq
+expect-no-quest-npc @TRADE@
+expect-quest-npc Dranom_Ghenson

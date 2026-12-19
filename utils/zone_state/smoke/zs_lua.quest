@@ -1,0 +1,62 @@
+# Zone state, slice S5-8 (docs/server/zone-state.md 16.7): quest scripts' file-level state saved by #zonestate.
+# Played by playprobe (--quest), a GM of status 255, after zs_zone_rules.quest turned both ZoneState rules on. zs_lua.sh
+# fills in @ZONE@ and @OTHER@ and reads the "chat:" lines.
+#  1. zs_lua_player.lua spawns the quest NPC (its script then holds a runtime closure) and bumps its state 3 times;
+#  2. #zonestate lua lists player (carried) and the NPC's script (refused, function); the report counts it; verify
+#     passes (with its load in place); the state is saved to zone_state/zs_lua_a;
+#  3. two more bumps (counter 5), then #zonestate load zs_lua_a in place: the counter is 3 again, the list and index
+#     still share their entries, the NPC's script is reset (hits 0, no closure);
+#  4. the zone is shut down from another zone, so the next visit boots it fresh.
+zone @ZONE@
+wait 5
+say #reload quest
+wait 6
+say zs_lua setup
+wait 3
+expect-chat zs_lua setup done
+say zs_lua bump
+wait 1
+say zs_lua bump
+wait 1
+say zs_lua bump
+wait 1
+expect-chat zs_lua bumped 3
+say zs_lua npc
+wait 2
+expect-chat zs_lua npc hits
+say zs_lua status
+wait 2
+expect-chat zs_lua status: counter 3
+say #zonestate lua
+wait 2
+expect-chat zonestate lua scripts
+say #zonestate lua player
+wait 2
+say #zonestate lua report
+wait 2
+expect-chat zonestate lua report scripts
+say #zonestate verify
+wait 4
+expect-chat zonestate verify passed
+say #zonestate save zs_lua_a
+wait 3
+expect-chat zonestate saved
+say zs_lua bump
+wait 1
+say zs_lua bump
+wait 1
+expect-chat zs_lua bumped 5
+say #zonestate load zs_lua_a
+wait 4
+expect-chat zonestate load done
+say zs_lua status
+wait 2
+expect-chat zs_lua status: counter 3
+say zs_lua npc
+wait 2
+expect-chat zs_lua npc hits 0
+zone @OTHER@
+wait 5
+say #zoneshutdown zone @ZONE@
+wait 15
+camp

@@ -1,0 +1,55 @@
+# The servertalk ABI rules (utils/scripts/struct_abi.py, docs/server/hot-patch-ops.md 4.2 and 4.2.1, slice D5-2a).
+# One line each, tab separated; "#" starts a comment.
+#
+# payload <header> <struct>: a struct declared in that header (not common/servertalk.h) that a handler sends over
+# servertalk as it is. It is held to the same rules as the structs of servertalk.h. The name may be a glob.
+# Add a line when a new handler sends such a struct. Structs embedded as a member of a servertalk.h struct are covered
+# by that member's type name already.
+payload	common/shared_tasks.h	ServerSharedTask*_Struct
+payload	common/eqtime.h	eqTimeOfDay
+payload	common/eq_packet_structs.h	GroupInvite_Struct
+payload	common/eq_packet_structs.h	GroupCancel_Struct
+payload	common/eq_packet_structs.h	GuildTributeFavorTimer_Struct
+payload	common/eq_packet_structs.h	Parcel_Struct
+payload	common/eq_packet_structs.h	BuyerMessaging_Struct
+payload	common/eq_packet_structs.h	WhoAllReturnStruct
+#
+# frozen <struct or ServerOP> <reason>: never changes, whatever the version windows; the known file does not excuse it.
+# The login link (world <-> loginserver) is not version-gated: a stock EQEmu world or loginserver sends no hello and
+# talks as a stock peer, and so does a Hailstorm one from before D5-2a. Its messages stay stock-compatible forever.
+frozen	ServerOP_HsPeerHello	the hello itself: every release must read every other release's hello
+frozen	ServerOP_NewLSInfo	login link
+frozen	ServerOP_LSStatus	login link
+frozen	ServerOP_LSAccountUpdate	login link
+frozen	ServerOP_LSClientAuth	login link
+frozen	ServerOP_LSClientAuthLeg	login link
+frozen	ServerOP_LSFatalError	login link
+frozen	ServerOP_LSRemoteAddr	login link
+frozen	ServerOP_SystemwideMessage	login link (loginserver -> world)
+frozen	ServerOP_UsertoWorldReq	login link
+frozen	ServerOP_UsertoWorldReqLeg	login link
+frozen	ServerOP_UsertoWorldResp	login link
+frozen	ServerOP_UsertoWorldRespLeg	login link
+frozen	ServerOP_LSZoneInfo	login link
+frozen	ServerOP_LSZoneStart	login link
+frozen	ServerOP_LSZoneBoot	login link
+frozen	ServerOP_LSZoneSleep	login link
+frozen	ServerOP_LSPlayerJoinWorld	login link
+frozen	ServerOP_LSPlayerLeftWorld	login link
+frozen	ServerOP_LSPlayerZoneChange	login link
+frozen	LoginserverNewWorldRequest	login link: ServerOP_NewLSInfo
+frozen	LoginserverWorldStatusUpdate	login link: ServerOP_LSStatus
+frozen	LoginserverAccountUpdate	login link: ServerOP_LSAccountUpdate
+frozen	LoginserverZoneInfoUpdate	login link: ServerOP_LSZoneInfo
+frozen	ClientAuth	login link: ServerOP_LSClientAuth
+frozen	ClientAuthLegacy	login link: ServerOP_LSClientAuthLeg
+frozen	ServerSystemwideMessage	login link: ServerOP_SystemwideMessage
+frozen	UsertoWorldRequest	login link: ServerOP_UsertoWorldReq
+frozen	UsertoWorldRequestLegacy	login link: ServerOP_UsertoWorldReqLeg
+frozen	UsertoWorldResponse	login link: ServerOP_UsertoWorldResp
+frozen	UsertoWorldResponseLegacy	login link: ServerOP_UsertoWorldRespLeg
+frozen	ZoneBoot_Struct	login link: ServerOP_LSZoneStart, ServerOP_LSZoneBoot
+frozen	ServerLSZoneSleep_Struct	login link: ServerOP_LSZoneSleep
+frozen	ServerLSPlayerJoinWorld_Struct	login link: ServerOP_LSPlayerJoinWorld
+frozen	ServerLSPlayerLeftWorld_Struct	login link: ServerOP_LSPlayerLeftWorld
+frozen	ServerLSPlayerZoneChange_Struct	login link: ServerOP_LSPlayerZoneChange

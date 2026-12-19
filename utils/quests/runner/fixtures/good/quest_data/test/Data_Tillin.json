@@ -1,0 +1,64 @@
+{
+	"format": 1,
+	"name": "test/Data_Tillin",
+	"title": "Gnoll bounty (fixture)",
+	"return_items": "always",
+	"enabled": true,
+	"notes": "Captain Tillin's shape: a hail chain, a bounty with cash_random, and return_items always.",
+	"say": [
+		{
+			"keywords": [{"match": "contains", "text": "hail"}],
+			"stop": true,
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "say", "text": "Hail, {name}! Spend your time wisely in the city of {link:Qeynos}."}
+			]
+		},
+		{
+			"keywords": [{"match": "contains", "text": "qeynos"}],
+			"stop": true,
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "quest_say", "text": "The city, {race} {class}. Bring me {link:gnoll fangs|fangs}."}
+			]
+		},
+		{
+			"keywords": [{"match": "contains", "text": "fangs"}],
+			"stop": true,
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "emote", "text": "points north. {{four}} of them."}
+			]
+		}
+	],
+	"trade": [
+		{
+			"items": [{"item": 13915, "count": 4}],
+			"money": {"platinum": 0, "gold": 0, "silver": 0, "copper": 0},
+			"stop": true,
+			"conditions_when": "before",
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "say", "text": "Very good! One less gnoll the people of Qeynos need to fear."},
+				{"kind": "item", "form": "client", "item": 10070},
+				{"kind": "ding"},
+				{"kind": "faction", "form": "client", "faction": 219, "value": 4, "temp": 0},
+				{"kind": "faction", "form": "quest", "faction": 135, "value": 1, "temp": 0},
+				{"kind": "exp", "amount": 28000}
+			]
+		},
+		{
+			"items": [{"item": 18912, "count": 1}],
+			"money": {"platinum": 0, "gold": 0, "silver": 0, "copper": 0},
+			"stop": true,
+			"conditions_when": "before",
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "say", "text": "So, an assassin has been sent to Qeynos!"},
+				{"kind": "ding"},
+				{"kind": "exp", "amount": 500},
+				{"kind": "cash_random", "form": "client", "copper": 10, "silver": 10, "gold": 0, "platinum": 10}
+			]
+		}
+	]
+}

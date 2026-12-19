@@ -1,0 +1,8 @@
+# Zone state, slice S5-10: the invited side of zs_systems_fs_leader.quest. Waits for the invitation, lets the leader
+# save the state, then declines it (the server drops it; the leader's load puts it back).
+zone @ZONE@
+fs-wait-invite
+wait 10
+fs-answer no
+wait 30
+camp

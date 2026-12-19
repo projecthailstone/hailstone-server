@@ -1,0 +1,9 @@
+# Slice H5-5c, live: a #content apply while the host's zones run (utils/content_registry/smoke/cap_edit.sql first);
+# host_zones.sh reads the ack ("X of Y zones took it": X = Y, Y at least the host's zones). Ends in @Z1@.
+stop-on-fail
+zone @Z1@
+say #content apply registry h5-5c host zones
+wait 10
+expect-chat zones took it
+say #find item 1001
+expect-chat registry test cap

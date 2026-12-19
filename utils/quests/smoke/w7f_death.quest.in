@@ -1,0 +1,23 @@
+# Step 4 wave 8 slice W7F (w7f_verify.sh, only with DEATH_CHAR): a level 100 character killed by an NPC keeps about
+# its level (common/hs_death_exp.h). Before the fix its experience, above INT32_MAX from level 90, was read into an
+# int32 and every death set it to level 1 (Hailtest in PoNightmare, wave 7). w7f_verify.sh checks the level in SQL
+# afterwards. @CHAR@ is the character playing this (a throwaway GM: it dies; anything it wears stays on its corpse).
+# Not GM mode: a GM loses no experience at death. #set hp 1 runs before anything is targeted (it sets the target's
+# health when there is one), then a level 100 NPC is set on the character and its first hit kills. #spawn drops
+# digits from the name (W7F_Killer became WF_Killer000), so the NPC has none.
+stop-on-fail
+zone qeynos2
+say #gm on
+say #level 100
+wait 2
+say #gm off
+wait 2
+say #set hp 1
+say #spawn Death_Killer 1 100 0 50000
+wait 3
+near Death_Killer
+# no expect-chat for the NPC's "Attacking": the death and its "lost experience" come in the same moment, and an
+# expect-chat clears the lines before the next one
+say #attack @CHAR@
+wait 30
+expect-chat You have lost experience

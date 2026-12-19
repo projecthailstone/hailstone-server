@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Build ../hailstone-server inside hailstorm-server (Ubuntu 24.04 toolchain; host-built binaries
+# would need the host's newer glibc):
+#   docker compose exec server hst-build            # zone world shared_memory loginserver ucs hs-node hs-control hsctl
+#   docker compose exec server hst-build zone       # just zone
+set -euo pipefail
+cd /src
+if [ ! -f build/build.ninja ]; then
+	cmake -S . -B build -G Ninja \
+		-DCMAKE_BUILD_TYPE=RelWithDebInfo \
+		-DCMAKE_TOOLCHAIN_FILE=/src/submodules/vcpkg/scripts/buildsystems/vcpkg.cmake \
+		-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+		-DEQEMU_BUILD_SERVER=ON -DEQEMU_BUILD_LOGIN=ON -DEQEMU_BUILD_LUA=ON \
+		-DEQEMU_BUILD_CLIENT_FILES=ON -DEQEMU_BUILD_TESTS=OFF -DEQEMU_BUILD_PCH=ON
+fi
+targets=("$@")
+[ ${#targets[@]} -gt 0 ] || targets=(zone world shared_memory loginserver ucs hs-node hs-control hsctl)
+exec ninja -C build -j"${BUILD_JOBS:-24}" "${targets[@]}"

@@ -1,0 +1,32 @@
+# Hailstorm db-main settings (docs/server/hot-patch-ops.md 12.2, slice D5-9; owner answer 4.27: strict durability
+# now). Read by MariaDB from /etc/mysql/conf.d/ (docker-compose.db-main.yml mounts it there). Every setting below
+# needs a server restart except innodb_flush_log_at_trx_commit, sync_binlog, max_connections and
+# binlog_expire_logs_seconds, which d5_9_db_settings.sh verify checks after the restart.
+#
+# Unchanged and still on the compose command line ("as today"): max_allowed_packet 256M, innodb_buffer_pool_size 1G,
+# innodb_log_file_size 512M. The command line wins over this file, so the old --innodb_flush_log_at_trx_commit=2 must
+# leave the command (the override replaces the command without it).
+[mariadb]
+# step5-plan.md 1.6/row 36: the one place max_connections is set. Zone hosts keep one connection per zone thread
+# plus pools (world, hs-control workers, UCS, login, the backup stream): 151, the default, is too few.
+max_connections                = 500
+
+# a committed trade survives a power cut
+innodb_flush_log_at_trx_commit = 1
+
+# the binary log: point-in-time restore and, later, a replica. Its own volume (/var/lib/mysql-binlog); a second
+# internal disk when it is fitted (owner answer 4.28).
+log_bin                        = /var/lib/mysql-binlog/main-bin
+log_bin_index                  = /var/lib/mysql-binlog/main-bin.index
+binlog_format                  = ROW
+binlog_row_image               = FULL
+sync_binlog                    = 1
+server_id                      = 1
+gtid_domain_id                 = 1
+gtid_strict_mode               = 1
+log_slave_updates              = 1
+binlog_expire_logs_seconds     = 604800
+max_binlog_size                = 256M
+
+# built in; turned on with the replica (12.8)
+rpl_semi_sync_master_enabled   = 0

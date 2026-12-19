@@ -1,0 +1,25 @@
+# Zone state, slice S5-4, after zs_ai.quest: the zone booted fresh (no quest NPC); zone_state/zs_ai_a is loaded into it
+# in place. zs_ai.sh reads the "chat:" lines: the zs_ai NPC before the load (none), right after it (engaged on the GM,
+# the same buffs, the cast still running), 14 s later (the cast finished), each section against the file, verify.
+zone @ZONE@
+wait 6
+say zs_ai invul
+wait 2
+expect-chat zs_ai invul done
+say #zonestate combat var zs_ai
+wait 2
+say #zonestate load zs_ai_a
+wait 4
+expect-chat zonestate load done
+say #zonestate combat var zs_ai
+wait 2
+expect-chat zonestate combat
+say #zonestate diff zs_ai_a
+wait 3
+say #zonestate verify
+wait 4
+expect-chat zonestate verify passed
+wait 6
+say #zonestate combat var zs_ai
+wait 2
+camp

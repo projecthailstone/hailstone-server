@@ -1,0 +1,46 @@
+{
+	"format": 1,
+	"name": "conv/Check_Handin",
+	"title": "",
+	"return_items": "rule",
+	"enabled": true,
+	"notes": "conv/Check_Handin.pl: converted from Perl by utils/quests/convert/pl2lua.py\nplugin.check_handin hand-ins; the unused items are the server's (plugin.return_items does nothing)",
+	"say": [],
+	"trade": [
+		{
+			"items": [{"item": 20001, "count": 2}, {"item": 20002, "count": 1}],
+			"money": {"platinum": 0, "gold": 0, "silver": 0, "copper": 0},
+			"stop": true,
+			"conditions_when": "before",
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "quest_say", "text": "All three."},
+				{"kind": "item_random", "items": [20010, 20011, 20012]},
+				{"kind": "faction", "form": "quest", "faction": 262, "value": 5, "temp": 0},
+				{"kind": "exp", "amount": 1000}
+			]
+		},
+		{
+			"items": [{"item": 20003, "count": 1}],
+			"money": {"platinum": 0, "gold": 0, "silver": 0, "copper": 0},
+			"stop": true,
+			"conditions_when": "before",
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "quest_say", "text": "Either one will do."},
+				{"kind": "cash_random", "form": "quest", "copper": 9, "silver": 0, "gold": 3, "platinum": 0}
+			]
+		},
+		{
+			"items": [{"item": 20004, "count": 1}],
+			"money": {"platinum": 0, "gold": 0, "silver": 0, "copper": 0},
+			"stop": true,
+			"conditions_when": "before",
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "quest_say", "text": "Either one will do."},
+				{"kind": "cash_random", "form": "quest", "copper": 9, "silver": 0, "gold": 3, "platinum": 0}
+			]
+		}
+	]
+}

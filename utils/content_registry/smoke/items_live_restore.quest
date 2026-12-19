@@ -1,0 +1,13 @@
+# Slice R4, live: the reverse of items_live.quest, after cap_restore.sql. The cap is still worn: it goes back to its
+# stock name and its hp drops by 50. Then it is removed. Played through items.sh. The apply comes before
+# stop-on-fail, so the registry is restored even when items_live.quest failed (the checks before it still count).
+expect-item-name 1001 Registry Test Cap
+say #content apply registry items live restore
+wait 10
+stop-on-fail
+expect-chat zones took it
+expect-item-name 1001 Cloth Cap
+expect-item-stat 1001 hp 0
+say #nukeitem 1001
+wait 2
+expect-no-item 1001

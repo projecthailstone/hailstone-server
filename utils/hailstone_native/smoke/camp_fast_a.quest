@@ -1,0 +1,8 @@
+# Slice N8b, live, steps 3 and 5, character A (status 50 to 100, GM flag off): out of combat, /camp then OP_Logout
+# at once (what Hailstone's fast camp does). Step 3, fast camp on: allowed, A leaves at once (camp_gone_b.quest).
+# Step 5, fast camp off: refused, A goes linkdead (camp_hold_b.quest).
+zone qeynos2
+say #gm off
+wait 3
+camp
+logout-now

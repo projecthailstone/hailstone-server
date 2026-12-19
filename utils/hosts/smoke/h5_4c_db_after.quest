@@ -1,0 +1,8 @@
+# Slice H5-4c, live: after the 75 s DB stall of h5_4c_db.quest, @ZONE@ runs on: it takes a login and answers a command.
+stop-on-fail
+zone @ZONE@
+wait 4
+say #zonestate size
+wait 3
+expect-chat zonestate
+camp

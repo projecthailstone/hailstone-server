@@ -1,0 +1,1 @@
+{"format": 1, "name": "test/Hooked", "say": [{"conditions": [{"kind": "hook", "name": "ready"}], "actions": [{"kind": "ding"}]}]}

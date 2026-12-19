@@ -1,0 +1,10 @@
+# Slice N6, live, after zone_links_restore.sql and zone_links_restore_flags.sql (zone_links.sh runs them): the zones
+# read both again and the probe link is gone, today's links are still there.
+zone qeynos2
+wait 3
+say #reload zone_points
+say #reload content_flags
+wait 10
+zone-links
+expect-no-zone-link qeynos2 airplane
+expect-zone-link qeynos2 qeynos

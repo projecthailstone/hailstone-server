@@ -1,0 +1,9 @@
+# Slice R8, live: the restore after export_apply.quest (items_restore.sql has run): the apply retires item 1040000 and
+# spell 44994 and names item 1001 Cloth Cap again; export.sh then checks that the export's commit removed their files.
+# Played through export.sh, also when an earlier step failed.
+stop-on-fail
+say #content apply export smoke restore
+wait 10
+expect-chat zones took it
+say #find item 1001
+expect-chat Cloth Cap

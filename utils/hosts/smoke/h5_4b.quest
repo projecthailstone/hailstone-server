@@ -1,0 +1,22 @@
+# Slice H5-4b, live (docs/server/zone-hosts.md H5-4b, 4.3): a pause during combat. A spawned NPC fights the probe;
+# `#zonestate pause 4000` freezes the zone at its next tick boundary for 4 s. Nothing reads a packet while it is frozen,
+# so it ends at its deadline: the zone is still its own owner, so it resumes. One tick after, the zone checks itself and
+# says "zonestate pause: PASS" when no game tick ran while frozen, the zone clock did not move, a 1 s Timer started at
+# the freeze still has nearly 1 s left, and neither the probe's nor the NPC's HP changed while frozen. The fight then
+# goes on (melee: our hits land and it dies). Played by playprobe through h5_4b.sh, which puts the character's name in
+# for @CHAR@ (a GM character of status 255; ZoneState:AllowFaultCommands on, as on the test server).
+stop-on-fail
+zone qeynos2
+say #spawn Smoke_Pause 1 5 0 3000
+wait 2
+near Smoke_Pause
+say #attack @CHAR@
+wait 3
+say #zonestate pause 4000
+wait 8
+expect-chat zonestate pause: PASS
+# a second pause right after: the zone pauses and resumes again
+say #zonestate pause 1500
+wait 5
+expect-chat zonestate pause: PASS
+melee Smoke_Pause

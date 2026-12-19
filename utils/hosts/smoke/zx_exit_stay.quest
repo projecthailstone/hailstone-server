@@ -1,0 +1,4 @@
+# Slice ZX, live (docs/server/zone-hosts.md ZX): a player comes into the static zone and stays while
+# zx_exit.sh sends the zone SIGTERM (the player is saved and kicked). Played by playprobe through zx_exit.sh.
+zone qeynos2
+wait 50

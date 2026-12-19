@@ -1,0 +1,5 @@
+# Slice N8b, live, steps 3 and 4, character B (a GM; camp_forge.sh starts it after A's logout): A is not in the
+# zone. A linkdead A would stay for Zone:ClientLinkdeadMS (90 s).
+zone qeynos2
+wait 3
+expect-no-spawn %A%

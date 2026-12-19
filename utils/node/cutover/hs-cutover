@@ -1,0 +1,671 @@
+#!/usr/bin/env python3
+"""hs-cutover: the test server's cutover to hs-node, and the way back (docs/server/hot-patch-ops.md 6.7, slice D5-4b;
+docs/server/runbook-cutover.md).
+
+The test-server folder is not in git, so its four files are changed here, in one step, and put back by one step:
+
+  docker-compose.yml          the server's `command:` (hs-node as the main process) and `stop_grace_period: 150s`
+  scripts/hst-setup           Spire's launcher off and minZoneProcesses 0 in a new eqemu_config.json, world's legacy
+                              port pool 7100-7109, hailstorm.json's node block written when it has none, and a bin
+                              link that keeps a build with hs-node and zonehost (or fails before anything else)
+  runtime/eqemu_config.json   spire.launcher_start false, web-admin.launcher.isRunning false, minZoneProcesses 0,
+                              server.zones.ports 7100-7109 (world's pool for a zone started by hand, off hs-node's)
+  runtime/hailstorm.json      node (hs-node's table, pool 7000-7099), zone_host (hosts 1 and 2, hosts_first),
+                              control.host_port/host_listen, world.leader.fence true
+
+Usage (on the host, from anywhere):
+  hs-cutover status [--dir TS]            before, cut over, or mixed, per file
+  hs-cutover check  [--dir TS]            what apply needs: today's compose command, the binaries hs-node runs
+  hs-cutover diff   [--dir TS] [--back]   the dry run: the changes apply (or back) would make, secrets redacted
+  hs-cutover apply  [--dir TS] [--restart]
+                                          saves today's files in TS/cutover/before/ (mode 0700), then writes the
+                                          new ones; --restart: `docker compose stop server`, write, `up -d --no-deps server`.
+                                          Without --restart only while the server container is stopped (Spire
+                                          writes eqemu_config.json as it stops, over the new file)
+  hs-cutover back   [--dir TS] [--restart] [--from-current | --discard]
+                                          the way back: today's files, byte for byte, from TS/cutover/before/.
+                                          Refused when a file changed after the cutover beyond the cutover's own
+                                          changes (the diff is shown); --from-current undoes only the cutover's
+                                          changes and keeps the later ones; --discard restores the saved files anyway;
+                                          --restart as for apply
+
+TS is the test-server folder (default: test-server beside the server checkout this script is in). Exit 0 on success,
+1 on a refusal or a failed check, 2 on usage. Nothing here reads .env or prints a password: JSON keys that look
+like secrets are shown as <redacted> in every diff.
+"""
+import argparse
+import copy
+import difflib
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+TEMPLATE = os.path.join(HERE, "cutover.json")
+
+COMPOSE = "docker-compose.yml"
+SETUP = "scripts/hst-setup"
+EQEMU = "runtime/eqemu_config.json"
+HAILSTORM = "runtime/hailstorm.json"
+FILES = [COMPOSE, SETUP, EQEMU, HAILSTORM]
+SAVE_DIR = "cutover/before"
+
+SECRET_KEY = re.compile(r"pass|secret|key|token", re.I)
+
+# ---- docker-compose.yml: exact text replacements (each "old" must occur once) ----
+
+COMPOSE_OLD_COMMAND = r'''    command: ["bash", "-c", "rm -f /server/logs/*.pid; [ -f /server/.setup-done ] || exec sleep infinity; (while true; do /server/bin/hs-control --listen \"$$(hostname -i | awk '{print $$1}')\"; sleep 5; done) & exec /server/spire http:serve --port 3000"]
+'''
+COMPOSE_NEW_COMMAND = r'''    # hs-node is the main process (docs/server/hot-patch-ops.md 6.1 and 6.7, slice D5-4b): it runs login, world,
+    # ucs, the zone hosts (ports 7000-7099), hs-control and Spire's UI (its launcher off) from runtime/hailstorm.json's
+    # node block, and restarts them. The way back: eqemu/utils/node/cutover/hs-cutover back (runbook-cutover.md).
+    command: ["bash", "-c", "rm -f /server/logs/*.pid; [ -f /server/.setup-done ] || exec sleep infinity; cd /server && exec /server/bin/hs-node"]
+    # On docker stop hs-node stops every child (a zone host saves each zone first) and SIGKILLs one still there at its
+    # stop_timeout_s (120 s for a zone host): docker's grace is longer, so hs-node logs that kill before docker's own.
+    stop_grace_period: 150s
+'''
+COMPOSE_EDITS = [(COMPOSE_OLD_COMMAND, COMPOSE_NEW_COMMAND)]
+
+# ---- scripts/hst-setup ----
+
+SETUP_MARK = "# --- hs-node (D5-4b)"
+SETUP_BLOCK = r'''# --- hs-node (D5-4b): hailstorm.json's node block (hs-node runs the server), the zone hosts and world's fence.
+# Written by hs-cutover from eqemu/utils/node/cutover/cutover.json; only when hailstorm.json has no node block yet.
+say "hailstorm.json (hs-node's process table)"
+[ -f hailstorm.json ] || echo '{}' > hailstorm.json
+if ! jq -e 'has("node")' hailstorm.json >/dev/null; then
+	hs_sets=$(cat <<'HS_SETS_JSON'
+@SETS@
+HS_SETS_JSON
+)
+	hs_tmp=$(mktemp)
+	jq --arg addr "$SERVER_ADDRESS" --argjson sets "$hs_sets" '
+		reduce ($sets[] | .value |= walk(if . == "@SERVER_ADDRESS@" or . == "@LOCAL_ADDRESS@" then $addr else . end)) as $s
+			(.; setpath($s.path; $s.value))' hailstorm.json > "$hs_tmp"
+	cat "$hs_tmp" > hailstorm.json
+	rm -f "$hs_tmp"
+fi
+# --- end hs-node (D5-4b)
+
+'''
+# The bin link: today's `ln -sfn /src/build/bin bin` would point a rebuilt container at a build without hs-node (the
+# main checkout's); the cutover keeps a bin link that has hs-node and zonehost (the build `check` passed), takes
+# HS_BIN when set, and stops hst-setup (before its database steps) when bin/ has no hs-node or zonehost.
+SETUP_BIN_OLD = 'ln -sfn /src/build/bin bin\n'
+SETUP_BIN_NEW = r'''# --- hs-node bin (D5-4b): hs-node runs the server from bin/, so bin/ must have hs-node and zonehost. A bin link that
+# has them (the build hs-cutover checked, e.g. /src/.worktrees/step5/build/bin) is kept; HS_BIN names another build.
+hs_bin=${HS_BIN:-}
+if [ -z "$hs_bin" ] && [ -L bin ] && [ -x bin/hs-node ] && [ -x bin/zonehost ]; then
+	hs_bin=$(readlink bin)
+fi
+ln -sfn "${hs_bin:-/src/build/bin}" bin
+if ! [ -x bin/hs-node ] || ! [ -x bin/zonehost ]; then
+	echo "bin -> $(readlink bin) has no hs-node or zonehost: build them, or HS_BIN=/src/.worktrees/<name>/build/bin hst-setup" >&2
+	exit 1
+fi
+# --- end hs-node bin (D5-4b)
+'''
+SETUP_EDITS = [
+	(SETUP_BIN_OLD, SETUP_BIN_NEW),
+	('\t\tzones: { defaultstatus: "0", ports: { low: "7000", high: "7099" } },\n',
+	 '\t\tzones: { defaultstatus: "0", ports: { low: "7100", high: "7109" } },\n'),
+	('runSharedMemory: true, runLoginserver: true, runQueryServ: false, runUcs: true, isRunning: true,\n',
+	 'runSharedMemory: true, runLoginserver: true, runQueryServ: false, runUcs: true, isRunning: false,\n'),
+	('\t\t\tminZoneProcesses: $minzones, staticZones: "",\n',
+	 '\t\t\tminZoneProcesses: 0, staticZones: "",\n'),
+	('spire: { http_port: 3000, launcher_start: true, disable_auto_updates: true }\n',
+	 'spire: { http_port: 3000, launcher_start: false, disable_auto_updates: true }\n'),
+	('say "database"\n', SETUP_BLOCK + 'say "database"\n'),
+	('say "done: docker compose restart server   (starts Spire, which boots the server)"\n',
+	 'say "done: docker compose restart server   (starts hs-node, which runs login, world, ucs, the zone hosts, '
+	 'hs-control and Spire)"\n'),
+]
+
+
+class Refused(Exception):
+	pass
+
+
+def die_usage(msg):
+	print(f"hs-cutover: {msg}", file=sys.stderr)
+	sys.exit(2)
+
+
+# ---- helpers ----
+
+def read_bytes(path):
+	with open(path, "rb") as f:
+		return f.read()
+
+
+def write_keep_mode(path, data, mode=None):
+	"""Writes through a temp file in the same folder and renames it over, keeping the old file's mode."""
+	if mode is None:
+		mode = os.stat(path).st_mode & 0o7777 if os.path.exists(path) else 0o644
+	d = os.path.dirname(path) or "."
+	fd, tmp = tempfile.mkstemp(dir=d, prefix=".hs-cutover.")
+	try:
+		with os.fdopen(fd, "wb") as f:
+			f.write(data)
+		os.chmod(tmp, mode)
+		os.replace(tmp, path)
+	except BaseException:
+		if os.path.exists(tmp):
+			os.unlink(tmp)
+		raise
+
+
+def load_template():
+	with open(TEMPLATE, encoding="utf-8") as f:
+		t = json.load(f)
+	return t
+
+
+def json_indent(text):
+	"""The indent of a JSON file as written (Spire writes 1 space, jq 2, hand edits often tabs)."""
+	m = re.search(r"\n([ \t]+)\"", text)
+	if not m:
+		return 2
+	ws = m.group(1)
+	return "\t" if ws.startswith("\t") else len(ws)
+
+
+def dump_json(obj, like_text):
+	out = json.dumps(obj, indent=json_indent(like_text), ensure_ascii=False)
+	return out + ("\n" if like_text.endswith("\n") or not like_text else "")
+
+
+MISSING = object()
+
+
+def get_path(obj, path):
+	cur = obj
+	for k in path:
+		if not isinstance(cur, dict) or k not in cur:
+			return MISSING
+		cur = cur[k]
+	return cur
+
+
+def set_path(obj, path, value):
+	cur = obj
+	for k in path[:-1]:
+		if not isinstance(cur.get(k), dict):
+			cur[k] = {}
+		cur = cur[k]
+	cur[path[-1]] = value
+
+
+def del_path(obj, path):
+	"""Deletes the key, then every parent object it leaves empty."""
+	chain = [obj]
+	cur = obj
+	for k in path[:-1]:
+		if not isinstance(cur, dict) or not isinstance(cur.get(k), dict):
+			return
+		cur = cur[k]
+		chain.append(cur)
+	if isinstance(cur, dict):
+		cur.pop(path[-1], None)
+	for i in range(len(path) - 1, 0, -1):
+		if chain[i] == {}:
+			chain[i - 1].pop(path[i - 1], None)
+		else:
+			break
+
+
+def substitute(value, addrs):
+	if isinstance(value, str):
+		return addrs.get(value, value)
+	if isinstance(value, list):
+		return [substitute(v, addrs) for v in value]
+	if isinstance(value, dict):
+		return {k: substitute(v, addrs) for k, v in value.items()}
+	return value
+
+
+def redact(obj):
+	if isinstance(obj, dict):
+		return {k: ("<redacted>" if SECRET_KEY.search(k) and not isinstance(v, (dict, list, bool)) else redact(v))
+		        for k, v in obj.items()}
+	if isinstance(obj, list):
+		return [redact(v) for v in obj]
+	return obj
+
+
+def shown(rel, data):
+	"""What a diff may show of a file: JSON with its secrets redacted (and re-indented the same way on both sides)."""
+	text = data.decode("utf-8", errors="replace")
+	if rel.endswith(".json"):
+		try:
+			return json.dumps(redact(json.loads(text)), indent=2, ensure_ascii=False) + "\n"
+		except ValueError:
+			return "<not valid JSON: not shown>\n"
+	return text
+
+
+def udiff(rel, a, b, a_label, b_label):
+	return "".join(difflib.unified_diff(
+		shown(rel, a).splitlines(True), shown(rel, b).splitlines(True), f"{a_label}/{rel}", f"{b_label}/{rel}", n=2))
+
+
+def replace_once(text, old, new, rel):
+	n = text.count(old)
+	if n != 1:
+		raise Refused(f"{rel}: expected this text once, found it {n} times:\n    {old.strip()[:160]}")
+	return text.replace(old, new)
+
+
+# ---- the transforms ----
+
+class Cutover:
+	def __init__(self, ts):
+		self.ts = os.path.abspath(ts)
+		self.t = load_template()
+
+	def path(self, rel):
+		return os.path.join(self.ts, rel)
+
+	def save_dir(self):
+		return os.path.join(self.ts, SAVE_DIR)
+
+	def addrs(self, eqemu_obj):
+		w = eqemu_obj.get("server", {}).get("world", {}) if isinstance(eqemu_obj, dict) else {}
+		addr = w.get("address") or "127.0.0.1"
+		return {"@SERVER_ADDRESS@": addr, "@LOCAL_ADDRESS@": w.get("localaddress") or addr}
+
+	def setup_block(self):
+		"""The sets for hst-setup, one per line (the node block's processes one per line too)."""
+		def one(v):
+			return json.dumps(v, ensure_ascii=False)
+		lines = []
+		for s in self.t["hailstorm.json"]:
+			v = s["value"]
+			if isinstance(v, dict) and isinstance(v.get("processes"), list):
+				head = {k: x for k, x in v.items() if k != "processes"}
+				procs = ",\n".join("\t\t" + one(p) for p in v["processes"])
+				lines.append(f'\t{{"path": {one(s["path"])}, "value": {one(head)[:-1]}, "processes": [\n{procs}\n\t]}}}}')
+			else:
+				lines.append(f'\t{{"path": {one(s["path"])}, "value": {one(v)}}}')
+		return SETUP_BLOCK.replace("@SETS@", "[\n" + ",\n".join(lines) + "\n]")
+
+	def setup_edits(self):
+		return [(o, n.replace(SETUP_BLOCK, self.setup_block())) for o, n in SETUP_EDITS]
+
+	# Each forward_* returns (new bytes, the replaced values to record) for a file in today's state.
+	def forward_text(self, rel, data, edits):
+		text = data.decode("utf-8")
+		for old, new in edits:
+			text = replace_once(text, old, new, rel)
+		return text.encode("utf-8")
+
+	def forward_json(self, rel, data, sets, addrs):
+		text = data.decode("utf-8")
+		obj = json.loads(text) if text.strip() else {}
+		prior = []
+		for s in sets:
+			old = get_path(obj, s["path"])
+			prior.append({"path": s["path"], "existed": old is not MISSING,
+			              **({"value": copy.deepcopy(old)} if old is not MISSING else {})})
+			set_path(obj, s["path"], substitute(copy.deepcopy(s["value"]), addrs))
+		return dump_json(obj, text).encode("utf-8"), prior
+
+	def reverse_text(self, rel, data, edits):
+		text = data.decode("utf-8")
+		for old, new in reversed(edits):
+			text = replace_once(text, new, old, rel)
+		return text.encode("utf-8")
+
+	def reverse_json(self, rel, data, sets, prior):
+		text = data.decode("utf-8")
+		obj = json.loads(text) if text.strip() else {}
+		by_path = {json.dumps(p["path"]): p for p in (prior or [])}
+		# undo in reverse order, so a parent made by a later set (none today) is handled after its children
+		for s in reversed(sets):
+			p = by_path.get(json.dumps(s["path"]))
+			if p is None:
+				if "before" not in s:
+					del_path(obj, s["path"])
+				else:
+					set_path(obj, s["path"], copy.deepcopy(s["before"]))
+			elif p["existed"]:
+				set_path(obj, s["path"], copy.deepcopy(p["value"]))
+			else:
+				del_path(obj, s["path"])
+		return dump_json(obj, text).encode("utf-8")
+
+	# ---- state ----
+
+	def file_state(self, rel, data):
+		text = data.decode("utf-8", errors="replace")
+		if rel == COMPOSE:
+			if COMPOSE_NEW_COMMAND in text:
+				return "cut over"
+			return "before" if COMPOSE_OLD_COMMAND in text else "unknown"
+		if rel == SETUP:
+			if SETUP_MARK in text:
+				return "cut over"
+			return "before" if all(o in text for o, _ in SETUP_EDITS) else "unknown"
+		try:
+			obj = json.loads(text) if text.strip() else {}
+		except ValueError:
+			return "unknown"
+		if rel == EQEMU:
+			# the switch and the pool: Spire may rewrite web-admin.launcher's state keys itself
+			keys = [s for s in self.t["eqemu_config.json"] if s["path"] in (["spire", "launcher_start"], ["server", "zones", "ports"])]
+			return "cut over" if all(get_path(obj, s["path"]) == s["value"] for s in keys) else "before"
+		if rel == HAILSTORM:
+			return "cut over" if isinstance(obj, dict) and "node" in obj else "before"
+		return "unknown"
+
+	def read_all(self):
+		out = {}
+		for rel in FILES:
+			p = self.path(rel)
+			if not os.path.isfile(p):
+				raise Refused(f"{p} is missing")
+			out[rel] = read_bytes(p)
+		return out
+
+	def states(self, files):
+		return {rel: self.file_state(rel, files[rel]) for rel in FILES}
+
+	def forward_all(self, files):
+		eqemu_obj = json.loads(files[EQEMU].decode("utf-8"))
+		addrs = self.addrs(eqemu_obj)
+		new, prior = {}, {}
+		new[COMPOSE] = self.forward_text(COMPOSE, files[COMPOSE], COMPOSE_EDITS)
+		new[SETUP] = self.forward_text(SETUP, files[SETUP], self.setup_edits())
+		new[EQEMU], prior[EQEMU] = self.forward_json(EQEMU, files[EQEMU], self.t["eqemu_config.json"], addrs)
+		new[HAILSTORM], prior[HAILSTORM] = self.forward_json(HAILSTORM, files[HAILSTORM], self.t["hailstorm.json"], addrs)
+		return new, prior
+
+	def reverse_all(self, files, prior, states):
+		"""Undoes the cutover's changes in every file that is cut over; a file still in today's state stays."""
+		back = dict(files)
+		prior = prior or {}
+		if states[COMPOSE] == "cut over":
+			back[COMPOSE] = self.reverse_text(COMPOSE, files[COMPOSE], COMPOSE_EDITS)
+		if states[SETUP] == "cut over":
+			back[SETUP] = self.reverse_text(SETUP, files[SETUP], self.setup_edits())
+		if states[EQEMU] == "cut over":
+			back[EQEMU] = self.reverse_json(EQEMU, files[EQEMU], self.t["eqemu_config.json"], prior.get(EQEMU))
+		if states[HAILSTORM] == "cut over":
+			back[HAILSTORM] = self.reverse_json(HAILSTORM, files[HAILSTORM], self.t["hailstorm.json"], prior.get(HAILSTORM))
+		return back
+
+	# ---- the saved copy ----
+
+	def load_saved(self):
+		d = self.save_dir()
+		man_p = os.path.join(d, "manifest.json")
+		if not os.path.isfile(man_p):
+			return None
+		with open(man_p, encoding="utf-8") as f:
+			man = json.load(f)
+		saved = {}
+		for rel in FILES:
+			p = os.path.join(d, rel.replace("/", "__"))
+			if not os.path.isfile(p):
+				raise Refused(f"the saved copy is incomplete: {p} is missing")
+			data = read_bytes(p)
+			if hashlib.sha256(data).hexdigest() != man["files"][rel]["sha256"]:
+				raise Refused(f"the saved copy of {rel} ({p}) does not match its manifest")
+			saved[rel] = data
+		return man, saved
+
+	def save(self, files, prior):
+		d = self.save_dir()
+		os.makedirs(d, mode=0o700, exist_ok=True)
+		os.chmod(os.path.dirname(d), 0o700)
+		os.chmod(d, 0o700)
+		man = {"saved_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "files": {}, "prior": prior}
+		for rel in FILES:
+			p = os.path.join(d, rel.replace("/", "__"))
+			write_keep_mode(p, files[rel], 0o600)
+			man["files"][rel] = {"sha256": hashlib.sha256(files[rel]).hexdigest(),
+			                     "mode": os.stat(self.path(rel)).st_mode & 0o7777}
+		write_keep_mode(os.path.join(d, "manifest.json"), (json.dumps(man, indent=2) + "\n").encode(), 0o600)
+
+	# ---- checks ----
+
+	def bin_dir(self):
+		"""runtime/bin on the host: it links to /src/... in the container, which is the server checkout beside TS."""
+		link = self.path("runtime/bin")
+		target = os.readlink(link) if os.path.islink(link) else link
+		if target.startswith("/src/") or target == "/src":
+			parent = os.path.dirname(self.ts)
+			source = os.path.join(parent, "hailstone-server")
+			if not os.path.isdir(source):  # Existing installations use the original checkout name.
+				source = os.path.join(parent, "eqemu")
+			target = os.path.join(source, target[len("/src/"):])
+		elif not os.path.isabs(target):
+			target = os.path.join(self.path("runtime"), target)
+		return target
+
+	def check(self, files, quiet=False):
+		problems = []
+		st = self.states(files)
+		if st[COMPOSE] != "before":
+			problems.append(f"{COMPOSE}: the server's command is not today's Spire command ({st[COMPOSE]})")
+		if st[SETUP] != "before":
+			problems.append(f"{SETUP}: not today's ({st[SETUP]})")
+		try:
+			self.forward_all(files)
+		except (Refused, ValueError) as e:
+			problems.append(str(e))
+		hs = json.loads(files[HAILSTORM].decode("utf-8") or "{}")
+		if isinstance(hs, dict) and "node" in hs:
+			problems.append(f"{HAILSTORM} already has a node block")
+		bd = self.bin_dir()
+		for b in ["hs-node", "world", "zonehost", "zone", "hs-control", "hsctl", "loginserver", "ucs"]:
+			if not os.access(os.path.join(bd, b), os.X_OK):
+				problems.append(f"no {b} in {bd} (runtime/bin): build it before the cutover")
+		if not os.access(self.path("runtime/spire"), os.X_OK):
+			problems.append("no runtime/spire")
+		if not quiet:
+			for p in problems:
+				print(f"FAIL: {p}")
+			if not problems:
+				print(f"PASS: today's setup, binaries in {bd}; apply can run")
+		return problems
+
+
+# ---- docker ----
+
+def compose(ts, *args):
+	cmd = ["docker", "compose", *args]
+	print("$ " + " ".join(cmd), flush=True)
+	r = subprocess.run(cmd, cwd=ts)
+	if r.returncode != 0:
+		raise Refused(f"{' '.join(cmd)} failed ({r.returncode})")
+
+
+def server_running(ts):
+	"""Whether the server container runs (`docker compose ps -q server` lists running containers only)."""
+	try:
+		r = subprocess.run(["docker", "compose", "ps", "-q", "server"], cwd=ts, capture_output=True, text=True)
+	except OSError as e:
+		raise Refused(f"cannot tell whether the server container runs (docker: {e}): use --restart")
+	if r.returncode != 0:
+		raise Refused(f"cannot tell whether the server container runs (`docker compose ps -q server` failed "
+		              f"({r.returncode}): {r.stderr.strip()[:200]}): use --restart")
+	return bool(r.stdout.strip())
+
+
+def require_stopped(c, args):
+	"""Without --restart the files are written only while the container is stopped: a running Spire writes its
+	eqemu_config.json back as it stops (launcher_start and the old port pool over the new values), and the old
+	container's command would run until the next `up -d` anyway."""
+	if args.restart:
+		return
+	if server_running(c.ts):
+		raise Refused("the server container is running: use --restart (stop, write, up -d), or `docker compose stop "
+		              "server` in the test-server folder first; nothing written")
+
+
+def write_files(c, new, modes=None):
+	for rel in FILES:
+		write_keep_mode(c.path(rel), new[rel], (modes or {}).get(rel))
+		print(f"wrote {rel}")
+
+
+def restart_around(c, args, fn):
+	if args.restart:
+		# stop first, so nothing (Spire rewrites eqemu_config.json) writes a file between this write and the start
+		compose(c.ts, "stop", "server")
+		try:
+			fn()
+		finally:
+			# written or not (a refusal writes nothing), the server is started again with the files on disk
+			compose(c.ts, "up", "-d", "--no-deps", "server")
+			compose(c.ts, "ps", "server")
+		return
+	fn()
+	print("the container is stopped: `docker compose up -d --no-deps server` in the test-server folder starts it with these files")
+
+
+# ---- commands ----
+
+def cmd_status(c, args):
+	files = c.read_all()
+	st = c.states(files)
+	for rel in FILES:
+		print(f"{rel:28} {st[rel]}")
+	saved = c.load_saved()
+	print(f"saved copy: {c.save_dir() + ' (' + saved[0]['saved_at'] + ')' if saved else 'none'}")
+	vals = set(st.values())
+	print("state:", "cut over" if vals == {"cut over"} else "before" if vals == {"before"} else "mixed")
+	return 0 if len(vals) == 1 and "unknown" not in vals else 1
+
+
+def cmd_check(c, args):
+	return 1 if c.check(c.read_all()) else 0
+
+
+def cmd_diff(c, args):
+	files = c.read_all()
+	if args.back:
+		new = plan_back(c, files, args)
+		label = "way back"
+	else:
+		new, _ = c.forward_all(files)
+		label = "cut over"
+	out = "".join(udiff(rel, files[rel], new[rel], "now", label) for rel in FILES)
+	print(out if out else "no change")
+	return 0
+
+
+def cmd_apply(c, args):
+	files = c.read_all()
+	st = c.states(files)
+	if set(st.values()) == {"cut over"}:
+		print("already cut over: nothing to do")
+		return 0
+	problems = c.check(files, quiet=True)
+	if problems:
+		for p in problems:
+			print(f"FAIL: {p}")
+		raise Refused("not applied")
+	require_stopped(c, args)
+	new, prior = c.forward_all(files)
+	sys.stdout.write("".join(udiff(rel, files[rel], new[rel], "now", "cut over") for rel in FILES))
+
+	def go():
+		# the files may have changed during `compose stop` (Spire writes eqemu_config.json): read them again
+		again = c.read_all()
+		new2, prior2 = c.forward_all(again)
+		c.save(again, prior2)
+		print(f"saved today's files in {c.save_dir()}")
+		write_files(c, new2)
+	restart_around(c, args, go)
+	print("cut over: hs-node runs the server at the next start of the container")
+	return 0
+
+
+def plan_back(c, files, args, show=True):
+	st = c.states(files)
+	if set(st.values()) == {"before"}:
+		return dict(files)
+	if "unknown" in st.values():
+		raise Refused("a file is in neither state: " + ", ".join(f"{r} ({s})" for r, s in st.items() if s == "unknown"))
+	saved = c.load_saved()
+	prior = saved[0]["prior"] if saved else None
+	undone = c.reverse_all(files, prior, st)
+	if args.from_current:
+		return undone
+	if not saved:
+		raise Refused(f"no saved copy in {c.save_dir()}: use --from-current (undoes the cutover's changes in the "
+		              "files as they are now, with today's values from cutover.json where none was saved)")
+	saved_files = saved[1]
+	later = []
+	for rel in FILES:
+		a, b = saved_files[rel], undone[rel]
+		same = (json.loads(a) == json.loads(b)) if rel.endswith(".json") else a == b
+		if not same:
+			later.append(rel)
+	if later and not args.discard:
+		if show:
+			print("changed after the cutover (the saved copy would lose this):")
+			sys.stdout.write("".join(udiff(rel, saved_files[rel], undone[rel], "saved", "now-undone") for rel in later))
+		raise Refused("not restored: --from-current keeps these changes and undoes only the cutover's; --discard "
+		              "restores the saved files anyway")
+	return dict(saved_files)
+
+
+def cmd_back(c, args):
+	files = c.read_all()
+	if set(c.states(files).values()) == {"before"}:
+		print("not cut over: nothing to do")
+		return 0
+	new = plan_back(c, files, args)
+	require_stopped(c, args)
+	sys.stdout.write("".join(udiff(rel, files[rel], new[rel], "now", "way back") for rel in FILES))
+	saved = c.load_saved()
+	modes = {rel: saved[0]["files"][rel]["mode"] for rel in FILES} if saved and not args.from_current else None
+
+	def go():
+		again = c.read_all()
+		new2 = plan_back(c, again, args, show=False)
+		write_files(c, new2, modes)
+	restart_around(c, args, go)
+	print("way back: Spire's launcher runs the server at the next start of the container")
+	return 0
+
+
+def main():
+	root = os.path.realpath(os.path.join(HERE, "..", "..", ".."))
+	m = re.match(r"(.*)/\.worktrees/[^/]+$", root)
+	if m:
+		root = m.group(1)
+	default_ts = os.path.join(os.path.dirname(root), "test-server")
+	p = argparse.ArgumentParser(prog="hs-cutover", description=__doc__.split("\n")[0])
+	p.add_argument("command", choices=["status", "check", "diff", "apply", "back"])
+	p.add_argument("--dir", default=os.environ.get("HS_TEST_SERVER", default_ts), help="the test-server folder")
+	p.add_argument("--restart", action="store_true",
+	               help="stop the server container, write, start it again (without it: only while it is stopped)")
+	p.add_argument("--back", action="store_true", help="diff: the way back's changes")
+	p.add_argument("--from-current", action="store_true", help="back: undo the cutover's changes only")
+	p.add_argument("--discard", action="store_true", help="back: restore the saved files even over later changes")
+	args = p.parse_args()
+	if args.from_current and args.discard:
+		die_usage("--from-current and --discard exclude each other")
+	if not os.path.isdir(args.dir):
+		die_usage(f"no test-server folder at {args.dir} (--dir)")
+	c = Cutover(args.dir)
+	try:
+		return {"status": cmd_status, "check": cmd_check, "diff": cmd_diff, "apply": cmd_apply,
+		        "back": cmd_back}[args.command](c, args)
+	except Refused as e:
+		print(f"hs-cutover: {e}", file=sys.stderr)
+		return 1
+
+
+if __name__ == "__main__":
+	sys.exit(main())

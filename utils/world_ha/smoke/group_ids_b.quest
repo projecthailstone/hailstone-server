@@ -1,0 +1,10 @@
+# Group ids across a world restart, live (slice W5-2): B, who accepts A's invite. See group_ids_a.quest.
+stop-on-fail
+zone qeytoqrg
+group-wait-invite
+group-answer yes
+wait 5
+expect-group-member %A%
+# A leaves at about T0+80; leave too in case the group did not disband.
+wait 45
+group-leave

@@ -1,0 +1,17 @@
+# Client resume, slice C5-4b (client-resume.md 7.3 A1, 7.4, 7.5): S, the player that resumes. With bit 3 granted and
+# an offer held, S invites W (reconnect_watch.quest) to a group, marks its spawn table, then says hello on a new
+# session with its newest token while its game session is still up: case A1. The zone moves S's Client onto the
+# hello's session (accepted, the resync bracket, a fresh offer) and closes the game session, which ends this run (no
+# resume engine before CR3, C5-4c). reconnect.sh checks the zone's lines. Played by playprobe (--quest), a GM of
+# status 255.
+zone @ZONE@
+goto @X@ @Y@ @Z@
+resume status granted
+resume status offered
+wait 8
+group-invite @W@
+wait 4
+expect-group-member @W@
+spawn-dump
+hello newest to owner expect accepted
+expect-link-death 0 20

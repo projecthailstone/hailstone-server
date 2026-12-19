@@ -1,0 +1,26 @@
+# Quest data, live (docs/server/quest-data.md): drafts are not seen until applied; applied data runs; Lua stays
+# After data_warm.quest and `data_probe.py v1 QUESTS | mariadb <content db>` (drafts and stubs written, not applied).
+stop-on-fail
+zone qeynos2
+hail Aenia_Ghenson
+expect-chat daughter of Dranom
+say #content apply
+wait 10
+say #reload quest global
+wait 5
+hail Aenia_Ghenson
+expect-chat (data v1)
+ask Aenia_Ghenson boyfriend
+expect-chat Behroe Dlexon
+ask Aenia_Ghenson oh glistening crimson rose, you would be such a catch. oh beautiful thornless rose, your essence has no match
+expect-item 18027
+zone qeynos
+hail Captain_Tillin
+expect-chat (data v1)
+say #si 13915
+give Captain_Tillin 13915
+expect-chat One less gnoll
+expect-item 10070
+say #si 13005
+give Captain_Tillin 13005
+expect-item 13005

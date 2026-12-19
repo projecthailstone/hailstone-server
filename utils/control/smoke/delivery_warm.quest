@@ -1,0 +1,7 @@
+# hs-control slice M4b, delivery.sh step 1: the zone loads v1 of the probe script while it is live. Zones read a
+# script's body from quest_scripts when they first load it, so a zone that had not loaded it before v2's held
+# publish would read v2 at once; delivery.quest checks a zone that holds v1 keeps it until the delivery.
+zone @ZONE@
+say controltest
+wait 3
+expect-chat Control test one

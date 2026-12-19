@@ -1,0 +1,484 @@
+#!/usr/bin/env bash
+# hs-release: make a release, releases/<sha40>/ (docs/server/hot-patch-ops.md 3.1-3.5, slice D5-1). Run it in the
+# build container (the test server's hailstorm-server today):
+#
+#   hs-release [--key <file|->] [--keep-build] <ref>
+#       a release of a commit: git archive of <ref>, each submodule at the revision the commit records, vcpkg
+#       packages per manifest hash, a build with HAILSTORM_BUILD_ID=<sha40>, debug info split off, release.json,
+#       SHA256SUMS, signed. Refused when the release (or a .partial of it) is there already.
+#   hs-release --from-worktree <worktree> [--key <file|->]
+#       packages a worktree's current build (no new build) as the release of its HEAD. Refused when the worktree has
+#       local changes or its build is not of HEAD (build id): a release is a commit. The fast path for test servers.
+#   hs-release --dev <worktree> [--key <file|->]
+#       the same for a worktree with local changes: releases/<sha40>-dev-<UTC stamp>/, release.json "dev": true.
+#       Supervisors refuse dev releases unless deploy.allow_dev is set (test server).
+#   hs-release --finish <name> --key <file|->
+#       signs a release left unsigned (releases/<name>.partial) and puts it in place.
+#
+# The key: "-" reads the server release key's secret half from standard input, so it never has to be stored on the
+# server (the owner keeps it off the server; docs/server/runbook-release-key.md). Without --key the release is left
+# complete but unsigned in releases/<name>.partial, and the command to finish it is printed.
+#
+# Environment: HS_SRC (/src: the repository), HS_SERVER (/server), HS_RELEASES ($HS_SERVER/releases),
+# HS_BUILD_CACHE ($HS_SERVER/build-cache), BUILD_JOBS (8), HS_RELEASE_PUB (the public key a signed release is checked
+# against; default the supervisors' key, hailstorm.json deploy.release_key (relative to $HS_SERVER), else
+# $HS_SERVER/release.pub when there is one; "none" skips the check), HS_VCPKG_EXE (the vcpkg tool; default
+# $HS_SRC/submodules/vcpkg/vcpkg). Test hooks (utils/release/test-hs-release.sh): HS_RELEASE_BUILD=<command> runs
+# `<command> <src> <build>` instead of configure and build; HS_RELEASE_SKIP_VCPKG=1 skips the vcpkg install;
+# HS_RELEASE_TOOL=<path> uses that hs-release-tool instead of the release's own.
+set -euo pipefail
+umask 022
+
+HS_SRC=${HS_SRC:-/src}
+HS_SERVER=${HS_SERVER:-/server}
+HS_RELEASES=${HS_RELEASES:-$HS_SERVER/releases}
+HS_BUILD_CACHE=${HS_BUILD_CACHE:-$HS_SERVER/build-cache}
+BUILD_JOBS=${BUILD_JOBS:-8}
+
+die() { echo "hs-release: $*" >&2; exit 1; }
+log() { echo "hs-release: $*" >&2; }
+usage() { sed -n '2,30p' "$0" >&2; exit 2; }
+
+# The binaries a release holds (3.1). The first group must be there; the rest are packaged when built. Every one must
+# carry its build's marker string "HS_BUILD_ID=<id>" (common/hs_build_id.cpp): a required binary without it stops the
+# release, an optional one is left out (a stale copy from an older build, such as quest_runner_constants, which is not
+# part of `all`).
+REQUIRED_BINS=(world zone loginserver ucs hs-control hsctl hs-release-tool)
+OPTIONAL_BINS=(hs-node shared_memory export_client_files import_client_files quest_runner_lua quest_runner_constants)
+BUILD_TARGETS=(world zone loginserver ucs hs-control hsctl hs-release-tool shared_memory export_client_files
+	import_client_files quest_runner_lua)
+
+# Submodules a release build needs as a git checkout rather than a plain tree: vcpkg resolves vcpkg.json's
+# builtin-baseline with `git show <baseline>:versions/baseline.json` in its root's git directory.
+GIT_CHECKOUT_SUBMODULES=(submodules/vcpkg)
+
+mode=ref key="" keep_build=0 ref="" worktree="" finish="" unsigned=0
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--key) [ $# -ge 2 ] || usage; key=$2; shift 2 ;;
+		--keep-build) keep_build=1; shift ;;
+		--from-worktree) [ $# -ge 2 ] || usage; mode=worktree; worktree=$2; shift 2 ;;
+		--dev) [ $# -ge 2 ] || usage; mode=dev; worktree=$2; shift 2 ;;
+		--finish) [ $# -ge 2 ] || usage; mode=finish; finish=$2; shift 2 ;;
+		-h|--help) usage ;;
+		-*) usage ;;
+		*) [ -z "$ref" ] || usage; ref=$1; shift ;;
+	esac
+done
+[ "$mode" = ref ] && [ -z "$ref" ] && usage
+[ "$mode" != ref ] && [ -n "$ref" ] && usage
+[ "$mode" = finish ] && [ -z "$key" ] && die "--finish needs --key"
+
+# The secret key, read once (standard input can be read only once): kept in this shell's memory only.
+secret=""
+if [ -n "$key" ]; then
+	if [ "$key" = - ]; then
+		secret=$(cat)
+	else
+		[ -r "$key" ] || die "cannot read the key file $key"
+		secret=$(cat "$key")
+	fi
+	[[ "$secret" =~ ^[[:space:]]*[0-9a-fA-F]{128}[[:space:]]*$ ]] || die "the key is not a secret key (128 hex digits)"
+fi
+
+mkdir -p "$HS_RELEASES"
+
+# git on a worktree. In the container a worktree's .git file names the host's path; its metadata is under
+# $HS_SRC/.git/worktrees/<name>, which is mounted (read-only is enough).
+wt_git() {
+	local wt=$1; shift
+	if git -C "$wt" rev-parse --git-dir >/dev/null 2>&1; then
+		git -C "$wt" "$@"
+	else
+		local gd
+		gd=$(sed -n 's/^gitdir: //p' "$wt/.git" 2>/dev/null)
+		[ -n "$gd" ] || die "$wt is not a git worktree"
+		gd="$HS_SRC/.git/${gd##*/.git/}"
+		git --git-dir="$gd" --work-tree="$wt" "$@"
+	fi
+}
+
+# The release tool to run: the one in the release being made (so release.json's constants are its build's).
+tool_of() {
+	if [ -n "${HS_RELEASE_TOOL:-}" ]; then echo "$HS_RELEASE_TOOL"; else echo "$1/bin/hs-release-tool"; fi
+}
+
+# The public key a signed release must match (the supervisors' key, so a release they would refuse is never put in
+# place): HS_RELEASE_PUB, else hailstorm.json deploy.release_key (relative to $HS_SERVER), else $HS_SERVER/release.pub
+# when there is one. Prints nothing when there is none to check against.
+release_pub() {
+	local want=${HS_RELEASE_PUB:-} cfg=$HS_SERVER/hailstorm.json
+	if [ -z "$want" ] && [ -f "$cfg" ]; then
+		want=$(jq -r '.deploy.release_key // empty' "$cfg") || die "cannot read $cfg"
+		if [ -n "$want" ]; then
+			case "$want" in /*) ;; *) want=$HS_SERVER/$want ;; esac
+			[ -f "$want" ] || die "$cfg deploy.release_key names $want, which is not there"
+		fi
+	fi
+	if [ -z "$want" ] && [ -f "$HS_SERVER/release.pub" ]; then want="$HS_SERVER/release.pub"; fi
+	[ "$want" = none ] && want="" # a throwaway test key on a server that has the real release.pub
+	echo "$want"
+}
+
+# ---- finish: sign, check, lock down, put in place --------------------------------------------------------------
+# Never call it as the left side of || or && (bash turns set -e off in there): every step dies on its own, and an
+# unsigned release sets unsigned=1 instead of returning a status.
+finish_release() {
+	local partial=$1 name=$2 tool pub want want_hex
+	tool=$(tool_of "$partial")
+	[ -d "$partial" ] || die "no $partial"
+	[ -e "$HS_RELEASES/$name" ] && die "release $name is there already"
+	if [ -z "$secret" ]; then
+		log "release $name is complete but unsigned: $partial"
+		log "finish it with: hs-release --finish $name --key -   (the secret key on standard input)"
+		unsigned=1
+		return 0
+	fi
+	chmod -R u+w "$partial" || die "cannot make $partial writable"
+	"$tool" sign - "$partial" <<<"$secret" >&2 || die "signing failed"
+	pub=$("$tool" public - <<<"$secret") || die "cannot derive the public key"
+	want=$(release_pub) || exit 1
+	if [ -n "$want" ]; then
+		want_hex=$(tr -d '[:space:]' < "$want") || die "cannot read $want"
+		[ "$want_hex" = "$pub" ] || die "the key is not the one in $want (signed with $pub): nothing put in place"
+	fi
+	"$tool" verify "$pub" "$partial" --any-name >&2 || die "the release does not verify"
+	# never changed again: files 0444, programs and folders 0555
+	find "$partial" -type f -exec chmod 0444 {} + || die "chmod failed in $partial"
+	find "$partial/bin" -type f -exec chmod 0555 {} + || die "chmod failed in $partial/bin"
+	if [ -d "$partial/tools" ]; then
+		find "$partial/tools" -type f \( -name '*.py' -o -name '*.sh' \) -exec chmod 0555 {} + ||
+			die "chmod failed in $partial/tools"
+	fi
+	find "$partial" -type d -exec chmod 0555 {} + || die "chmod failed in $partial"
+	mv -T "$partial" "$HS_RELEASES/$name" || die "cannot put $partial in place as $HS_RELEASES/$name (left as it is)"
+	log "release $name is in place: $HS_RELEASES/$name"
+	echo "$HS_RELEASES/$name"
+}
+
+# exit status: 0 in place, 3 complete but unsigned (.partial), anything else failed
+finish_and_exit() {
+	finish_release "$@"
+	[ "$unsigned" = 1 ] && exit 3
+	exit 0
+}
+
+if [ "$mode" = finish ]; then
+	name=${finish%.partial}
+	name=${name##*/}
+	finish_and_exit "$HS_RELEASES/$name.partial" "$name"
+fi
+
+# ---- the per-build files: opcode and patch files (3.1) ---------------------------------------------------------
+# Every file under utils/patches/ and every loginserver/login_util/*.conf goes in assets/; anything there that this
+# script does not know where to put stops the release, so a new per-build file is never left out silently.
+copy_assets() {
+	local src=$1 out=$2 f base
+	mkdir -p "$out/assets/patches" "$out/assets/opcodes"
+	[ -d "$src/utils/patches" ] || die "no utils/patches in $src"
+	for f in "$src"/utils/patches/* "$src"/utils/patches/.[!.]*; do
+		[ -e "$f" ] || continue
+		base=${f##*/}
+		case "$base" in
+			patch_*.conf) cp -p "$f" "$out/assets/patches/$base" ;;
+			*.conf) cp -p "$f" "$out/assets/opcodes/$base" ;;
+			*) die "utils/patches/$base is a file hs-release does not package: add it to copy_assets in utils/release/hs-release" ;;
+		esac
+	done
+	for f in "$src"/loginserver/login_util/*.conf; do
+		[ -e "$f" ] || continue
+		cp -p "$f" "$out/assets/opcodes/${f##*/}"
+	done
+	log "assets: $(ls "$out/assets/patches" | tr '\n' ' ')/ $(ls "$out/assets/opcodes" | tr '\n' ' ')"
+}
+
+# ---- binaries, debug info split off (3.1) ------------------------------------------------------------------------
+# Whether a binary carries "HS_BUILD_ID=<id>" (NUL-terminated in .rodata; ids are [A-Za-z0-9._+-]).
+has_build_id() {
+	local f=$1 id_re n
+	id_re=$(printf '%s' "$2" | sed 's/[.+]/\\&/g')
+	# grep -c reads to the end (grep -q would stop early and fail the pipeline under pipefail)
+	n=$(tr '\0' '\n' < "$f" | grep -caE "HS_BUILD_ID=${id_re}\$" || true)
+	[ "${n:-0}" -gt 0 ]
+}
+
+copy_bins() {
+	local build=$1 out=$2 build_id=$3 b
+	mkdir -p "$out/bin" "$out/debug"
+	for b in "${REQUIRED_BINS[@]}"; do
+		[ -f "$build/bin/$b" ] || die "the build has no bin/$b"
+		has_build_id "$build/bin/$b" "$build_id" ||
+			die "bin/$b is not of build [$build_id] (a stale binary: build every target, hst-build-wt <wt> all, first)"
+		cp -p "$build/bin/$b" "$out/bin/$b"
+	done
+	for b in "${OPTIONAL_BINS[@]}"; do
+		[ -f "$build/bin/$b" ] || continue
+		if has_build_id "$build/bin/$b" "$build_id"; then
+			cp -p "$build/bin/$b" "$out/bin/$b"
+		else
+			log "bin/$b is not of build [$build_id] (left over from an older build): left out"
+		fi
+	done
+	if [ -d "$build/bin/hs-control-web" ]; then
+		jq -e --arg id "$build_id" '.build == $id and (.files | has("index.html"))' \
+			"$build/bin/hs-control-web/manifest.json" >/dev/null ||
+			die "missing or stale GUI manifest for [$build_id]: rebuild hs_control_web"
+		cp -a "$build/bin/hs-control-web" "$out/web"
+	else
+		log "no hs-control-web in the build: the release has no GUI"
+	fi
+	if [ -d "$build/tools/quest-runner" ]; then
+		mkdir -p "$out/tools"
+		cp -a "$build/tools/quest-runner" "$out/tools/quest-runner"
+	fi
+	split_debug "$out"
+	# bin/zonehost: the zone executable under a second name (zone-hosts.md 7.2; H5-8 starts hosts from
+	# releases/<sha>/bin/zonehost). A hard link, after the debug split: a release holds plain files only
+	ln "$out/bin/zone" "$out/bin/zonehost"
+}
+
+split_debug() {
+	local out=$1 f b id
+	for f in "$out"/bin/*; do
+		[ -f "$f" ] || continue
+		[ "$(head -c 4 "$f" | od -An -c | tr -d ' ')" = '177ELF' ] || continue
+		b=${f##*/}
+		chmod u+w "$f"
+		objcopy --only-keep-debug "$f" "$out/debug/$b.debug"
+		strip --strip-debug "$f"
+		(cd "$out/debug" && objcopy --add-gnu-debuglink="$b.debug" "$f")
+		# gdb finds it by build id: set debug-file-directory to <release>/debug
+		id=$(readelf -n "$f" 2>/dev/null | awk '/Build ID/ {print $3; exit}')
+		if [ -n "$id" ]; then
+			mkdir -p "$out/debug/.build-id/${id:0:2}"
+			ln "$out/debug/$b.debug" "$out/debug/.build-id/${id:0:2}/${id:2}.debug"
+		fi
+	done
+}
+
+# zone --state-caps (zone-state.md 5.3, R-S2), once the zone answers it; {} until then
+zone_state_caps() {
+	local out=$1 file=$2
+	if grep -qa -- '--state-caps' "$out/bin/zone" 2>/dev/null; then
+		(cd "$out" && timeout 60 ./bin/zone --state-caps) > "$file" || die "zone --state-caps failed"
+	else
+		echo '{}' > "$file"
+	fi
+}
+
+# The parent release's db versions (custom_newest, server, bots): release.json "migrations" lists what came after
+# them (upstream and bots entries as offline unless marked expand, owner answer 4.36; D5-3a).
+since_db() {
+	local cur="$HS_SERVER/current/release.json"
+	if [ -f "$cur" ]; then
+		jq -r ".db.$1 // -1" "$cur"
+	else
+		echo -1
+	fi
+}
+
+# ---- release.json, SHA256SUMS ------------------------------------------------------------------------------------
+# The migration linter's verdict on the release's source (hot-patch-ops.md 4.7 DB row, 5.3), as JSON: the deploy plan
+# refuses a release whose new migrations were not linted and passed (a release from a worktree never went through CI).
+# {"passed": bool|null, "entries": n, "findings": n, "tool": "migration_lint.py"}; passed null: the linter could not run.
+lint_json() { # <source dir>
+	local src=$1 res
+	if [ ! -f "$src/utils/scripts/migration_lint.py" ] || ! command -v python3 >/dev/null; then
+		jq -n -c '{passed: null, error: "migration_lint.py or python3 missing", tool: "migration_lint.py"}'
+		return
+	fi
+	# exit 1 means findings; the JSON is printed either way
+	res=$(python3 "$src/utils/scripts/migration_lint.py" lint --root "$src" --track all --json 2>/dev/null) || true
+	if [ -n "$res" ] && res=$(echo "$res" | jq -c '{passed, entries, findings: (.findings | length),
+		failing: ([.findings[] | select((.allowed // "") == "")] | length), tool: "migration_lint.py --track all"}' 2>/dev/null) &&
+		[ -n "$res" ]; then
+		echo "$res"
+	else
+		jq -n -c '{passed: null, error: "migration_lint.py gave no verdict", tool: "migration_lint.py"}'
+	fi
+}
+
+write_manifest() {
+	local out=$1 sha=$2 dev=$3 subs=$4 vcpkg=$5 src=$6 tool zs lint
+	tool=$(tool_of "$out")
+	zs=$(mktemp)
+	zone_state_caps "$out" "$zs"
+	local args=(manifest "$out" --sha "$sha" --submodules "$subs" --vcpkg "$vcpkg" --zone-state "$zs"
+		--since-custom "$(since_db custom_newest)" --since-server "$(since_db server)" --since-bots "$(since_db bots)")
+	[ "$dev" = 1 ] && args+=(--dev)
+	"$tool" "${args[@]}" >&2 || die "release.json failed"
+	rm -f "$zs"
+	lint=$(lint_json "$src")
+	log "migration linter: $lint"
+	jq --argjson l "$lint" '. + {migration_lint: $l}' "$out/release.json" > "$out/release.json.new" &&
+		mv "$out/release.json.new" "$out/release.json" || die "release.json: cannot add the linter's verdict"
+	"$tool" sums "$out" >&2 || die "SHA256SUMS failed"
+}
+
+# submodules recorded in a commit, as JSON {path: sha}
+submodules_json() { # <git command...>
+	"$@" ls-tree -r "$sha" -- submodules/ | awk '$2 == "commit" {printf "%s\t%s\n", $4, $3}' |
+		jq -Rn '[inputs | split("\t") | {(.[0]): .[1]}] | add // {}'
+}
+
+# ---- a worktree's build ----------------------------------------------------------------------------------------
+if [ "$mode" = worktree ] || [ "$mode" = dev ]; then
+	case "$worktree" in /*) wt=$worktree ;; *) wt=$HS_SRC/.worktrees/$worktree ;; esac
+	[ -d "$wt" ] || die "no worktree at $wt"
+	sha=$(wt_git "$wt" rev-parse HEAD)
+	dirty=$(wt_git "$wt" status --porcelain --untracked-files=no --ignore-submodules=all)
+	# per-build files copy_assets would package that git does not track (untracked or ignored) count as local changes
+	dirty+=$(wt_git "$wt" ls-files --others -- utils/patches 'loginserver/login_util/*.conf')
+	build=$wt/build
+	header=$build/generated/common/hs_build.h
+	[ -f "$header" ] || die "$build has no build id ($header): build it first"
+	build_id=$(sed -n 's/^#define HS_BUILD_ID "\(.*\)"$/\1/p' "$header")
+	if [ "$mode" = worktree ]; then
+		[ -z "$dirty" ] || die "$wt has local changes: a release is a commit. Commit them, or make a dev release with --dev $worktree"
+		case "$build_id" in
+			"$sha"|"${sha:0:12}") ;;
+			*) die "the build in $build is [$build_id], not HEAD ${sha:0:12}: rebuild it (hst-build-wt) first" ;;
+		esac
+		name=$sha
+		dev=0
+	else
+		name="$sha-dev-$(date -u +%Y%m%dT%H%M%SZ)"
+		dev=1
+	fi
+	[ -e "$HS_RELEASES/$name" ] && die "release $name is there already"
+	[ -e "$HS_RELEASES/$name.partial" ] && die "$HS_RELEASES/$name.partial is there: finish it (--finish) or remove it"
+	out=$HS_RELEASES/$name.partial
+	log "release $name from the build in $build (build id $build_id)"
+	mkdir -p "$out"
+	trap 'log "failed: $out left for a look; remove it before trying again"' ERR
+	subs=$(mktemp) vc=$(mktemp)
+	submodules_json wt_git "$wt" > "$subs"
+	jq -n --arg h "$(cat "$wt/vcpkg.json" | sha256sum | cut -c1-16)" '{manifest_hash: $h, installed: "worktree build (VCPKG_INSTALLED_DIR of hst-build-wt)"}' > "$vc"
+	copy_bins "$build" "$out" "$build_id"
+	copy_assets "$wt" "$out"
+	write_manifest "$out" "$sha" "$dev" "$subs" "$vc" "$wt"
+	rm -f "$subs" "$vc"
+	trap - ERR
+	finish_and_exit "$out" "$name"
+fi
+
+# ---- a release of a commit ---------------------------------------------------------------------------------------
+sha=$(git -C "$HS_SRC" rev-parse --verify --quiet "$ref^{commit}") || die "no commit $ref in $HS_SRC"
+name=$sha
+[ -e "$HS_RELEASES/$name" ] && die "release $name is there already"
+[ -e "$HS_RELEASES/$name.partial" ] && die "$HS_RELEASES/$name.partial is there: finish it (--finish) or remove it"
+
+work=$HS_BUILD_CACHE/$sha
+src=$work/src
+build=$src/build
+out=$HS_RELEASES/$name.partial
+blog=$work/build.log
+rm -rf "$work"
+mkdir -p "$src" "$out"
+trap 'log "failed: see $blog; $out left for a look, remove it before trying again"' ERR
+exec 3>&2
+exec 2> >(tee -a "$blog" >&3)
+log "release $sha ($ref), building in $work"
+
+# 2. the tree at the commit, without submodules ...
+git -C "$HS_SRC" archive "$sha" | tar -x -C "$src"
+# ... then each submodule at the revision the commit records, from a local mirror (made from the main checkout's
+# submodule when it is a usable repository, else from .gitmodules' URL; fetched when the revision is missing)
+mkdir -p "$HS_BUILD_CACHE/mirrors"
+while IFS=$'\t' read -r path rev; do
+	[ -n "$path" ] || continue
+	mname=${path##*/}
+	mirror=$HS_BUILD_CACHE/mirrors/$mname.git
+	if [ ! -d "$mirror" ]; then
+		if [ -d "$HS_SRC/$path" ] && [ "$(git -C "$HS_SRC/$path" rev-parse --show-toplevel 2>/dev/null)" = "$(cd "$HS_SRC/$path" && pwd -P)" ]; then
+			git clone --quiet --mirror "$HS_SRC/$path" "$mirror"
+		else
+			url=$(git -C "$HS_SRC" config -f <(git -C "$HS_SRC" show "$sha:.gitmodules") --get "submodule.$path.url") ||
+				die "no URL for submodule $path"
+			git clone --quiet --mirror "$url" "$mirror"
+		fi
+	fi
+	if ! git -C "$mirror" cat-file -e "$rev^{commit}" 2>/dev/null; then
+		log "submodule $path: fetching $rev"
+		git -C "$mirror" fetch --quiet origin || true
+		git -C "$mirror" cat-file -e "$rev^{commit}" 2>/dev/null || die "submodule $path: revision $rev not found"
+	fi
+	if [[ " ${GIT_CHECKOUT_SUBMODULES[*]} " == *" $path "* ]]; then
+		# a git checkout sharing the mirror's objects (its whole history, for vcpkg's baseline)
+		mkdir -p "$(dirname "$src/$path")"
+		rm -rf "$src/$path"
+		git clone --quiet --shared --no-checkout "$mirror" "$src/$path"
+		git -C "$src/$path" -c advice.detachedHead=false checkout --quiet --detach "$rev"
+		log "submodule $path at $rev (git checkout)"
+	else
+		mkdir -p "$src/$path"
+		git -C "$mirror" archive "$rev" | tar -x -C "$src/$path"
+		log "submodule $path at $rev"
+	fi
+done < <(git -C "$HS_SRC" ls-tree -r "$sha" -- submodules/ | awk '$2 == "commit" {printf "%s\t%s\n", $4, $3}')
+subs=$work/submodules.json
+submodules_json git -C "$HS_SRC" > "$subs"
+
+# 3. vcpkg packages, one folder per (vcpkg.json, vcpkg revision), reused by every release with the same pair
+vcpkg_rev=$(jq -r '."submodules/vcpkg" // ""' "$subs")
+manifest_hash=$( (cat "$src/vcpkg.json"; echo "$vcpkg_rev") | sha256sum | cut -c1-16)
+installed=$HS_BUILD_CACHE/vcpkg/$manifest_hash
+if [ "${HS_RELEASE_SKIP_VCPKG:-0}" = 1 ]; then
+	log "vcpkg: skipped (test hook)"
+elif [ -d "$installed" ]; then
+	log "vcpkg: $installed (cached)"
+else
+	vcpkg_exe=${HS_VCPKG_EXE:-$HS_SRC/submodules/vcpkg/vcpkg}
+	[ -x "$vcpkg_exe" ] || die "no vcpkg tool at $vcpkg_exe (HS_VCPKG_EXE)"
+	log "vcpkg: installing into $installed"
+	git -C "$src/submodules/vcpkg" rev-parse --git-dir >/dev/null 2>&1 ||
+		die "$src/submodules/vcpkg is not a git checkout: vcpkg cannot read its builtin-baseline"
+	rm -rf "$installed.partial"
+	mkdir -p "$HS_BUILD_CACHE/vcpkg-downloads"
+	"$vcpkg_exe" install --vcpkg-root="$src/submodules/vcpkg" --x-manifest-root="$src" \
+		--x-install-root="$installed.partial" --downloads-root="$HS_BUILD_CACHE/vcpkg-downloads" \
+		--triplet=x64-linux >&2
+	mv -T "$installed.partial" "$installed"
+fi
+vc=$work/vcpkg.json
+jq -n --arg h "$manifest_hash" --arg i "$installed" '{manifest_hash: $h, installed: $i}' > "$vc"
+
+# 4-5. configure and build
+if [ -n "${HS_RELEASE_BUILD:-}" ]; then
+	log "build: $HS_RELEASE_BUILD (test hook)"
+	$HS_RELEASE_BUILD "$src" "$build" >&2
+else
+	# CCACHE_BASEDIR: every release's sources and vcpkg folder sit at the same relative places, so ccache hits
+	export CCACHE_BASEDIR=$HS_BUILD_CACHE
+	cmake -S "$src" -B "$build" -G Ninja \
+		-DCMAKE_BUILD_TYPE=RelWithDebInfo \
+		-DCMAKE_TOOLCHAIN_FILE="$src/submodules/vcpkg/scripts/buildsystems/vcpkg.cmake" \
+		-DVCPKG_INSTALLED_DIR="$installed" -DVCPKG_MANIFEST_INSTALL=OFF \
+		-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+		-DEQEMU_BUILD_SERVER=ON -DEQEMU_BUILD_LOGIN=ON -DEQEMU_BUILD_LUA=ON -DEQEMU_BUILD_PERL=ON \
+		-DEQEMU_BUILD_CLIENT_FILES=ON -DEQEMU_BUILD_TESTS=OFF -DEQEMU_BUILD_PCH=ON \
+		-DHAILSTORM_BUILD_ID="$sha" >&2
+	targets=("${BUILD_TARGETS[@]}")
+	all_targets=$(ninja -C "$build" -t targets all 2>/dev/null)
+	grep -q '^hs-node:' <<<"$all_targets" && targets+=(hs-node)
+	grep -q '^hs_control_web:' <<<"$all_targets" && targets+=(hs_control_web)
+	nice -n 10 ninja -C "$build" -j"$BUILD_JOBS" "${targets[@]}" >&2
+fi
+built_id=$(sed -n 's/^#define HS_BUILD_ID "\(.*\)"$/\1/p' "$build/generated/common/hs_build.h" 2>/dev/null || true)
+[ "$built_id" = "$sha" ] || die "the build's id is [$built_id], not $sha"
+
+# 6. package, split debug info, release.json, SHA256SUMS, sign, put in place
+copy_bins "$build" "$out" "$sha"
+copy_assets "$src" "$out"
+write_manifest "$out" "$sha" 0 "$subs" "$vc" "$src"
+trap - ERR
+# finish_release dies on any failure (the build folder is then kept); it returns only when the release is in place
+# or left complete but unsigned
+finish_release "$out" "$name"
+# 7. the build folder goes unless asked to keep it (the vcpkg folder and the mirrors stay)
+if [ "$keep_build" = 0 ]; then
+	cp "$blog" "$HS_BUILD_CACHE/$sha.build.log" 2>/dev/null || true
+	rm -rf "$work"
+fi
+[ "$unsigned" = 1 ] && exit 3
+exit 0

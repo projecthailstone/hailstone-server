@@ -1,0 +1,34 @@
+# Zone state, slice S5-5, after zs_pets.quest: the zone booted fresh (no quest NPC; the GM's pet, bot and merc come back
+# with the GM from the player DB, or the bot is spawned again); zone_state/zs_pets_a is loaded into it in place.
+# zs_pets.sh reads the "chat:" lines: the companions before the load, right after it (engaged on the quest NPC again,
+# the NPC's hate list naming them), the bot's spell timer (not reset), each section against the file, verify, and 8 s
+# later (still fighting).
+zone @ZONE@
+wait 8
+say ^botspawn @BOT@
+wait 4
+say zs_pets invul
+wait 2
+expect-chat zs_pets invul done
+say #zonestate pets
+wait 2
+say zs_pets timer
+wait 1
+say #zonestate load zs_pets_a
+wait 4
+expect-chat zonestate load done
+say zs_pets timer
+wait 1
+say #zonestate pets
+wait 2
+say #zonestate combat var zs_pets
+wait 2
+say #zonestate verify
+wait 5
+expect-chat zonestate verify passed
+wait 8
+say #zonestate pets
+wait 2
+say #zonestate combat var zs_pets
+wait 2
+camp

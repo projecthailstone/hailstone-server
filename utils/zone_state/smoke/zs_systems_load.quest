@@ -1,0 +1,29 @@
+# Zone state, slice S5-10, after zs_systems_door.quest: the zone booted fresh (the door back at its content place);
+# zone_state/zs_sys_a is loaded in place and the door is where the quest had put it. zs_systems.sh fills in @ZONE@ and
+# @DOOR@ (the door id the first run moved) and compares the "zs_sys now" lines with the "zs_sys moved" line; @MADE@ is
+# the door id of the door the quest made (gone in the fresh zone, made again by the load: one door of that id, where it
+# was made).
+zone @ZONE@
+wait 8
+say zs_sys where @DOOR@
+wait 2
+expect-chat zs_sys now
+say zs_sys made @MADE@
+wait 2
+expect-chat zs_sys made
+say #zonestate load zs_sys_a
+wait 4
+expect-chat zonestate load done
+say zs_sys where @DOOR@
+wait 2
+expect-chat zs_sys now
+say zs_sys made @MADE@
+wait 2
+expect-chat zs_sys made
+say #zonestate diff zs_sys_a
+wait 3
+expect-chat zonestate diff
+say #zonestate verify
+wait 3
+expect-chat zonestate verify passed
+camp

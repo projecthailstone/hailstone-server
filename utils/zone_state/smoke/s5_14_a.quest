@@ -1,0 +1,24 @@
+# Slice S5-14 live test (docs/server/zone-state.md 13), character A: the one who stays on the first zone process.
+# Played by playprobe (--quest), a GM of status 255; s5_14_routing.sh fills in @ZONE@, @A@, @B@ and @WINDOW@ and reads
+# the "chat:" lines. A stays in @ZONE@ on process 1 for the whole run:
+#  1. A enters @ZONE@ (process 1, the only one, so its owner); the driver sees "zonestate owner: zone server" in this
+#     log and starts process 2 for the same zone, which becomes the owner (it takes the next epoch, S5-13);
+#  2. during the window B enters @ZONE@ (on process 2) and sends A a tell and a signal: neither reaches A, because
+#     world routes A's zone to its owner, process 2, where A is not (a standby is never routed to);
+#  3. the driver stops process 2 before the window ends: the zone has no owner, and process 1 (at the older epoch,
+#     stale) is never promoted: world's last word to it says it is not the owner. (Before S5-13 every epoch was 0 and
+#     process 1 was promoted back; s5_13_owner.sh checks the S5-13 rules with UnitMode 1 and 2.)
+stop-on-fail
+zone @ZONE@
+wait 5
+say #reload quest
+wait 6
+say #zonestate owner
+wait 2
+expect-chat zonestate owner: zone server
+wait @WINDOW@
+# one check for both (a chat check clears the lines it looked at): no tell to A and no signal seen by A
+expect-no-chat s514
+say #zonestate owner
+wait 2
+expect-chat is not the owner

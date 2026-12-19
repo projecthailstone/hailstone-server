@@ -1,0 +1,26 @@
+# On an idle two-host test stack with default fault commands off, enter the
+# test zone first. The copy connection is shared by zones using that backup.
+# Verify the owner and epoch in the two replies, the Down and subsequent Open
+# in the host log and a fresh good HS_COPY report on the backup.
+stop-on-fail
+zone qeytoqrg
+wait 12
+say #zonestate owner
+wait 2
+say #zonestate copy disconnect
+wait 2
+expect-chat needs ZoneState:AllowFaultCommands
+say #rules set ZoneState:AllowFaultCommands true
+wait 2
+say #zonestate copy disconnect
+wait 1
+say #rules set ZoneState:AllowFaultCommands false
+wait 2
+expect-chat copy: disconnect armed
+wait 15
+say #zonestate owner
+wait 2
+say #zonestate copy
+wait 2
+expect-chat copy: stream
+camp

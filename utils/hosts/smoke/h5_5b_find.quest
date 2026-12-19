@@ -1,0 +1,22 @@
+# Slice H5-5b, live (docs/server/zone-hosts.md 3.9, 9 "Off-thread work reads a per-zone global"): /find in @ZF@.
+# The zone works each OP_FindPersonRequest's path on a pool thread (zone/pathing.cpp, an EQ::Task) and answers on its
+# zone thread; h5_5b.sh runs this in two zones of the TSan host at once when a second account is given (USER2), one
+# after the other otherwise. A GM puts an NPC (@FN@) beside the probe and asks for the path five times; any answer
+# with at least one point passes (two: the straight line of a zone without a path map or with Pathing:Find off).
+# Uses playprobe's `find NAME [MIN_POINTS]` (hailstone-client branch zone-resume). Ends in @ZF@.
+stop-on-fail
+zone @ZF@
+say #spawn @FN@ 1 5 0 5000
+wait 2
+find @FN@ 1
+wait 1
+find @FN@ 1
+wait 1
+find @FN@ 1
+wait 1
+find @FN@ 1
+wait 1
+find @FN@ 1
+near @FN@
+say #depop
+wait 2

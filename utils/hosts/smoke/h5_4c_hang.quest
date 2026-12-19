@@ -1,0 +1,7 @@
+# Slice H5-4c, live: `#zonestate hang` spins the zone thread of @ZONE@ in game code until the process ends. The host's
+# watchdog reports zone.stuck at 10 s and aborts the process at 60 s with a crash record naming @ZONE@ (h5_4c.sh checks
+# the process, the record and the logs). The probe loses the zone: nothing after the command is expected.
+zone @ZONE@
+wait 6
+say #zonestate hang
+wait 5

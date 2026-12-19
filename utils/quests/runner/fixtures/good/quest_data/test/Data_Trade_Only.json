@@ -1,0 +1,23 @@
+{
+	"format": 1,
+	"name": "test/Data_Trade_Only",
+	"title": "Trade as data, say in Lua (fixture)",
+	"return_items": "rule",
+	"enabled": true,
+	"notes": "",
+	"say": [],
+	"trade": [
+		{
+			"items": [{"item": 13073, "count": 2}],
+			"money": {"platinum": 0, "gold": 0, "silver": 0, "copper": 0},
+			"stop": true,
+			"conditions_when": "before",
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "say", "text": "Two bone chips. Thank you, {name}."},
+				{"kind": "item", "form": "quest", "item": 13074, "charges": 1},
+				{"kind": "depop", "form": "timer"}
+			]
+		}
+	]
+}

@@ -1,0 +1,9 @@
+# Client resume, slice C5-3: World:HailstoneResume off and Network:ZoneKeepaliveMS 9000 (both their defaults) in the
+# DB, reloaded in world and every zone. Played by playprobe (--quest), a GM of status 255.
+say #rules setdb World:HailstoneResume false
+wait 2
+say #rules setdb Network:ZoneKeepaliveMS 9000
+wait 2
+say #reload rules global
+wait 3
+camp

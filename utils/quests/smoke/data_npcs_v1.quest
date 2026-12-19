@@ -1,0 +1,14 @@
+# Quest data slice Q10, live (data_npcs.sh step 2): after `data_probe.py v1` (Tillin's draft from lua2data.py and his
+# quest.data stub, whose own handlers are 0). The apply publishes the data, the reload loads the stub; the Find
+# window lists Tillin with hand-ins and talk from the published row's has_trade and has_say.
+stop-on-fail
+zone qeynos
+say #content apply
+wait 10
+expect-chat Content applied
+say #reload quest global
+wait 5
+hail Captain_Tillin
+expect-chat (data v1)
+quest-npcs
+expect-quest-npc Captain_Tillin 3

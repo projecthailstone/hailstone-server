@@ -1,0 +1,2 @@
+QTEST-RESULT {"cases": 4, "compared": 4, "failed": [], "failed_count": 0, "mode": "check", "passed": 4, "problem": null, "script": "test/M5_Probe.lua"}
+1 passed, 0 failed

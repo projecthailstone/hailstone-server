@@ -1,0 +1,142 @@
+{
+	"format": 1,
+	"name": "qeynos/Captain_Tillin",
+	"title": "",
+	"return_items": "always",
+	"enabled": true,
+	"notes": "",
+	"say": [
+		{
+			"keywords": [{"match": "contains", "text": "hail"}],
+			"stop": true,
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "say", "text": "Hail, {name}! Spend your time wisely in the city of Qeynos. Do not let your mind wander to thoughts of bravado or crime. My guards can easily put to rest any outbreaks. Good day to you, citizen!"}
+			]
+		}
+	],
+	"trade": [
+		{
+			"items": [{"item": 13915, "count": 4}],
+			"money": {"platinum": 0, "gold": 0, "silver": 0, "copper": 0},
+			"stop": true,
+			"conditions_when": "before",
+			"note": "Gnoll Fang x 4; Moonstone; Antonius Bayle; Circle of Unseen Hands; Corrupt Qeynos Guards; Guards of Qeynos; Merchants of Qeynos",
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "say", "text": "Very good! One less gnoll the people of Qeynos need to fear. Here is your bounty as promised."},
+				{"kind": "item", "form": "client", "item": 10070},
+				{"kind": "item", "form": "client", "item": 10070},
+				{"kind": "item", "form": "client", "item": 10070},
+				{"kind": "item", "form": "client", "item": 10070},
+				{"kind": "ding"},
+				{"kind": "faction", "form": "client", "faction": 219, "value": 4, "temp": 0},
+				{"kind": "faction", "form": "client", "faction": 223, "value": -4, "temp": 0},
+				{"kind": "faction", "form": "client", "faction": 230, "value": -4, "temp": 0},
+				{"kind": "faction", "form": "client", "faction": 262, "value": 4, "temp": 0},
+				{"kind": "faction", "form": "client", "faction": 291, "value": 4, "temp": 0},
+				{"kind": "exp", "amount": 28000}
+			]
+		},
+		{
+			"items": [{"item": 13915, "count": 3}],
+			"money": {"platinum": 0, "gold": 0, "silver": 0, "copper": 0},
+			"stop": true,
+			"conditions_when": "before",
+			"note": "Gnoll Fang x 3; Moonstone; Antonius Bayle; Circle of Unseen Hands; Corrupt Qeynos Guards; Guards of Qeynos; Merchants of Qeynos",
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "say", "text": "Very good! One less gnoll the people of Qeynos need to fear. Here is your bounty as promised."},
+				{"kind": "item", "form": "client", "item": 10070},
+				{"kind": "item", "form": "client", "item": 10070},
+				{"kind": "item", "form": "client", "item": 10070},
+				{"kind": "ding"},
+				{"kind": "faction", "form": "client", "faction": 219, "value": 3, "temp": 0},
+				{"kind": "faction", "form": "client", "faction": 223, "value": -3, "temp": 0},
+				{"kind": "faction", "form": "client", "faction": 230, "value": -3, "temp": 0},
+				{"kind": "faction", "form": "client", "faction": 262, "value": 3, "temp": 0},
+				{"kind": "faction", "form": "client", "faction": 291, "value": 3, "temp": 0},
+				{"kind": "exp", "amount": 21000}
+			]
+		},
+		{
+			"items": [{"item": 13915, "count": 2}],
+			"money": {"platinum": 0, "gold": 0, "silver": 0, "copper": 0},
+			"stop": true,
+			"conditions_when": "before",
+			"note": "Gnoll Fang x 2; Moonstone; Antonius Bayle; Circle of Unseen Hands; Corrupt Qeynos Guards; Guards of Qeynos; Merchants of Qeynos",
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "say", "text": "Very good! One less gnoll the people of Qeynos need to fear. Here is your bounty as promised."},
+				{"kind": "item", "form": "client", "item": 10070},
+				{"kind": "item", "form": "client", "item": 10070},
+				{"kind": "ding"},
+				{"kind": "faction", "form": "client", "faction": 219, "value": 2, "temp": 0},
+				{"kind": "faction", "form": "client", "faction": 223, "value": -2, "temp": 0},
+				{"kind": "faction", "form": "client", "faction": 230, "value": -2, "temp": 0},
+				{"kind": "faction", "form": "client", "faction": 262, "value": 2, "temp": 0},
+				{"kind": "faction", "form": "client", "faction": 291, "value": 2, "temp": 0},
+				{"kind": "exp", "amount": 14000}
+			]
+		},
+		{
+			"items": [{"item": 13915, "count": 1}],
+			"money": {"platinum": 0, "gold": 0, "silver": 0, "copper": 0},
+			"stop": true,
+			"conditions_when": "before",
+			"note": "Gnoll Fang; Moonstone; Antonius Bayle; Circle of Unseen Hands; Corrupt Qeynos Guards; Guards of Qeynos; Merchants of Qeynos",
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "say", "text": "Very good! One less gnoll the people of Qeynos need to fear. Here is your bounty as promised."},
+				{"kind": "item", "form": "client", "item": 10070},
+				{"kind": "ding"},
+				{"kind": "faction", "form": "client", "faction": 219, "value": 1, "temp": 0},
+				{"kind": "faction", "form": "client", "faction": 223, "value": -1, "temp": 0},
+				{"kind": "faction", "form": "client", "faction": 230, "value": -1, "temp": 0},
+				{"kind": "faction", "form": "client", "faction": 262, "value": 1, "temp": 0},
+				{"kind": "faction", "form": "client", "faction": 291, "value": 1, "temp": 0},
+				{"kind": "exp", "amount": 7000}
+			]
+		},
+		{
+			"items": [{"item": 18815, "count": 1}],
+			"money": {"platinum": 0, "gold": 0, "silver": 0, "copper": 0},
+			"stop": true,
+			"conditions_when": "before",
+			"note": "Item: Medal of Merit; Antonius Bayle; Circle of Unseen Hands; Corrupt Qeynos Guards; Guards of Qeynos; Merchants of Qeynos; NPC: Executioner",
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "say", "text": "Very good! One less gnoll the people of Qeynos need to fear. Here is your bounty as promised."},
+				{"kind": "item", "form": "client", "item": 13305},
+				{"kind": "ding"},
+				{"kind": "faction", "form": "client", "faction": 219, "value": 1, "temp": 0},
+				{"kind": "faction", "form": "client", "faction": 223, "value": -1, "temp": 0},
+				{"kind": "faction", "form": "client", "faction": 230, "value": -1, "temp": 0},
+				{"kind": "faction", "form": "client", "faction": 262, "value": 1, "temp": 0},
+				{"kind": "faction", "form": "client", "faction": 291, "value": 1, "temp": 0},
+				{"kind": "exp", "amount": 500},
+				{"kind": "cash_random", "form": "client", "copper": 10, "silver": 10, "gold": 10, "platinum": 10},
+				{"kind": "spawn", "form": "spawn2", "npc_type": 1202, "grid": 62, "x": -412, "y": 75, "z": -24, "heading": 0}
+			]
+		},
+		{
+			"items": [{"item": 18912, "count": 1}],
+			"money": {"platinum": 0, "gold": 0, "silver": 0, "copper": 0},
+			"stop": true,
+			"conditions_when": "before",
+			"note": "Antonius Bayle; Circle of Unseen Hands; Corrupt Qeynos Guards; Guards of Qeynos; Merchants of Qeynos",
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "say", "text": "So, an assassin has been sent to Qeynos! I shall have my guards keep an eye out for any suspicious looking visitors. As for you... you should speak with the Surefall Glade ambassador. Ambassador Gash is staying at the Lion's Mane Inn here in South Qeynos. Inform him that [an assassin has been sent to kill] him. Do not let the assassin near him!"},
+				{"kind": "ding"},
+				{"kind": "faction", "form": "client", "faction": 219, "value": 1, "temp": 0},
+				{"kind": "faction", "form": "client", "faction": 223, "value": -1, "temp": 0},
+				{"kind": "faction", "form": "client", "faction": 230, "value": -1, "temp": 0},
+				{"kind": "faction", "form": "client", "faction": 262, "value": 1, "temp": 0},
+				{"kind": "faction", "form": "client", "faction": 291, "value": 1, "temp": 0},
+				{"kind": "exp", "amount": 500},
+				{"kind": "cash_random", "form": "client", "copper": 10, "silver": 10, "gold": 10, "platinum": 10}
+			]
+		}
+	]
+}

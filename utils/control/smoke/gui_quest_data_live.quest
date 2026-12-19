@@ -1,0 +1,12 @@
+# A quest conversation edited through the GUI's API path, live in game (docs/server/management.md slice M9), played
+# by gui_quest_data_live.sh after the edit is published and live: the greeting carries "(GUI M9)" and its saylink,
+# and the new topic answers. expect-chat looks at the chat since the previous expect-chat, so each waits first.
+stop-on-fail
+zone @ZONE@
+wait 3
+hail @NPC@
+wait 3
+expect-chat GUI M9
+ask @NPC@ m9 topic
+wait 3
+expect-chat GUI M9 topic answer

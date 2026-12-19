@@ -1,0 +1,4 @@
+# byte-exact test vectors: 02_order.cfg has CRLF line ends on purpose
+*.cfg -text
+*.expect -text
+*.example -text

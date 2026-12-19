@@ -1,0 +1,8 @@
+# Slice H5-5b, live: takes the GM to @ZR@ (RELOAD_ZONE), a zone outside the TSan host, so run 2's logins (the reload
+# broadcasts and the content apply, from @ZR@) never land in one of its 20 zones: run 2 has no client on its host.
+# h5_5b.sh plays it at the end of run 1 (before the SIGTERM) and, when run 2 runs alone, before run 2's preflight.
+stop-on-fail
+zone @ZR@
+say #rules current
+wait 1
+expect-chat currently running rule set

@@ -1,0 +1,6 @@
+# Slice H5-4c, live: `#zonestate crash` faults (SIGSEGV) on the zone thread of @ZONE@; the crash handler writes the crash
+# record naming @ZONE@ with thread kind zone before its gdb dump (h5_4c.sh checks it). The probe loses the zone.
+zone @ZONE@
+wait 6
+say #zonestate crash
+wait 5

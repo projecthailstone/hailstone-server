@@ -1,0 +1,7 @@
+# Slice S5-11: ZoneState:PersistGroundItems set in the DB and reloaded in world and every zone. zs_items.sh fills in
+# @PERSIST@ (true or false). Played by playprobe (--quest), a GM of status 255.
+say #rules setdb ZoneState:PersistGroundItems @PERSIST@
+wait 2
+say #reload rules global
+wait 4
+camp

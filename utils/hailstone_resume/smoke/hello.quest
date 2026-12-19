@@ -1,0 +1,29 @@
+# Client resume, slices C5-4a and C5-4b (docs/server/client-resume.md 5.4, 7.1, 7.3 and 18; step5-plan.md C5-4a):
+# the hello path. With World:HailstoneResume on at this login (bit 3 granted), the probe opens its own new session to
+# the offer's owner target (the zone's own address and port before zone hosts) and says hello with a token; the zone's
+# resume acceptor answers on that session. The refusals come first, since the valid hello at the end attaches (C5-4b,
+# case A1): the zone moves the probe's Client onto the hello's session and closes the probe's game session, which ends
+# the run (the probe has no resume engine before CR3, C5-4c). hello.sh fills in @ZONE@ and the coordinates, and checks
+# the zone's "Resume hello from [..]" lines. Played by playprobe (--quest), a GM of status 255. About 2.5 minutes: the
+# first token must expire (Zone:ResumeTokenLifetimeS, 120 s after the zone-in). The replay refusal (6) needs a second
+# hello after an accepted one, which a probe without CR3 cannot send once its session is moved; GenerationFloorTest
+# covers it, and C5-4c's run with the real client checks it live.
+zone @ZONE@
+goto @X@ @Y@ @Z@
+resume status granted
+resume status offered
+# tampered: a bit of the MAC flipped (5.4 step 3)
+hello tampered to owner expect refused 1
+# no token at all: bad magic (5.4 step 3)
+hello zero to owner expect refused 1
+# a refresh comes every 30 s with a rising generation
+wait 32
+resume status offers 2
+# expired: the zone-in's token, once its 120 s are over (5.4 step 4 comes before the floor)
+wait 95
+hello first to owner expect refused 2
+# the game session lived on through the refusals
+resume status offered
+# valid: every check of 5.4 passes; C5-4b attaches the hello's session (case A1) and closes the game session
+hello newest to owner expect accepted
+expect-link-death 0 20

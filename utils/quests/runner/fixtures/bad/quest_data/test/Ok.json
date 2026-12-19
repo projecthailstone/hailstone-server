@@ -1,0 +1,1 @@
+{"format": 1, "name": "test/Ok", "say": [{"keywords": [{"text": "hail"}], "actions": [{"kind": "say", "form": "say", "text": "Hello."}]}]}

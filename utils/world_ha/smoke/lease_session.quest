@@ -1,0 +1,9 @@
+# Character online leases, slice W5-4a (docs/server/world-ha.md 5.2, 5.4): one world login and two zone changes,
+# with waits long enough for leases.sh to read the lease row in each zone, then a camp (the row goes). Played by
+# playprobe (--quest), a GM of status 255 (#zone).
+wait 12
+zone @ZONE_B@
+wait 12
+zone @ZONE_A@
+wait 12
+camp

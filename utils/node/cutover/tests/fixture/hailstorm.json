@@ -1,0 +1,10 @@
+{
+  "database": {
+    "runtime_schema": "peq_runtime",
+    "logs_schema": "peq_logs"
+  },
+  "control": {
+    "allow_non_loopback_listen": true,
+    "quests_git": "quests-git"
+  }
+}

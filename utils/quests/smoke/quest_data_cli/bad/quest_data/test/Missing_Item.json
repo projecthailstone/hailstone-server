@@ -1,0 +1,10 @@
+{
+	"format": 1,
+	"name": "test/Missing_Item",
+	"trade": [
+		{
+			"items": [{"item": 13915, "count": 1}],
+			"actions": [{"kind": "item", "form": "client", "item": 999999999}]
+		}
+	]
+}

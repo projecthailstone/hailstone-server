@@ -1,0 +1,9 @@
+# Slice N8b, live, step 1, character A (camp_forge.sh; status 50 to 100, GM flag off: a player the zone keeps
+# linkdead, as it never does for an account above 100). A waits in qeynos2 while B (camp_forge_setup_b.quest) puts
+# a level 1 NPC on A's hate list; then, in combat, /camp and OP_Logout at once (what Hailstone's fast camp does).
+# Fast camp is on, but not in combat: the zone must not let A out; A goes linkdead (camp_forge_b.quest sees it stay).
+zone qeynos2
+say #gm off
+wait 45
+camp
+logout-now

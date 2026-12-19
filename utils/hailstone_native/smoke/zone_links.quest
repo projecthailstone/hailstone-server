@@ -1,0 +1,44 @@
+# Slice N6, live: the zone answers the map's zone links (0x1438 -> 0x1439) itself and pushes a change to a client that
+# asked, without being asked again (docs/server/hailstone-native.md section 2). Played by zone_links.sh, which
+# runs zone_links_edit.sql and zone_links_flag_off.sql first (a qeynos2 -> airplane zone point needing the content
+# flag hs_n6_probe, the flag disabled) and then, keeping step by the number of checks in the log, enables the flag
+# after check 4, disables it after check 5, enables it after check 7 and disables it after check 8. Checks 7-9 run
+# in another zone: Hailstone asks for the links once a login, so there the push must come without any request in
+# that zone (the zone signs a Hailstone client up when it answers its settings request at zone-in).
+# A GM of status 255; needs the N0 zone-links verbs.
+zone qeynos2
+wait 3
+say #reload content_flags
+wait 5
+# 1-3. Asked once: today's links, and not the probe's (its flag is off).
+zone-links
+expect-zone-link qeynos2 qeynos
+expect-no-zone-link qeynos2 airplane
+# 4. The zone point is loaded, but its flag is still off: still absent.
+say #reload zone_points
+wait 10
+expect-no-zone-link qeynos2 airplane
+# zone_links.sh enables the flag in the database now; the zones read it at the reload.
+wait 15
+say #reload content_flags
+# 5. Pushed after the staggered reload, without asking again (waits up to 60 s).
+expect-zone-link qeynos2 airplane
+# zone_links.sh disables the flag again.
+wait 15
+say #reload content_flags
+# 6. And the link goes, pushed again.
+expect-no-zone-link qeynos2 airplane
+# 7. Zoned: still absent in qeynos, which this client never asked (and will not: once a login).
+zone qeynos
+wait 5
+expect-no-zone-link qeynos2 airplane
+# zone_links.sh enables the flag again.
+wait 15
+say #reload content_flags
+# 8. Pushed by qeynos without a request there.
+expect-zone-link qeynos2 airplane
+# zone_links.sh disables the flag again.
+wait 15
+say #reload content_flags
+# 9. And gone again, pushed by qeynos.
+expect-no-zone-link qeynos2 airplane

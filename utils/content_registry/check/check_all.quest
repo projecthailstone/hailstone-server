@@ -1,0 +1,9 @@
+# Slice R3b, live: #content check all reads every item and spell row and passes: stock rows unchanged since boot
+# are legacy, so their problems are warnings (counted in the answer, listed in world's log), never refusals.
+# Played by check.sh, which also reads the answer's "N rows checked in S s, W warnings" from the probe log. The
+# answer can take a while on a full items table: the quest waits 120 s (the probe stays 160), and a playprobe
+# expect-chat looks at every line since the last one, so it finds the answer whenever it came.
+stop-on-fail
+say #content check all
+wait 120
+expect-chat Content check passed

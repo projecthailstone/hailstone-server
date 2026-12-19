@@ -1,0 +1,12 @@
+# Wave 4's manual check of slice R3c, part 2 (through mold.sh, after mold_retire.sql): the apply retires the blade the
+# character holds. It stays held, and #summonitem refuses it.
+stop-on-fail
+say #content apply registry mold retire
+wait 10
+expect-chat zones took it
+say #find item 1040002
+expect-chat (retired)
+expect-item 1040002
+say #summonitem 1040002
+wait 2
+expect-chat is retired

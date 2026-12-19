@@ -1,0 +1,4 @@
+# Slice H5-5a, live: a player idles in @Z1@ while h5_5a.sh sends the host SIGTERM; the zone saves and kicks the
+# player as a single zone does, so this run ends with the link closed before its last line (not a pass).
+zone @Z1@
+wait 120

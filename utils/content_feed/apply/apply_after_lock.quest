@@ -1,0 +1,7 @@
+# After publish_lock.sh released the lock: the same apply goes through. "(set" is in the answers "Content applied:
+# version N (set ...)" and "Content unchanged: version N (set ...)" and in no refusal; publish_lock.sh also fails the
+# run when the GM was answered "Content not applied".
+say #content apply
+wait 10
+expect-chat (set
+expect-content-version any

@@ -1,0 +1,25 @@
+# Slice R3c, live: an apply builds the registry's segments for item and spell edits and every zone swaps to them at
+# its next tick, with no restart. Played by playprobe (--quest) through server.sh, after items_edit.sql; a GM
+# character of status 255. Item 1040000 may be absent or retired (a rerun after server_restore.quest): the apply adds it
+# back either way. Spell 44994 is one no content row names (44990 is named by item 144990's scrolleffect, so its
+# retirement was refused).
+stop-on-fail
+say #content apply registry smoke
+wait 10
+expect-chat zones took it
+expect-content-version any
+expect-spell-name 44994 Registry Test Spell
+say #find item 1040000
+expect-chat Registry Test Item
+say #find item 1001
+expect-chat Registry Test Cap
+say #find spell 44994
+expect-chat Registry Test Spell
+say #summonitem 1040000
+wait 2
+expect-item 1040000
+say #nukeitem 1040000
+wait 2
+expect-no-item 1040000
+say #content status
+expect-chat Registry: set

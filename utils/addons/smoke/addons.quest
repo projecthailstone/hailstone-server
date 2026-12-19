@@ -1,0 +1,106 @@
+# Live smoke test of the server add-on host (docs/server/addons.md), with the add-ons beside this file installed
+# in the server's addons/ folder. Run it as the live suite's quests are (hailstone-client tools/live_smoke.sh,
+# playprobe --quest). Stock PEQ's Qeynos Hills; any GM character.
+zone qeytoqrg
+# A run stopped part way may have left the broken switch on: off, and the add-on loaded.
+say #addon set smoke_core broken false
+wait 1
+say #addon enable smoke_core
+wait 1
+say #smoke reset
+wait 1
+expect-chat smoke state cleared
+# Commands, hs.state
+say #smoke ping
+wait 1
+expect-chat smoke pong count=1 loads=1
+say #smoke ping
+wait 1
+expect-chat smoke pong count=2
+# npc.say on the event bus: the add-on answers and cancels the guard's own script
+ask Guard addon-ping
+wait 2
+expect-chat pong from smoke_core 1.0.0
+# read, db (own tables and the guard), settings, hs.call, items
+say #smoke read
+wait 1
+expect-chat smoke read zone=qeytoqrg
+say #smoke db
+wait 1
+expect-chat guarded=true
+say #addon set smoke_core greeting Changed by the smoke test
+wait 1
+say #smoke setting
+wait 1
+expect-chat smoke setting Changed by the smoke test
+say #addon set smoke_core greeting Hello from smoke_core
+wait 1
+say #smoke call
+wait 1
+expect-chat smoke call 42 from smoke_lib
+say #smoke give
+wait 2
+expect-chat smoke give true
+expect-item 13005
+say #nukeitem 13005
+wait 2
+expect-no-item 13005
+# Timers
+say #smoke timer
+wait 3
+expect-chat smoke timer fired: TICK!
+# A reload keeps hs.state; a failing reload keeps the old version running
+say #addon reload smoke_core
+wait 2
+say #smoke ping
+wait 1
+expect-chat smoke pong count=3 loads=2
+say #addon set smoke_core broken true
+wait 1
+say #addon reload smoke_core
+wait 2
+expect-chat old version keeps running
+say #smoke ping
+wait 1
+expect-chat smoke pong count=4 loads=2
+say #addon set smoke_core broken false
+wait 1
+# The sandbox
+say #smoke_sandbox
+wait 1
+expect-chat io=nil os=nil debug=nil package=nil require_escape=false db_denied=true act_denied=true player=table
+# A runaway add-on is disabled and the zone goes on
+say #smoke_bad
+wait 2
+say #addon list
+wait 2
+expect-chat smoke_bad: disabled: ran longer than
+say #smoke ping
+wait 1
+expect-chat smoke pong count=5
+say #addon enable smoke_bad
+wait 1
+expect-chat Enabled smoke_bad
+# A client message reaches the add-on and its answer comes back (OP_HailstoneAddonMessage)
+addon-send smoke_core hello-net
+wait 1
+expect-addon smoke_core pong:hello-net
+# Cross-zone: out through world and back to this zone
+say #smoke xz over-world
+wait 2
+expect-addon smoke_core xz from qeytoqrg: over-world
+# hs.state is saved at the zone's shutdown and back at its next boot
+say #smoke reset
+wait 1
+say #smoke ping
+wait 1
+say #smoke ping
+wait 1
+expect-chat smoke pong count=2
+zone qeynos2
+say #zoneshutdown zone qeytoqrg
+wait 5
+zone qeytoqrg
+say #smoke ping
+wait 1
+expect-chat smoke pong count=3

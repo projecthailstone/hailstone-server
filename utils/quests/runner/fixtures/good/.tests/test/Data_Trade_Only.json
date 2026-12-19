@@ -1,0 +1,172 @@
+{
+ "results": [
+  {
+   "case": {
+    "event": "say",
+    "vars": {
+     "text": "Hail, Test NPC"
+    }
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Bring me two bone chips."
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "say",
+    "vars": {
+     "text": "xyzzy"
+    }
+   },
+   "trace": []
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      13073,
+      1
+     ],
+     [
+      13073,
+      1
+     ]
+    ],
+    "money": {}
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Two bone chips. Thank you, Tester."
+    ],
+    [
+     "quest.summonitem",
+     13074,
+     1
+    ],
+    [
+     "eq.depop_with_timer"
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      13073,
+      1
+     ],
+     [
+      13073,
+      1
+     ],
+     [
+      13005,
+      1
+     ]
+    ],
+    "money": {}
+   },
+   "trace": [
+    [
+     "npc:Say",
+     "Two bone chips. Thank you, Tester."
+    ],
+    [
+     "quest.summonitem",
+     13074,
+     1
+    ],
+    [
+     "eq.depop_with_timer"
+    ],
+    [
+     "return",
+     13005,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      13073,
+      1
+     ],
+     [
+      13073,
+      1
+     ]
+    ],
+    "money": {
+     "copper": 1
+    }
+   },
+   "trace": [
+    [
+     "return",
+     13073,
+     1
+    ],
+    [
+     "return",
+     13073,
+     1
+    ],
+    [
+     "return_money",
+     1,
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      13073,
+      1
+     ]
+    ],
+    "money": {}
+   },
+   "trace": [
+    [
+     "return",
+     13073,
+     1
+    ]
+   ]
+  },
+  {
+   "case": {
+    "event": "item",
+    "items": [
+     [
+      13005,
+      1
+     ]
+    ]
+   },
+   "trace": [
+    [
+     "return",
+     13005,
+     1
+    ]
+   ]
+  }
+ ],
+ "script": "test/Data_Trade_Only.lua",
+ "source": "lua"
+}

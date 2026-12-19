@@ -1,0 +1,41 @@
+# Client resume, slice C5-7 (docs/server/client-resume.md 11): asking while idle.
+#   1. Reason 1 (window back from minimized: the player is back): the zone ends idle before the bracket, as the stock
+#      idle exit does ("You are no longer idle."), so NPC movement flows again afterwards; the first step after it has
+#      no idle to end, so no second (reason 4) resync.
+#   2. Reason 3 (inconsistency found: nothing about the player): the client stays idle, the zone lifts the idle filter
+#      for the bracket only; moving then ends idle through the stock idle exit, which sends the AFK return resync
+#      (reason 4) through HsResync::AfkReturn.
+# Auto AFK is off by default, so this zone turns it on in memory (#rules set, this zone only) with a 5 s idle time, and
+# #reload rules puts the zone's rules back from the DB afterwards. A GM is never idle in a combat zone, so #gm off
+# while waiting. The probe cannot minimize a window, so `#resync ask 1` sends the request's reason. The two asks are
+# more than Zone:ResumeRequestMinIntervalS (30 s) apart.
+# Played by playprobe (--quest), a GM of status 255, with World:HailstoneResume on (bit 3 granted).
+zone @ZONE@
+goto @X@ @Y@ @Z@
+resume status granted
+say #rules set Character:EnableAutoAFK true
+say #rules set Character:SecondsBeforeIdleCombatZone 5
+say #rules set Character:SecondsBeforeIdleNonCombatZone 5
+say #gm off
+wait 15
+expect-chat You are now idle
+# 1. reason 1 ends idle
+say #resync ask 1
+wait 3
+expect-chat resync ask sent
+goto @X@ @PY@ @Z@
+wait 4
+expect-no-chat You are no longer idle
+# 2. reason 3 keeps idle; the move ends it
+wait 26
+expect-chat You are now idle
+say #resync ask 3
+wait 3
+expect-chat resync ask sent
+goto @X@ @Y@ @Z@
+wait 4
+expect-chat You are no longer idle
+say #gm on
+say #reload rules
+wait 3
+camp

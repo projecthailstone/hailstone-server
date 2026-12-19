@@ -1,0 +1,22 @@
+# Client resume, slice C5-2 (docs/server/client-resume.md 11, step5-plan.md 4.13): the stock idle exit sends a
+# client with resume a full spawn resync (reason 4, AFK return; scope spawns, objects, xtarget = 69) instead of
+# positions only. Auto AFK is off by default, so this zone turns it on in memory (#rules set, this zone only) with a
+# 5 s idle time, and #reload rules puts the zone's rules back from the DB afterwards. A GM is never idle in a combat
+# zone, so #gm off while waiting. resync.sh reads the probe's "RESUME: zone sent resync begin" line.
+# Played by playprobe (--quest), a GM of status 255, with World:HailstoneResume on (bit 3 granted).
+zone @ZONE@
+goto @X@ @Y@ @Z@
+resume status granted
+say #rules set Character:EnableAutoAFK true
+say #rules set Character:SecondsBeforeIdleCombatZone 5
+say #rules set Character:SecondsBeforeIdleNonCombatZone 5
+say #gm off
+wait 15
+expect-chat You are now idle
+goto @X@ @PY@ @Z@
+wait 4
+expect-chat You are no longer idle
+say #gm on
+say #reload rules
+wait 3
+camp

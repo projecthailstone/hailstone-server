@@ -1,0 +1,26 @@
+# Slice S5-12 (docs/server/zone-state.md 10.1): an item moved into a world container through the client's own move
+# path (Client::SwapItem, by #zonestate container put), then the zone process is killed with kill -9 while the
+# container is open. Played by playprobe (--quest), a GM of status 255, with ZoneState:AllowLoadCommand on.
+# zs_effects.sh fills in @ZONE@, @X@ @Y@ @Z@ (the container's place) and @ITEM@, reads the pid from "#zonestate
+# effects" and kills the zone during the last wait; this quest never reaches its end.
+zone @ZONE@
+wait 5
+goto @X@ @Y@ @Z@
+wait 2
+say #summonitem @ITEM@
+wait 2
+expect-item @ITEM@
+say #zonestate container open
+wait 2
+expect-chat zonestate container open
+say #zonestate container put 0
+wait 2
+expect-chat zonestate container put done
+say #zonestate container show
+wait 2
+expect-chat holds 1 item(s)
+say #zonestate effects 0 5
+wait 2
+expect-chat container_changed
+wait 300
+camp

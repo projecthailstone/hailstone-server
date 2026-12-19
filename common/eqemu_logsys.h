@@ -1,0 +1,517 @@
+/*	EQEmu: EQEmulator
+
+	Copyright (C) 2001-2026 EQEmu Development Team
+
+	This program is free software; you can redistribute it and/or modify
+	it under the terms of the GNU General Public License as published by
+	the Free Software Foundation; either version 3 of the License, or
+	(at your option) any later version.
+
+	This program is distributed in the hope that it will be useful,
+	but WITHOUT ANY WARRANTY; without even the implied warranty of
+	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+	GNU General Public License for more details.
+
+	You should have received a copy of the GNU General Public License
+	along with this program. If not, see <http://www.gnu.org/licenses/>.
+*/
+#pragma once
+
+#include "common/types.h"
+#include "common/relaxed_atomic.h"
+
+#include "fmt/format.h"
+#include <algorithm>
+#include <atomic>
+#include <cstdio>
+#include <fstream>
+#include <functional>
+#include <iostream>
+
+#ifdef _WIN32
+#ifdef utf16_to_utf8
+#undef utf16_to_utf8
+#endif
+#endif
+
+namespace Logs {
+	enum DebugLevel {
+		General = 1,    // 1 - Low-Level general debugging, useful info on single line
+		Detail          // 2 - Use this for very chatty logging you want to leave in but don't want on by default
+	};
+
+	/**
+	 * If you add to this, make sure you update LogCategoryName
+	 *
+	 * NOTE: Only add to the bottom of the enum because that is the type ID assignment
+	 */
+	enum LogCategory {
+		None = 0,
+		AA,
+		AI,
+		Aggro,
+		Attack,
+		DeprecatedCS, // deprecated
+		Combat,
+		Commands,
+		Crash,
+		Debug,
+		Doors,
+		Error,
+		Guilds,
+		Inventory,
+		Launcher,
+		Netcode,
+		Normal, // deprecated
+		Object,
+		Pathing,
+		QSServer, // deprecated
+		Quests,
+		Rules,
+		Skills,
+		Spawns,
+		Spells,
+		Status, // deprecated
+		TCPConnection, // deprecated
+		Tasks,
+		Tradeskills,
+		Trading,
+		Tribute,
+		UCSServer, // deprecated
+		WebInterfaceServer, // deprecated
+		WorldServer, // deprecated
+		ZoneServer, // deprecated
+		MySQLError,
+		MySQLQuery,
+		Mercenaries,
+		QuestDebug,
+		DeprecatedSC, // deprecated
+		DeprecatedCSU, // deprecated
+		DeprecatedSCD, // deprecated
+		DeprecatedCSD, // deprecated
+		Loginserver, // deprecated
+		ClientLogin,
+		HeadlessClient, // deprecated
+		HPUpdate,
+		FixZ,
+		Food,
+		Traps,
+		NPCRoamBox,
+		NPCScaling,
+		MobAppearance,
+		Info,
+		Warning,
+		Critical, // deprecated
+		Emergency, // deprecated
+		Alert, // deprecated
+		Notice, // deprecated
+		AIScanClose,
+		AIYellForHelp,
+		AICastBeneficialClose,
+		AoeCast,
+		EntityManagement,
+		Flee,
+		Aura,
+		HotReload,
+		Merchants,
+		ZonePoints,
+		Loot,
+		Expeditions,
+		DynamicZones,
+		Scheduler,
+		Cheat,
+		ClientList,
+		DiaWind,
+		HTTP,
+		Saylink,
+		ChecksumVerification,
+		CombatRecord,
+		Hate,
+		Discord,
+		Faction,
+		PacketServerClient,
+		PacketClientServer,
+		PacketServerToServer,
+		Bugs,
+		QuestErrors,
+		PlayerEvents,
+		DataBuckets,
+		Zoning,
+		EqTime,
+		Corpses,
+		XTargets,
+		EvolveItem,
+		PositionUpdate,
+		KSM,
+		BotSettings,
+		BotSpellChecks,
+		BotSpellTypeChecks,
+		NpcHandin,
+		ZoneState,
+		NetClient,
+		NetTCP,
+		MaxCategoryID /* Don't Remove this */
+	};
+
+	/**
+	 * If you add to this, make sure you update LogCategory
+	 */
+	static const char *LogCategoryName[LogCategory::MaxCategoryID] = {
+		"",
+		"AA",
+		"AI",
+		"Aggro",
+		"Attack",
+		"Deprecated",
+		"Combat",
+		"Commands",
+		"Crash",
+		"Debug",
+		"Doors",
+		"Error",
+		"Guilds",
+		"Inventory",
+		"Launcher",
+		"Netcode",
+		"Normal (Deprecated)",
+		"Object",
+		"Pathing",
+		"QS Server (Deprecated)",
+		"Quests",
+		"Rules",
+		"Skills",
+		"Spawns",
+		"Spells",
+		"Status (Deprecated)",
+		"TCP Connection (Deprecated)",
+		"Tasks",
+		"Tradeskills",
+		"Trading",
+		"Tribute",
+		"UCS Server (Deprecated)",
+		"Web Interface (Deprecated)",
+		"World Server (Deprecated)",
+		"Zone Server (Deprecated)",
+		"MySQL Error",
+		"MySQL Query",
+		"Mercenaries",
+		"Quest Debug",
+		"Legacy Packet Logging (Deprecated)",
+		"Legacy Packet Logging (Deprecated)",
+		"Legacy Packet Logging (Deprecated)",
+		"Legacy Packet Logging (Deprecated)",
+		"Login Server (Deprecated)",
+		"Client Login",
+		"Headless Client (Deprecated)",
+		"HP Update",
+		"FixZ",
+		"Food",
+		"Traps",
+		"NPC Roam Box",
+		"NPC Scaling",
+		"Mob Appearance",
+		"Info",
+		"Warning",
+		"Critical (Deprecated)",
+		"Emergency (Deprecated)",
+		"Alert (Deprecated)",
+		"Notice (Deprecated)",
+		"AI Scan Close",
+		"AI Yell For Help",
+		"AI CastBeneficial",
+		"AOE Cast",
+		"Entity Management",
+		"Flee",
+		"Aura",
+		"HotReload",
+		"Merchants",
+		"ZonePoints",
+		"Loot",
+		"Expeditions",
+		"DynamicZones",
+		"Scheduler",
+		"Cheat",
+		"ClientList",
+		"DialogueWindow",
+		"HTTP",
+		"Saylink",
+		"Checksum Verification",
+		"CombatRecord",
+		"Hate",
+		"Discord",
+		"Faction",
+		"Packet S->C",
+		"Packet C->S",
+		"Packet S->S",
+		"Bugs",
+		"QuestErrors",
+		"PlayerEvents",
+		"DataBuckets",
+		"Zoning",
+		"EqTime",
+		"Corpses",
+		"XTargets",
+		"EvolveItem",
+		"PositionUpdate",
+		"KSM", // Kernel Samepage Merging
+		"Bot Settings",
+		"Bot Spell Checks",
+		"Bot Spell Type Checks",
+		"NpcHandin",
+		"ZoneState",
+		"Net Server <-> Client",
+		"Net TCP"
+	};
+}
+
+class Database;
+
+constexpr uint16 MAX_DISCORD_WEBHOOK_ID = 300;
+
+class EQEmuLogSys {
+public:
+	EQEmuLogSys();
+	~EQEmuLogSys();
+
+	/**
+	 * Close File Logs wherever necessary, either at zone shutdown or entire process shutdown for everything else.
+	 * This should be handled on deconstructor but to be safe we use it anyways.
+	 */
+	//
+	// Per thread (slice H5-2): the first thread to open a log file owns the process log file; StartFileLogs on any
+	// other thread opens a file of its own (named by log_name), which that thread's lines go to. CloseFileLogs closes
+	// the calling thread's own file, or the process file when called by the thread that owns it. Lines of a thread
+	// without a file of its own go to the process file.
+	void CloseFileLogs();
+	EQEmuLogSys *LoadLogSettingsDefaults();
+	EQEmuLogSys *LoadLogDatabaseSettings(bool silent_load = false);
+
+	static EQEmuLogSys *Instance()
+	{
+		static EQEmuLogSys instance;
+		return &instance;
+	}
+
+	/**
+	 * @param directory_name
+	 */
+	void MakeDirectory(const std::string &directory_name);
+
+	/**
+	 *	The one and only Logging function that uses a debug level as a parameter, as well as a log_category
+	 *		log_category - defined in Logs::LogCategory::[]
+	 *		log_category name resolution works by passing the enum int ID to Logs::LogCategoryName[category_id]
+	 *
+	 *	Example: EQEmuLogSys::Out(Logs::General, Logs::Guilds, "This guild has no leader present");
+	 *		- This would pipe the same category and debug level to all output formats, but the internal memory reference of log_settings would
+	 *			be checked against to see if that piped output is set to actually process it for the category and debug level
+	*/
+	void Out(
+		Logs::DebugLevel debug_level,
+		uint16 log_category,
+		const char *file,
+		const char *func,
+		int line,
+		const char *message,
+		...
+	);
+
+	// A thread other than its process's main loop (world's content apply worker, common/content_apply.h) calls this
+	// once when it starts. Its log lines still reach the console and the log file, which every thread writes under
+	// one lock, but never the GM say, console or Discord hooks: those send on the main loop's connections. Rules are
+	// not read on it (no file:line prefix).
+	static void MarkWorkerThread();
+	static bool OnWorkerThread();
+
+	/**
+	 * Used in file logs to prepend a timestamp entry for logs
+	 * @param time_stamp
+	 */
+	void SetCurrentTimeStamp(char *time_stamp);
+
+	/**
+	 * @param log_name
+	 */
+	void StartFileLogs(const std::string &log_name = "");
+
+	/**
+     * LogSettings Struct
+     *
+     * This struct is the master reference for all settings for each category, and for each output
+     *
+     * log_to_file[category_id]    = [1-3] - Sets debug level for category to output to file
+     * log_to_console[category_id] = [1-3] - Sets debug level for category to output to console
+     * log_to_gmsay[category_id]   = [1-3] - Sets debug level for category to output to gmsay
+     *
+	*/
+	// Relaxed atomics (slice H5-2): every thread reads them on every log line, and a reload or the API may write them
+	// at any time from another thread.
+	struct LogSettings {
+		hs::Relaxed<uint8> log_to_file;
+		hs::Relaxed<uint8> log_to_console;
+		hs::Relaxed<uint8> log_to_gmsay;
+		hs::Relaxed<uint8> log_to_discord;
+		hs::Relaxed<int>   discord_webhook_id;
+		hs::Relaxed<uint8> is_category_enabled; /* When any log output in a category > 0, set this to 1 as (Enabled) */
+	};
+
+	struct OriginationInfo {
+		std::string zone_short_name;
+		std::string zone_long_name;
+		int         instance_id = 0;
+	};
+
+	// The zone a log line comes from (the "-- [zone] (long name) inst_id [N]" suffix). thread_local: a zone host's
+	// zones each set it on their own thread at boot (H5-5b's TSan run found them racing on one shared copy, and every
+	// line carried the last booted zone's name); lines from a host's own threads have no zone.
+	static thread_local OriginationInfo origination_info;
+
+	/**
+	 * Internally used memory reference for all log settings per category
+	 * These are loaded via DB and have defaults loaded in LoadLogSettingsDefaults
+	 * Database loaded via EQEmuLogSys::Instance()->SetDatabase(&database)->LoadLogDatabaseSettings();
+	*/
+	LogSettings log_settings[Logs::LogCategory::MaxCategoryID]{};
+
+	// temporary bucket to re-load after silencing
+	LogSettings pre_silence_settings[Logs::LogCategory::MaxCategoryID]{};
+
+	// Every category's settings and whether the process writes a log file, as they stand. Code that changes the
+	// settings for a while (the database backup before migrations, common/database/database_dump_service.cpp) saves
+	// them first and puts them back after, rather than falling back to the defaults: those write no file, so world
+	// booting with migrations to run would start no log file at all.
+	struct SavedSettings {
+		LogSettings settings[Logs::LogCategory::MaxCategoryID]{};
+		bool        file_logs_enabled = false;
+	};
+	SavedSettings SaveSettings() const;
+	void          RestoreSettings(const SavedSettings &saved);
+	bool          FileLogsEnabled() const { return m_file_logs_enabled.load(std::memory_order_relaxed); }
+
+	// Saves the settings when made and puts them back when it goes, on every return path, unless dismissed: a
+	// fallback to the defaults (or an early return) inside its scope cannot leave the process without its log file.
+	// DatabaseDumpService::DatabaseDump holds one for the whole dump.
+	class SettingsGuard {
+	public:
+		explicit SettingsGuard(EQEmuLogSys *log) : m_log(log), m_saved(log->SaveSettings()) {}
+		~SettingsGuard() { Restore(); }
+		SettingsGuard(const SettingsGuard &)            = delete;
+		SettingsGuard &operator=(const SettingsGuard &) = delete;
+
+		// put them back now; the guard then does nothing more
+		void Restore()
+		{
+			if (m_log) {
+				m_log->RestoreSettings(m_saved);
+				m_log = nullptr;
+			}
+		}
+		// keep whatever the settings are when the guard goes
+		void Dismiss() { m_log = nullptr; }
+
+	private:
+		EQEmuLogSys  *m_log;
+		SavedSettings m_saved;
+	};
+
+	struct LogEnabled {
+		bool log_to_file_enabled;
+		bool log_to_console_enabled;
+		bool log_to_gmsay_enabled;
+		bool log_to_discord_enabled;
+		bool log_enabled;
+	};
+
+	LogEnabled GetLogsEnabled(const Logs::DebugLevel &debug_level, const uint16 &log_category);
+	bool IsLogEnabled(const Logs::DebugLevel &debug_level, const uint16 &log_category);
+
+	struct DiscordWebhooks {
+		int         id;
+		std::string webhook_name;
+		std::string webhook_url;
+	};
+
+	const DiscordWebhooks *GetDiscordWebhooks() const;
+
+	// gmsay
+	uint16 GetGMSayColorFromCategory(uint16 log_category);
+
+	EQEmuLogSys *SetGMSayHandler(const std::function<void(uint16 log_type, const char *func, const std::string &)>& f)
+	{
+		m_on_log_gmsay_hook = f;
+		return this;
+	}
+
+	EQEmuLogSys *SetDiscordHandler(std::function<void(uint16 log_category, int webhook_id, const std::string &)> f)
+	{
+		m_on_log_discord_hook = f;
+		return this;
+	}
+
+	// console: the calling thread's hook (slice H5-2), called for the log lines of that thread only. Each zone thread
+	// of a host sets its own (its WebSocket API's console stream); a thread that set none calls nothing.
+	void SetConsoleHandler(
+		std::function<void(
+			uint16 log_type,
+			const std::string &
+		)> f
+	);
+	void SilenceConsoleLogging();
+	void EnableConsoleLogging();
+
+	// database
+	EQEmuLogSys *SetDatabase(Database *db);
+
+	[[nodiscard]] const std::string &GetLogPath() const;
+	EQEmuLogSys * SetLogPath(const std::string &log_path);
+
+	void DisableMySQLErrorLogs();
+	void EnableMySQLErrorLogs();
+
+private:
+
+	// reference to database
+	Database                                                                        *m_database;
+	std::function<void(uint16 log_category, const char *func, const std::string &)> m_on_log_gmsay_hook;
+	std::function<void(uint16 log_category, int webhook_id, const std::string &)>   m_on_log_discord_hook;
+	DiscordWebhooks                                                                 m_discord_webhooks[MAX_DISCORD_WEBHOOK_ID]{};
+	std::atomic<bool>                                                               m_file_logs_enabled{false};
+	int                                                                             m_log_platform      = 0;
+	std::string                                                                     m_platform_file_name;
+	std::string                                                                     m_log_path;
+
+	void ProcessConsoleMessage(
+		uint16 log_category,
+		const std::string &message,
+		const char *file,
+		const char *func,
+		int line
+	);
+	void ProcessLogWrite(uint16 log_category, const std::string &message);
+	void InjectTablesIfNotExist();
+};
+
+#include "eqemu_logsys_log_aliases.h"
+
+/**
+template<typename... Args>
+void OutF(
+	EQEmuLogSys &ls,
+	Logs::DebugLevel debug_level,
+	uint16 log_category,
+	const char *file,
+	const char *func,
+	int line,
+	const char *fmt,
+	const Args &... args
+)
+{
+	std::string log_str = fmt::format(fmt, args...);
+	ls.Out(debug_level, log_category, file, func, line, log_str.c_str());
+}
+ **/
+
+#define OutF(ls, debug_level, log_category, file, func, line, formatStr, ...) \
+do { \
+    ls->Out(debug_level, log_category, file, func, line, fmt::format(formatStr, ##__VA_ARGS__).c_str()); \
+} while(0)

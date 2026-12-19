@@ -1,0 +1,37 @@
+# Slice R6, live (docs/server/content-registry.md slice 6): #content undo puts the content back as it was one version
+# earlier, as a new version, with no restart: the renamed item 1001 is a Cloth Cap again in the character's
+# inventory (its 50 hp go), and the added item 1040000 and spell 44994 are retired. Played by playprobe (--quest)
+# through rollback.sh, after items_edit.sql; a GM character of status 255. Needs the step 4 playprobe verbs
+# (expect-item-name, expect-item-stat, equip) and slice R4 (items in play follow).
+stop-on-fail
+say #summonitem 1001
+wait 2
+equip 1001 2
+expect-item-name 1001 Cloth Cap
+say #content apply rollback smoke
+wait 10
+expect-chat zones took it
+expect-item-name 1001 Registry Test Cap
+expect-item-stat 1001 hp 50
+say #find item 1040000
+expect-chat Registry Test Item
+say #nukeitem 1040000
+wait 2
+say #content undo rollback smoke undo
+wait 10
+# one expect-chat: it clears what came before it, and both lines come in the same wait (the item names below show
+# the zones took it)
+expect-chat rolled back to version
+expect-item-name 1001 Cloth Cap
+expect-item-stat 1001 hp 0
+say #find item 1040000
+expect-chat (retired)
+say #find spell 44994
+expect-chat (retired)
+say #find item 1001
+expect-chat Cloth Cap
+say #content history 16 1001
+# the history is one chat line: one expect-chat (each clears what came before it); "): " follows an undo's "(undo to vN"
+expect-chat ): rollback smoke undo
+say #nukeitem 1001
+wait 2

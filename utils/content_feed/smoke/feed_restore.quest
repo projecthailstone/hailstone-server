@@ -1,0 +1,11 @@
+# After restore.sql: the client follows the apply back, live.
+expect-content-version any
+expect-spell-name 3 Feed Test Spell
+say #content apply
+wait 10
+expect-spell-name 3 Summon Corpse
+expect-zone-name 2 North Qeynos
+expect-base-hp 10 1 250
+expect-skill-cap 1 0 10 75
+say #find spell 3
+expect-chat Summon Corpse

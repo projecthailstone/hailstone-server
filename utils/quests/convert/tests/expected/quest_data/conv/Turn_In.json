@@ -1,0 +1,37 @@
+{
+	"format": 1,
+	"name": "conv/Turn_In",
+	"title": "",
+	"return_items": "always",
+	"enabled": true,
+	"notes": "items: 13915, 10070",
+	"say": [],
+	"trade": [
+		{
+			"items": [{"item": 13915, "count": 2}],
+			"money": {"platinum": 2, "gold": 0, "silver": 0, "copper": 0},
+			"stop": true,
+			"conditions_when": "before",
+			"note": "two fangs and 2 platinum",
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "say", "text": "A fine pair."},
+				{"kind": "item", "form": "client", "item": 10070, "charges": 3},
+				{"kind": "quest_reward", "copper": 5, "exp": 100},
+				{"kind": "faction", "form": "client", "faction": 219, "value": 2, "temp": 0}
+			]
+		},
+		{
+			"items": [{"item": 13915, "count": 1}],
+			"money": {"platinum": 0, "gold": 0, "silver": 0, "copper": 0},
+			"stop": true,
+			"conditions_when": "before",
+			"conditions": [],
+			"actions": [
+				{"kind": "say", "form": "shout", "text": "One fang!"},
+				{"kind": "cash", "form": "client", "copper": 1, "silver": 0, "gold": 0, "platinum": 0},
+				{"kind": "exp", "amount": 50}
+			]
+		}
+	]
+}

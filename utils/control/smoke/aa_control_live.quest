@@ -1,0 +1,15 @@
+# AA change sets live (docs/server/management.md slice 6b, the AA tables editable through change sets now that
+# content-registry.md R5 serves them), played by aa_control_live.sh. Before it the test AA (ability 49990, ranks
+# 49990 -> 49991, content-registry.md's aa_setup values) was published through hs-control and enabled. The character
+# does not own it, so the client's AA table holds its first rank, 49990. The N0 verb expect-aa-cost waits.
+zone @ZONE@
+wait 3
+# marker 1
+expect-aa-cost 49990 3
+# (a polled step waits 60 s: the wait gives the review and the publish 90 s in all)
+wait 30
+# aa_control_live.sh: the developer's change set T (rank 49990 costs 5, its max HP effect +60) is submitted, then
+# approved and published by the owner; world adopts it, the zones rebuild their AA maps and resend ability 49990
+expect-aa-cost 49990 5
+# marker 2: aa_control_live.sh reverts T and publishes the revert
+expect-aa-cost 49990 3

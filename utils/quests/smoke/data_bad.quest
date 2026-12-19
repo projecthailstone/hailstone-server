@@ -1,0 +1,14 @@
+# A bad edit is refused whole: neither Tillin's nor Aenia's change goes live
+# After data_v2.quest and `data_probe.py bad QUESTS | mariadb <content db>`: Tillin's 1-fang reward is item
+# 999999999 and Aenia's hail reply "Data probe bad"; the apply must refuse both.
+stop-on-fail
+zone qeynos
+say #content apply
+wait 10
+expect-chat item 999999999 does not exist
+say #si 13915
+give Captain_Tillin 13915
+expect-chat Data probe v2
+zone qeynos2
+hail Aenia_Ghenson
+expect-chat (data v1)

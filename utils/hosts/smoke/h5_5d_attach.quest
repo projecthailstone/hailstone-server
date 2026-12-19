@@ -1,0 +1,12 @@
+# Slice H5-5d, live (docs/server/zone-hosts.md 4.11): the player is in @Z1@, a zone of the host h5_5d.sh started. It
+# says hello with its newest token to the HOST's resume port (@RESUME_ADDR@:@RESUME_PORT@, the block's first port),
+# not to @Z1@'s own port: the endpoint routes it by the token's zone to @Z1@'s thread over a RelayedStream, and @Z1@
+# attaches it as case A1 (client-resume.md 7.3). The attach closes the probe's game session (no resume engine before
+# CR3); when that close comes before the relayed accept, the probe waits for the hello's answer, then the run goes on
+# to expect-link-death. Played by playprobe through h5_5d.sh; a GM of status 255, with bit 3 granted at this login.
+zone @Z1@
+resume status granted
+resume status offered
+wait 5
+hello newest to @RESUME_ADDR@:@RESUME_PORT@ expect accepted wait 4
+expect-link-death 0 20

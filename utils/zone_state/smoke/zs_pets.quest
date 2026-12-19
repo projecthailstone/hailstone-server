@@ -1,0 +1,47 @@
+# Zone state, slice S5-5 (docs/server/zone-state.md 16.7): a pet, a bot and a merc in a fight, saved by #zonestate.
+# Played by playprobe (--quest), a GM of status 255, after zs_pets_rules.quest turned the rules on. zs_pets.sh fills in
+# @ZONE@, @OTHER@, @BOT@ (the bot's name) and @MERC@ (a merc template, or 0: no merc) and reads the "chat:" lines.
+#  1. the bot is made (^botcreate; it may exist from an earlier run) and spawned; the merc hired (#zonestate hiremerc);
+#  2. zs_pets_player.lua spawns an invulnerable quest NPC, gives the GM a pet, and sets the pet, the bots and the merc on
+#     the NPC and the NPC on them; a bot spell's recast timer is set to 10 minutes;
+#  3. #zonestate pets and combat show them; verify passes (with its load in place) while they fight;
+#  4. the bot timer is read, the state saved to zone_state/zs_pets_a, and the zone shut down from another zone.
+zone @ZONE@
+wait 5
+say #reload quest
+wait 6
+say ^botcreate @BOT@ 2 1 0
+wait 3
+say ^botspawn @BOT@
+wait 4
+say #zonestate hiremerc @MERC@
+wait 4
+say zs_pets setup
+wait 4
+expect-chat zs_pets setup done
+say zs_pets timer set
+wait 2
+expect-chat zs_pets timer
+wait 4
+say #zonestate pets
+wait 2
+expect-chat zonestate pets
+say #zonestate combat var zs_pets
+wait 2
+say #zonestate verify
+wait 5
+expect-chat zonestate verify passed
+say #zonestate size
+wait 2
+say #zonestate pets
+wait 1
+say zs_pets timer
+wait 1
+say #zonestate save zs_pets_a
+wait 2
+expect-chat zonestate saved
+zone @OTHER@
+wait 5
+say #zoneshutdown zone @ZONE@
+wait 15
+camp

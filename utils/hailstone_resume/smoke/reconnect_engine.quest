@@ -1,0 +1,37 @@
+# Client resume, slice C5-4b's design table (client-resume.md 18, C5-4b live) with a probe that has the resume engine
+# (CR3, slice C5-4c): S in a group with W (reconnect_watch_engine.quest) resumes after each fault without a zone load.
+# reconnect.sh (ENGINE=1) checks the zone's attach lines in order: A1, A1, A2, A2; then the last blackout outlasts the
+# window and ends in the stock link death. Played by playprobe (--quest), a GM of status 255.
+zone @ZONE@
+goto @X@ @Y@ @Z@
+resume status granted
+resume status offered
+wait 8
+group-invite @W@
+wait 4
+expect-group-member @W@
+spawn-mark
+expect-no-zone-load
+# a NAT rebinding or a Wi-Fi change while idle: resumed within 3 s (case A1)
+rebind
+wait 5
+expect-no-zone-load
+expect-group-member @W@
+# 5 s of silence: the client resumes after 2 s (case A1: the zone has not noticed)
+silence 5
+wait 8
+expect-no-zone-load
+# 65 s and 85 s of blackout: the zone's stream went stale at 60 s and the link death is held (case A2)
+blackout 65
+wait 75
+expect-no-zone-load
+expect-group-member @W@
+blackout 85
+wait 95
+expect-no-zone-load
+expect-group-member @W@
+expect-spawns-kept
+resume status offered
+# 95 s: past the 90 s window, the stock link death
+blackout 95
+expect-link-death 85 140

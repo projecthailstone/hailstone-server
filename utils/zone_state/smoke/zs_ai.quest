@@ -1,0 +1,42 @@
+# Zone state, slice S5-4 (docs/server/zone-state.md 16.4): NPC combat and AI state saved by #zonestate mid-fight.
+# Played by playprobe (--quest), a GM of status 255, after zs_zone_rules.quest turned both ZoneState rules on. zs_ai.sh
+# fills in @ZONE@ and @OTHER@ and reads the "chat:" lines.
+#  0. #zonestate combat idle twice, 4 s apart: the zone's NPCs at rest write no buffs, hate or ai record, and their
+#     records (none) do not change between the two looks;
+#  1. zs_ai_player.lua spawns a quest NPC, engages it on the GM (invulnerable), the GM buffs (max hp) and snares it;
+#  2. #zonestate combat var zs_ai: engaged on the GM, two buffs; verify passes (with its load in place) while it fights;
+#  3. the NPC starts a 12 s cast at the GM; #zonestate combat shows it; the state is saved to zone_state/zs_ai_a;
+#  4. the zone is shut down from another zone, so the next visit boots it fresh.
+zone @ZONE@
+wait 5
+say #reload quest
+wait 6
+say #zonestate combat idle
+wait 4
+say #zonestate combat idle
+wait 2
+expect-chat zonestate combat idle
+say zs_ai setup
+wait 4
+expect-chat zs_ai setup done
+say #zonestate combat var zs_ai
+wait 2
+expect-chat zonestate combat
+say #zonestate verify
+wait 4
+expect-chat zonestate verify passed
+say #zonestate size
+wait 2
+say zs_ai cast
+wait 1
+expect-chat zs_ai cast done
+say #zonestate combat var zs_ai
+wait 1
+say #zonestate save zs_ai_a
+wait 2
+expect-chat zonestate saved
+zone @OTHER@
+wait 5
+say #zoneshutdown zone @ZONE@
+wait 15
+camp

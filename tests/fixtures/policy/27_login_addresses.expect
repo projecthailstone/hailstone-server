@@ -1,0 +1,7 @@
+ok
+--- client
+[web]
+allow = example.com
+
+[login]
+addresses = login.example.com:5999, 192.0.2.10:5997, [fd00::1]:5999

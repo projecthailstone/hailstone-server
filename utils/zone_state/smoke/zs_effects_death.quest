@@ -1,0 +1,37 @@
+# Slice S5-12 (docs/server/zone-state.md 10.1, 16.12): NPC deaths after a copy, made dead again by its effects.
+# Played by playprobe (--quest), a GM of status 255, with ZoneState:AllowLoadCommand on and zs_effects_death_player.lua
+# installed as @ZONE@/player.lua. zs_effects_death.sh fills in @ZONE@ and reads the "chat:" lines.
+#  1. setup: NPC A spawned by quest with loot and coin, NPC B a spawn2 NPC; the state is saved (both alive in the copy)
+#  2. A is moved and killed, B killed, C spawned and killed (C is not in the copy): three kind 4 rows
+#  3. #zonestate corpses (before); "#zonestate load <file> effects": the copy (A and B alive, no corpses of theirs),
+#     then the rows: A and B removed, the three corpses made where they died with their loot, coin, looters and running
+#     timers, B's spawn2 waiting its respawn time; #zonestate corpses (after); which NPCs are up
+zone @ZONE@
+wait 5
+say #reload quest
+wait 6
+say zs_death setup
+wait 3
+expect-chat zs_death setup done
+say #zonestate save zs_effects_death_a
+wait 2
+expect-chat zonestate saved
+say zs_death kill
+wait 3
+expect-chat zs_death kill done
+say #zonestate effects 0 10
+wait 2
+expect-chat npc_died
+say #zonestate corpses npc
+wait 2
+expect-chat zonestate corpses
+say #zonestate load zs_effects_death_a effects
+wait 4
+expect-chat load effects applied
+say #zonestate corpses npc
+wait 2
+expect-chat zonestate corpses
+say zs_death alive
+wait 2
+expect-chat zs_death alive
+camp

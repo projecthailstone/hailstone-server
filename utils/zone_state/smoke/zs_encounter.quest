@@ -1,0 +1,76 @@
+# Zone state, slice S5-9 (docs/server/zone-state.md 16.11): a raid encounter and an add-on round trip through a
+# #zonestate save and a load in place. Played by playprobe (--quest), a GM of status 255, after zs_zone_rules.quest
+# turned both ZoneState rules on. zs_encounter.sh fills in @ZONE@ and @OTHER@ and reads the "chat:" lines.
+#  1. the boss is spawned and the two test encounters loaded; two hits take zs_enc to phase 2; the smoke add-on's
+#     count is set to 2 and a 90 s timer started;
+#  2. #zonestate lua lists zs_enc with its registrations and zs_enc_inline refused (function); #zonestate addons lists
+#     smoke_core with its timer; verify passes (with its load in place); the state is saved to zone_state/zs_enc_a;
+#  3. a third hit (phase 3) and a ping (count 3), then #zonestate load zs_enc_a in place: phase 2 again, and the next
+#     hit says the phase 3 line again; the add-on's count is back to 2 (a ping says 3);
+#  4. the zone is shut down from another zone, so the next visit boots it fresh.
+zone @ZONE@
+wait 5
+say #reload quest
+wait 6
+say zs_enc setup
+wait 3
+expect-chat zs_enc setup done
+say zs_enc hit
+wait 2
+expect-chat zs_enc phase 1: the boss wakes
+say zs_enc hit
+wait 2
+expect-chat zs_enc phase 2: the boss calls its adds
+say #smoke reset
+wait 1
+say #smoke ping
+wait 1
+say #smoke ping
+wait 1
+expect-chat smoke pong count=2
+say #smoke timer 90
+wait 1
+expect-chat smoke timer started
+say zs_enc status
+wait 2
+expect-chat zs_enc status: phase 2 hits 2 shared true boss boss
+say #zonestate lua zs_enc
+wait 2
+expect-chat lua encounter zs_enc registrations 2
+say #zonestate lua
+wait 2
+expect-chat lua encounter zs_enc_inline refused
+say #zonestate addons
+wait 2
+expect-chat addon smoke_core
+say #zonestate verify
+wait 4
+expect-chat zonestate verify passed
+say #zonestate save zs_enc_a
+wait 3
+expect-chat zonestate saved
+say zs_enc hit
+wait 2
+expect-chat zs_enc phase 3: the boss enrages
+say #smoke ping
+wait 1
+expect-chat smoke pong count=3
+say #zonestate load zs_enc_a
+wait 4
+expect-chat zonestate load done
+say zs_enc status
+wait 2
+expect-chat zs_enc status: phase 2 hits 2 shared true boss boss
+say zs_enc hit
+wait 2
+expect-chat zs_enc phase 3: the boss enrages
+say #smoke ping
+wait 1
+expect-chat smoke pong count=3
+say #zonestate addons
+wait 2
+zone @OTHER@
+wait 5
+say #zoneshutdown zone @ZONE@
+wait 15
+camp

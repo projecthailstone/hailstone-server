@@ -1,0 +1,13 @@
+# Slice H5-5d, live (docs/server/zone-hosts.md 4.11): the player is in @OTHER@, a zone the host does not run. A
+# hello to the host's resume port (@RESUME_ADDR@:@RESUME_PORT@) is refused 3 (not owner) by the endpoint itself, and
+# one with a tampered token refused 1: the token is checked before the zone (client-resume.md 5.4's order). Neither
+# touches the game session, which lives on. Played by playprobe through h5_5d.sh; a GM of status 255, with bit 3
+# granted at this login.
+zone @OTHER@
+resume status granted
+resume status offered
+hello newest to @RESUME_ADDR@:@RESUME_PORT@ expect refused 3
+hello tampered to @RESUME_ADDR@:@RESUME_PORT@ expect refused 1
+wait 3
+resume status offered
+camp

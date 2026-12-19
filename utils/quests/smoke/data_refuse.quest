@@ -1,0 +1,10 @@
+# A refused #content undo changes nothing (docs/server/quest-data.md 11.6, slice 7)
+# After data_live.sh step 6: the scratch quest qeynos/Data_Probe_Refuse (a say rule whose action is faction 99901)
+# was applied, then removed with faction 99901 deleted from faction_list and that applied. The undo writes the quest
+# back from its history in the rollback's transaction; the apply that follows finds the faction gone and refuses,
+# and the transaction takes the written draft back. data_live.sh checks that in SQL.
+stop-on-fail
+zone qeynos
+say #content undo data refuse smoke
+wait 10
+expect-chat faction 99901 does not exist

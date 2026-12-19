@@ -1,0 +1,12 @@
+# Quest data slice Q10, live (data_npcs.sh step 3): after the draft's trade rules were deleted (not applied yet).
+# The apply swaps in a say-only quest; the zone pushes the changed list to this client, which asked before.
+stop-on-fail
+zone qeynos
+quest-npcs
+expect-quest-npc Captain_Tillin 3
+say #content apply
+wait 10
+expect-chat Content applied
+expect-quest-npc Captain_Tillin 2
+hail Captain_Tillin
+expect-chat (data v1)

@@ -1,0 +1,13 @@
+# Slice R5b, live (docs/server/content-registry.md slice 5b): a disabled AA leaves the client's AA window without a
+# relog. Played by playprobe through aa_reset.sh, after aa_restore.sql (test ability 49990 disabled, not applied yet).
+# The character logs in with the ability still enabled in the applied content, so its table holds rank 49990 (the
+# first rank of an ability it does not own). The apply disables it: the zone sends OP_HailstoneContent kind 5 (reset,
+# the AA table) to a client with capability bit 2, then the whole table again, without 49990. Needs a playprobe built
+# with slice R5bC (bit 2); a client without it keeps the rank until relog, and this quest fails at expect-no-aa.
+stop-on-fail
+expect-aa-cost 49990 3
+say #content apply registry aa reset
+wait 10
+expect-chat zones took it
+expect-no-aa 49990
+expect-no-aa 49991

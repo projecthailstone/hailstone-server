@@ -1,0 +1,8 @@
+# Slice R8, live: an apply with Content:AutoExport on. items_edit.sql has run (item 1001 renamed, item 1040000 and
+# spell 44994 added); export.sh then checks the export folder and its git commit. Played through export.sh.
+stop-on-fail
+say #content apply export smoke edit
+wait 10
+expect-chat zones took it
+say #find item 1040000
+expect-chat Registry Test Item

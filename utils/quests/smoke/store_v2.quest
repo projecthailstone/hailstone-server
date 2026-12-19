@@ -1,0 +1,13 @@
+# Live test for quests in the content database (docs/server/quests.md): scripts that exist only in
+# quest_scripts run, require() finds modules there, the converted plugins load from it, and an edit shows after #rq.
+# Set the probe scripts first: utils/quests/smoke/probe.py v2 (they are removed again with: probe.py remove).
+zone qeytoqrg
+say #rq
+wait 3
+say dbquest
+expect-chat db-lua v2 items=function
+zone qeynos2
+say #rq
+wait 3
+say dbplugin
+expect-chat db-plugin v2 plugins

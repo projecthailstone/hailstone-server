@@ -1,0 +1,14 @@
+# Group ids across a world restart, live (docs/server/world-ha.md 4.4 step 2, slice W5-2): A, the inviter.
+# Played with group_ids_b.quest by group_ids.sh, once before and once after the world restart; it fills in %B%.
+# A invites B at T0+30 (both are in Qeytoq Hills by then), they stay grouped about 40 s while group_ids.sh reads
+# the group's id from the group_id table, then A leaves (the group disbands).
+stop-on-fail
+zone qeytoqrg
+wait 30
+group-invite %B%
+wait 10
+expect-group-member %B%
+wait 40
+group-leave
+wait 3
+expect-no-group-member %B%

@@ -1,0 +1,23 @@
+# Slice H5-5c, live (docs/server/zone-hosts.md H5-5c, 6.1-6.2): world boots each zone on demand into the zone host
+# (none of @Z1@, @Z2@, @Z3@ runs when host_zones.sh starts this): the player zones through them (each a dynamic zone,
+# which ends at its empty timer), a GM boot of @Z4@ as a static zone (#zonebootup with no zone server id goes to a
+# host), then the reload broadcast reaches every zone of the host. Ends in @Z1@. Played by playprobe through host_zones.sh; a GM character of status 255.
+stop-on-fail
+zone @Z1@
+zone @Z2@
+say #spawn Smoke_HostBoot 1 5 0 1000
+wait 2
+near Smoke_HostBoot
+kill Smoke_HostBoot
+zone @Z3@
+zone @Z1@
+say #zonebootup 0 @Z4@ static
+wait 2
+expect-chat booting on host
+wait 20
+say #reload quest global
+wait 5
+expect-chat attempting to reload [quest] globally
+say #rules current
+wait 1
+expect-chat currently running rule set

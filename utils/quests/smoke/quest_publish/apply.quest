@@ -1,0 +1,6 @@
+# Quest data slice Q5, live: #content apply publishes. Played by quest_publish.sh (GM, status 255), which also
+# reads the answer ("1 quest changed", "repaired", ...) and checks hs_quest_published with SQL.
+stop-on-fail
+say #content apply
+wait 10
+expect-chat Content applied

@@ -1,0 +1,33 @@
+# Slice R7, live: a running buff of a spell that is retired keeps its effect until it goes. Played by playprobe
+# (--quest) through buff.sh, after buff_keep.quest (the test buff %SPELL% applied at +140) and buff_retire.sql (its
+# row deleted in the table, not applied yet).
+stop-on-fail
+say #castspell %SPELL%
+wait 2
+expect-buff %SPELL%
+say #set haste 0
+say #set hp 1
+say #heal
+wait 3
+mark-stat max_hp
+say #content apply registry buff retire
+wait 10
+expect-chat zones took it
+say #find spell %SPELL%
+expect-chat (retired)
+say #set haste 0
+say #set hp 1
+say #heal
+wait 3
+# still running, still +140
+expect-buff %SPELL%
+expect-stat-delta max_hp 0
+# and when it goes, exactly what it gave goes with it
+click-off %SPELL%
+wait 2
+expect-no-buff %SPELL%
+say #set haste 0
+say #set hp 1
+say #heal
+wait 3
+expect-stat-delta max_hp -140

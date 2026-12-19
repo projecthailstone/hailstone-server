@@ -1,0 +1,61 @@
+{
+	"_comment": [
+		"The test server's cutover to hs-node (docs/server/hot-patch-ops.md 6.7, slice D5-4b; runbook-cutover.md).",
+		"hs-cutover sets each path to its value in the runtime's JSON files and records the value it replaced, so the",
+		"way back puts it back. @SERVER_ADDRESS@ and @LOCAL_ADDRESS@ are eqemu_config.json's server.world.address and",
+		"localaddress (hst-setup: $SERVER_ADDRESS). 'before' is today's setup, used by 'back --from-current' only when",
+		"the saved copy of a value is missing. tests/hs_cutover_test.h parses the result with hs-node's, world's and",
+		"hs-control's own config readers. zonehost-3 is the isolation host (slice H5-7, zone-hosts.md 6.3): autostart",
+		"false; hs-control starts it when a zone is isolated and stops it when idle (it takes the spare block's place",
+		"beside the two hosts' blocks: 3 of the 4). world-b (slice D5-5) is the standby world a handover moves the lead to; its",
+		"holder id is world-<host>-world-b (HS_NODE_NAME); both world entries name 9001 as ready_tcp, which means 'a",
+		"world serves' whichever of them leads, so ucs and the hosts started after 'world' wait for a leader."
+	],
+	"eqemu_config.json": [
+		{"path": ["spire", "launcher_start"], "value": false, "before": true},
+		{"path": ["web-admin", "launcher", "isRunning"], "value": false, "before": false},
+		{"path": ["web-admin", "launcher", "minZoneProcesses"], "value": 0, "before": 5},
+		{"path": ["server", "zones", "ports"], "value": {"low": "7100", "high": "7109"},
+		 "before": {"low": "7000", "high": "7049"}}
+	],
+	"hailstorm.json": [
+		{"path": ["control", "host_port"], "value": 3011},
+		{"path": ["control", "host_listen"], "value": "127.0.0.1"},
+		{"path": ["zone_host", "defaults", "control"], "value": "127.0.0.1:3011"},
+		{"path": ["zone_host", "hosts", "1"],
+		 "value": {"machine": "hst", "address": "@SERVER_ADDRESS@", "local_address": "@LOCAL_ADDRESS@"}},
+		{"path": ["zone_host", "hosts", "2"],
+		 "value": {"machine": "hst", "address": "@SERVER_ADDRESS@", "local_address": "@LOCAL_ADDRESS@"}},
+		{"path": ["zone_host", "hosts", "3"],
+		 "value": {"machine": "hst", "address": "@SERVER_ADDRESS@", "local_address": "@LOCAL_ADDRESS@", "isolation": true}},
+		{"path": ["world", "leader", "fence"], "value": true},
+		{"path": ["node"], "value": {
+			"id": "hst",
+			"machine": "hst",
+			"control": ["127.0.0.1:3011"],
+			"ports": "7000-7099",
+			"block": 25,
+			"spare_blocks": 1,
+			"hang_kill_ms": 3000,
+			"crash_limit": 3,
+			"crash_window_s": 300,
+			"log_days": 14,
+			"processes": [
+				{"name": "login", "bin": "bin/loginserver"},
+				{"name": "world", "bin": "bin/world", "ready_tcp": "127.0.0.1:9001", "stop_timeout_s": 30},
+				{"name": "world-b", "bin": "bin/world", "ready_tcp": "127.0.0.1:9001", "stop_timeout_s": 30},
+				{"name": "ucs", "bin": "bin/ucs", "after": ["world"]},
+				{"name": "hs-control", "bin": "/bin/sh",
+				 "args": ["-c", "exec bin/hs-control --listen \"$(hostname -i | awk '{print $1}')\""],
+				 "ready_tcp": "127.0.0.1:3011", "stop_timeout_s": 15},
+				{"name": "zonehost-1", "bin": "bin/zonehost", "kind": "zonehost", "args": ["--host", "1", "--ports", "{ports}"],
+				 "ports": "block", "watchdog": true, "after": ["world"], "stop_timeout_s": 120},
+				{"name": "zonehost-2", "bin": "bin/zonehost", "kind": "zonehost", "args": ["--host", "2", "--ports", "{ports}"],
+				 "ports": "block", "watchdog": true, "after": ["world"], "stop_timeout_s": 120},
+				{"name": "zonehost-3", "bin": "bin/zonehost", "kind": "zonehost", "args": ["--host", "3", "--ports", "{ports}"],
+				 "ports": "block", "watchdog": true, "after": ["world"], "stop_timeout_s": 120, "autostart": false},
+				{"name": "spire", "bin": "spire", "args": ["http:serve", "--port", "3000"]}
+			]
+		}}
+	]
+}

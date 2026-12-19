@@ -1,0 +1,26 @@
+# Step 4 wave 8 slice W7F (w7f_verify.sh): the NPCs whose Q8 smoke check passed before a batch and failed after it,
+# hailed again on the fully converted server. GM mode as the batches' smoke (an NPC in combat does not answer).
+#   - Harbinger Glosk (batch 3): his proximity "enter" calls plugin.check_hasitem, which called client:GetItemAt,
+#     a method Lua had for bots only ("attempt to call a nil value (method 'GetItemAt')" on every approach). With the
+#     W7F zone build the error is gone; his hail is quest data.
+#   - Captain Silverwind (batch 6), Captain Ashlan in highpass (batch 7, he was fighting orcs), Shera Banneth
+#     (batch 10): the data answers the hail (pathing or combat made the batch's one try miss).
+# Jahsohn Aksot (batch 3) is left out: playprobe's "hail Jahsohn_Aksot" can pick "Jahsohn Aksot`s pet" (a name that
+# starts with his), a client tool issue reported for N8cC, not a server one.
+say #gm on
+zone cabwest
+near Harbinger_Glosk
+wait 3
+expect-no-chat method 'GetItemAt'
+hail Harbinger_Glosk
+expect-chat halts his chanting
+expect-no-chat attempt to call a nil value
+zone gfaydark
+hail Captain_Silverwind
+expect-chat I protect these lands in the name of the Royal
+zone highpass
+hail Captain_Ashlan
+expect-chat Greetings, traveler! I am Captain Ashlan of the
+zone pojustice
+hail Shera_Banneth
+expect-chat I dun wanna talk to anyone, go away! Dun ask me

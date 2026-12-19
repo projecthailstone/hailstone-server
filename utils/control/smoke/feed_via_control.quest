@@ -1,0 +1,20 @@
+# The content feed through hs-control (docs/server/management.md slice 3): feed_edit.quest with `hsctl content
+# apply` in place of `say #content apply`. Played by feed_via_control.sh after edit.sql (not applied yet); a GM
+# character of status 255. The script runs `hsctl content apply` when it sees the "version" chat check pass.
+expect-content-version any
+expect-spell-name 3 Summon Corpse
+expect-zone-name 2 North Qeynos
+expect-base-hp 10 1 250
+expect-skill-cap 1 0 10 75
+say #content status
+wait 2
+expect-chat version
+# marker passed: feed_via_control.sh applies through hs-control now; the feed checks wait up to 60 s for it
+expect-spell-name 3 Feed Test Spell
+expect-dbstr 6 3 Feed test text
+expect-zone-name 2 North Feedtown
+expect-base-hp 10 1 251
+expect-skill-cap 1 0 10 76
+say #find spell 3
+wait 2
+expect-chat Feed Test Spell

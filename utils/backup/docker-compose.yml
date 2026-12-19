@@ -1,0 +1,40 @@
+# The backup container (docs/server/hot-patch-ops.md 12.3.1, slice D5-10), a compose project of its own beside the
+# test server's: it joins the database's network (DB_NETWORK) and changes nothing in the test server's compose files.
+#
+# `hs-backup.sh install <dir> ...` copies this file to <dir>/docker-compose.yml with a .env (no secrets in it):
+#
+#   BACKUP_HOST_DIR  the backup disk's mount point on the host (the second SSD; a test folder until it is fitted).
+#                    It must hold the marker hs-backup.sh init-volume writes, or nothing is written
+#   LAN_HOST_DIR     optional: a host folder seen as /lan in the container, for a LAN target that is mounted on the
+#                    host (a NAS share) or a second test folder; an ssh target (user@host:/path, sftp:...) needs none
+#   BACKUP_UID/GID   who owns what is written on the disk (default: the user who ran install)
+#   BACKUP_TZ        the zone DUMP_AT is read in (default UTC)
+#   DB_NETWORK       the database's Docker network (default hailstorm-test_default, the test server's)
+#
+# Then: hs-backup.sh up <dir>. Logs: docker logs hailstorm-backup.
+name: hailstorm-backup
+
+services:
+  backup:
+    image: hailstorm-backup:11.8
+    container_name: ${BACKUP_CONTAINER:-hailstorm-backup}
+    restart: unless-stopped
+    user: "${BACKUP_UID:-0}:${BACKUP_GID:-0}"
+    init: true
+    environment:
+      TZ: ${BACKUP_TZ:-UTC}
+      HS_BACKUP_CONF: /etc/hs-backup/backup.conf
+    volumes:
+      - ${BACKUP_HOST_DIR:?BACKUP_HOST_DIR must name the backup disk's mount point}:/backup
+      - ${LAN_HOST_DIR:-./lan-unused}:/lan
+      - ./backup.conf:/etc/hs-backup/backup.conf:ro
+      - ./secrets:/etc/hs-backup/secrets:ro
+    tmpfs:
+      - /run/hs-backup:mode=1777
+    networks:
+      - db
+
+networks:
+  db:
+    external: true
+    name: ${DB_NETWORK:-hailstorm-test_default}

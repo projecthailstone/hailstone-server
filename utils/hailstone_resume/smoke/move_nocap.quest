@@ -1,0 +1,18 @@
+# Client resume, slice C5-5 live test (move.sh, part nocap): a stock-like client (playprobe --nocap resume) in @ZONE@
+# while the zone moves to another zone host. Its client cannot resume, so the source sends it S5-17's loading-screen
+# move (zone-state.md 7.6): the decoy zone change, a zone-in on the new owner. move.sh moves the zone when it sees the
+# "c55 phase nocap" step run, and reads this run's expect-no-zone-load: it must FAIL with at least one zone load (the
+# loading screen), and the GM must be in the zone after it. Not stop-on-fail.
+resume status not-granted
+resume status not-offered
+wait 4
+expect-no-zone-load
+say c55 phase nocap
+wait @WAIT@
+expect-state InZone
+expect-no-zone-load
+wait 2
+expect-state InZone
+say c55 phase done
+wait 2
+camp

@@ -1,0 +1,14 @@
+{
+	"format": 1,
+	"name": "test/Dead_Link",
+	"say": [
+		{
+			"keywords": [{"match": "contains", "text": "hail"}],
+			"actions": [{"kind": "say", "form": "quest_say", "text": "Ask me about [dogs] or [cats]."}]
+		},
+		{
+			"keywords": [{"match": "regex", "text": "\\bdogs?\\b"}],
+			"actions": [{"kind": "say", "form": "quest_say", "text": "Woof."}]
+		}
+	]
+}

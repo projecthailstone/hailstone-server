@@ -1,0 +1,2064 @@
+{
+	"$defs" : 
+	{
+		"action" : 
+		{
+			"oneOf" : 
+			[
+				{
+					"$ref" : "#/$defs/action.say"
+				},
+				{
+					"$ref" : "#/$defs/action.item"
+				},
+				{
+					"$ref" : "#/$defs/action.item_random"
+				},
+				{
+					"$ref" : "#/$defs/action.exp"
+				},
+				{
+					"$ref" : "#/$defs/action.cash"
+				},
+				{
+					"$ref" : "#/$defs/action.cash_random"
+				},
+				{
+					"$ref" : "#/$defs/action.faction"
+				},
+				{
+					"$ref" : "#/$defs/action.ding"
+				},
+				{
+					"$ref" : "#/$defs/action.quest_reward"
+				},
+				{
+					"$ref" : "#/$defs/action.spell"
+				},
+				{
+					"$ref" : "#/$defs/action.qglobal_set"
+				},
+				{
+					"$ref" : "#/$defs/action.qglobal_delete"
+				},
+				{
+					"$ref" : "#/$defs/action.bucket_set"
+				},
+				{
+					"$ref" : "#/$defs/action.bucket_delete"
+				},
+				{
+					"$ref" : "#/$defs/action.task_assign"
+				},
+				{
+					"$ref" : "#/$defs/action.task_update"
+				},
+				{
+					"$ref" : "#/$defs/action.signal"
+				},
+				{
+					"$ref" : "#/$defs/action.depop"
+				},
+				{
+					"$ref" : "#/$defs/action.spawn"
+				},
+				{
+					"$ref" : "#/$defs/action.timer"
+				},
+				{
+					"$ref" : "#/$defs/action.hook"
+				}
+			]
+		},
+		"action.bucket_delete" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"key" : 
+				{
+					"maxLength" : 255,
+					"minLength" : 1,
+					"type" : "string",
+					"x-label" : "Key"
+				},
+				"kind" : 
+				{
+					"const" : "bucket_delete"
+				}
+			},
+			"required" : 
+			[
+				"kind",
+				"key"
+			],
+			"type" : "object",
+			"x-label" : "Delete a data bucket"
+		},
+		"action.bucket_set" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"expires" : 
+				{
+					"maxLength" : 32,
+					"minLength" : 1,
+					"type" : "string",
+					"x-label" : "Expires"
+				},
+				"key" : 
+				{
+					"maxLength" : 255,
+					"minLength" : 1,
+					"type" : "string",
+					"x-label" : "Key"
+				},
+				"kind" : 
+				{
+					"const" : "bucket_set"
+				},
+				"value" : 
+				{
+					"oneOf" : 
+					[
+						{
+							"maxLength" : 4096,
+							"type" : "string"
+						},
+						{
+							"maximum" : 2147483647,
+							"minimum" : -2147483648,
+							"type" : "integer"
+						}
+					],
+					"x-label" : "Value"
+				}
+			},
+			"required" : 
+			[
+				"kind",
+				"key",
+				"value"
+			],
+			"type" : "object",
+			"x-label" : "Set a data bucket"
+		},
+		"action.cash" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"copper" : 
+				{
+					"maximum" : 2147483647,
+					"minimum" : 0,
+					"type" : "integer",
+					"x-label" : "Copper"
+				},
+				"form" : 
+				{
+					"default" : "quest",
+					"enum" : 
+					[
+						"quest",
+						"client"
+					],
+					"x-label" : "Form"
+				},
+				"gold" : 
+				{
+					"maximum" : 2147483647,
+					"minimum" : 0,
+					"type" : "integer",
+					"x-label" : "Gold"
+				},
+				"kind" : 
+				{
+					"const" : "cash"
+				},
+				"platinum" : 
+				{
+					"maximum" : 2147483647,
+					"minimum" : 0,
+					"type" : "integer",
+					"x-label" : "Platinum"
+				},
+				"silver" : 
+				{
+					"maximum" : 2147483647,
+					"minimum" : 0,
+					"type" : "integer",
+					"x-label" : "Silver"
+				}
+			},
+			"required" : 
+			[
+				"kind",
+				"form",
+				"copper",
+				"silver",
+				"gold",
+				"platinum"
+			],
+			"type" : "object",
+			"x-label" : "Money"
+		},
+		"action.cash_random" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"copper" : 
+				{
+					"maximum" : 1000000,
+					"minimum" : 0,
+					"type" : "integer",
+					"x-label" : "Copper at most"
+				},
+				"form" : 
+				{
+					"default" : "quest",
+					"enum" : 
+					[
+						"quest",
+						"client"
+					],
+					"x-label" : "Form"
+				},
+				"gold" : 
+				{
+					"maximum" : 1000000,
+					"minimum" : 0,
+					"type" : "integer",
+					"x-label" : "Gold at most"
+				},
+				"kind" : 
+				{
+					"const" : "cash_random"
+				},
+				"platinum" : 
+				{
+					"maximum" : 1000000,
+					"minimum" : 0,
+					"type" : "integer",
+					"x-label" : "Platinum at most"
+				},
+				"silver" : 
+				{
+					"maximum" : 1000000,
+					"minimum" : 0,
+					"type" : "integer",
+					"x-label" : "Silver at most"
+				}
+			},
+			"required" : 
+			[
+				"kind",
+				"form",
+				"copper",
+				"silver",
+				"gold",
+				"platinum"
+			],
+			"type" : "object",
+			"x-label" : "Random money (each coin 1 to its maximum)"
+		},
+		"action.depop" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"form" : 
+				{
+					"default" : "now",
+					"enum" : 
+					[
+						"now",
+						"timer"
+					],
+					"x-label" : "Form"
+				},
+				"kind" : 
+				{
+					"const" : "depop"
+				}
+			},
+			"required" : 
+			[
+				"kind",
+				"form"
+			],
+			"type" : "object",
+			"x-label" : "Depop this NPC"
+		},
+		"action.ding" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"kind" : 
+				{
+					"const" : "ding"
+				}
+			},
+			"required" : 
+			[
+				"kind"
+			],
+			"type" : "object",
+			"x-label" : "Ding sound"
+		},
+		"action.exp" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"amount" : 
+				{
+					"maximum" : 2147483647,
+					"minimum" : 0,
+					"type" : "integer",
+					"x-label" : "Amount"
+				},
+				"kind" : 
+				{
+					"const" : "exp"
+				}
+			},
+			"required" : 
+			[
+				"kind",
+				"amount"
+			],
+			"type" : "object",
+			"x-label" : "Experience"
+		},
+		"action.faction" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"faction" : 
+				{
+					"maximum" : 2147483647,
+					"minimum" : 1,
+					"type" : "integer",
+					"x-label" : "Faction",
+					"x-ref" : "faction"
+				},
+				"form" : 
+				{
+					"default" : "quest",
+					"enum" : 
+					[
+						"quest",
+						"client"
+					],
+					"x-label" : "Form"
+				},
+				"kind" : 
+				{
+					"const" : "faction"
+				},
+				"temp" : 
+				{
+					"maximum" : 2,
+					"minimum" : 0,
+					"type" : "integer",
+					"x-label" : "Temporary"
+				},
+				"value" : 
+				{
+					"maximum" : 2000,
+					"minimum" : -2000,
+					"type" : "integer",
+					"x-label" : "Value"
+				}
+			},
+			"required" : 
+			[
+				"kind",
+				"form",
+				"faction",
+				"value",
+				"temp"
+			],
+			"type" : "object",
+			"x-label" : "Faction change"
+		},
+		"action.hook" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"kind" : 
+				{
+					"const" : "hook"
+				},
+				"name" : 
+				{
+					"pattern" : "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
+					"type" : "string",
+					"x-label" : "Hook"
+				}
+			},
+			"required" : 
+			[
+				"kind",
+				"name"
+			],
+			"type" : "object",
+			"x-label" : "Run a Lua hook"
+		},
+		"action.item" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"charges" : 
+				{
+					"maximum" : 32767,
+					"minimum" : 0,
+					"type" : "integer",
+					"x-label" : "Charges"
+				},
+				"form" : 
+				{
+					"default" : "quest",
+					"enum" : 
+					[
+						"quest",
+						"client"
+					],
+					"x-label" : "Form"
+				},
+				"item" : 
+				{
+					"maximum" : 2147483647,
+					"minimum" : 1,
+					"type" : "integer",
+					"x-label" : "Item",
+					"x-ref" : "item"
+				},
+				"kind" : 
+				{
+					"const" : "item"
+				}
+			},
+			"required" : 
+			[
+				"kind",
+				"form",
+				"item"
+			],
+			"type" : "object",
+			"x-label" : "Give an item"
+		},
+		"action.item_random" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"items" : 
+				{
+					"items" : 
+					{
+						"maximum" : 2147483647,
+						"minimum" : 1,
+						"type" : "integer"
+					},
+					"maxItems" : 32,
+					"minItems" : 2,
+					"type" : "array",
+					"x-label" : "Items",
+					"x-ref" : "item"
+				},
+				"kind" : 
+				{
+					"const" : "item_random"
+				}
+			},
+			"required" : 
+			[
+				"kind",
+				"items"
+			],
+			"type" : "object",
+			"x-label" : "Give one item at random"
+		},
+		"action.qglobal_delete" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"kind" : 
+				{
+					"const" : "qglobal_delete"
+				},
+				"name" : 
+				{
+					"maxLength" : 64,
+					"minLength" : 1,
+					"type" : "string",
+					"x-label" : "Name"
+				}
+			},
+			"required" : 
+			[
+				"kind",
+				"name"
+			],
+			"type" : "object",
+			"x-label" : "Delete a quest global"
+		},
+		"action.qglobal_set" : 
+		{
+			"additionalProperties" : false,
+			"allOf" : 
+			[
+				{
+					"else" : 
+					{
+						"not" : 
+						{
+							"required" : 
+							[
+								"options"
+							]
+						}
+					},
+					"if" : 
+					{
+						"properties" : 
+						{
+							"form" : 
+							{
+								"enum" : 
+								[
+									"set"
+								]
+							}
+						}
+					},
+					"then" : 
+					{
+						"required" : 
+						[
+							"options"
+						]
+					}
+				},
+				{
+					"else" : 
+					{
+						"not" : 
+						{
+							"required" : 
+							[
+								"npc"
+							]
+						}
+					},
+					"if" : 
+					{
+						"properties" : 
+						{
+							"form" : 
+							{
+								"enum" : 
+								[
+									"tar"
+								]
+							}
+						}
+					},
+					"then" : 
+					{
+						"required" : 
+						[
+							"npc"
+						]
+					}
+				},
+				{
+					"else" : 
+					{
+						"not" : 
+						{
+							"required" : 
+							[
+								"char"
+							]
+						}
+					},
+					"if" : 
+					{
+						"properties" : 
+						{
+							"form" : 
+							{
+								"enum" : 
+								[
+									"tar"
+								]
+							}
+						}
+					},
+					"then" : 
+					{
+						"required" : 
+						[
+							"char"
+						]
+					}
+				},
+				{
+					"else" : 
+					{
+						"not" : 
+						{
+							"required" : 
+							[
+								"zone"
+							]
+						}
+					},
+					"if" : 
+					{
+						"properties" : 
+						{
+							"form" : 
+							{
+								"enum" : 
+								[
+									"tar"
+								]
+							}
+						}
+					},
+					"then" : 
+					{
+						"required" : 
+						[
+							"zone"
+						]
+					}
+				}
+			],
+			"properties" : 
+			{
+				"char" : 
+				{
+					"oneOf" : 
+					[
+						{
+							"const" : "self"
+						},
+						{
+							"maximum" : 2147483647,
+							"minimum" : 0,
+							"type" : "integer"
+						}
+					],
+					"x-forms" : 
+					[
+						"tar"
+					],
+					"x-label" : "Character (or self)"
+				},
+				"duration" : 
+				{
+					"maxLength" : 16,
+					"minLength" : 1,
+					"type" : "string",
+					"x-label" : "Duration"
+				},
+				"form" : 
+				{
+					"default" : "set",
+					"enum" : 
+					[
+						"set",
+						"tar"
+					],
+					"x-label" : "Form"
+				},
+				"kind" : 
+				{
+					"const" : "qglobal_set"
+				},
+				"name" : 
+				{
+					"maxLength" : 64,
+					"minLength" : 1,
+					"type" : "string",
+					"x-label" : "Name"
+				},
+				"npc" : 
+				{
+					"oneOf" : 
+					[
+						{
+							"const" : "self"
+						},
+						{
+							"maximum" : 2147483647,
+							"minimum" : 0,
+							"type" : "integer"
+						}
+					],
+					"x-forms" : 
+					[
+						"tar"
+					],
+					"x-label" : "NPC type (or self)"
+				},
+				"options" : 
+				{
+					"maximum" : 7,
+					"minimum" : 0,
+					"type" : "integer",
+					"x-forms" : 
+					[
+						"set"
+					],
+					"x-label" : "Options"
+				},
+				"value" : 
+				{
+					"oneOf" : 
+					[
+						{
+							"maxLength" : 255,
+							"type" : "string"
+						},
+						{
+							"maximum" : 2147483647,
+							"minimum" : -2147483648,
+							"type" : "integer"
+						}
+					],
+					"x-label" : "Value"
+				},
+				"zone" : 
+				{
+					"oneOf" : 
+					[
+						{
+							"const" : "self"
+						},
+						{
+							"maximum" : 65535,
+							"minimum" : 0,
+							"type" : "integer"
+						}
+					],
+					"x-forms" : 
+					[
+						"tar"
+					],
+					"x-label" : "Zone (or self)"
+				}
+			},
+			"required" : 
+			[
+				"kind",
+				"form",
+				"name",
+				"value",
+				"duration"
+			],
+			"type" : "object",
+			"x-label" : "Set a quest global"
+		},
+		"action.quest_reward" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"copper" : 
+				{
+					"maximum" : 2147483647,
+					"minimum" : 0,
+					"type" : "integer",
+					"x-label" : "Copper"
+				},
+				"exp" : 
+				{
+					"maximum" : 2147483647,
+					"minimum" : 0,
+					"type" : "integer",
+					"x-label" : "Experience"
+				},
+				"gold" : 
+				{
+					"maximum" : 2147483647,
+					"minimum" : 0,
+					"type" : "integer",
+					"x-label" : "Gold"
+				},
+				"item" : 
+				{
+					"maximum" : 2147483647,
+					"minimum" : 1,
+					"type" : "integer",
+					"x-label" : "Item",
+					"x-ref" : "item"
+				},
+				"kind" : 
+				{
+					"const" : "quest_reward"
+				},
+				"platinum" : 
+				{
+					"maximum" : 2147483647,
+					"minimum" : 0,
+					"type" : "integer",
+					"x-label" : "Platinum"
+				},
+				"silver" : 
+				{
+					"maximum" : 2147483647,
+					"minimum" : 0,
+					"type" : "integer",
+					"x-label" : "Silver"
+				}
+			},
+			"required" : 
+			[
+				"kind"
+			],
+			"type" : "object",
+			"x-label" : "Quest reward"
+		},
+		"action.say" : 
+		{
+			"additionalProperties" : false,
+			"allOf" : 
+			[
+				{
+					"else" : 
+					{
+						"not" : 
+						{
+							"required" : 
+							[
+								"color"
+							]
+						}
+					},
+					"if" : 
+					{
+						"properties" : 
+						{
+							"form" : 
+							{
+								"enum" : 
+								[
+									"message"
+								]
+							}
+						}
+					},
+					"then" : 
+					{
+						"required" : 
+						[
+							"color"
+						]
+					}
+				}
+			],
+			"properties" : 
+			{
+				"color" : 
+				{
+					"maximum" : 65535,
+					"minimum" : 0,
+					"type" : "integer",
+					"x-forms" : 
+					[
+						"message"
+					],
+					"x-label" : "Color"
+				},
+				"form" : 
+				{
+					"default" : "quest_say",
+					"enum" : 
+					[
+						"quest_say",
+						"say",
+						"emote",
+						"quest_emote",
+						"shout",
+						"message",
+						"me"
+					],
+					"x-label" : "Form"
+				},
+				"kind" : 
+				{
+					"const" : "say"
+				},
+				"text" : 
+				{
+					"$ref" : "#/$defs/template",
+					"x-label" : "Text"
+				}
+			},
+			"required" : 
+			[
+				"kind",
+				"form",
+				"text"
+			],
+			"type" : "object",
+			"x-label" : "Say, emote or message"
+		},
+		"action.signal" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"delay" : 
+				{
+					"maximum" : 2147483647,
+					"minimum" : 0,
+					"type" : "integer",
+					"x-label" : "Delay (ms)"
+				},
+				"kind" : 
+				{
+					"const" : "signal"
+				},
+				"npc_type" : 
+				{
+					"maximum" : 2147483647,
+					"minimum" : 1,
+					"type" : "integer",
+					"x-label" : "NPC type",
+					"x-ref" : "npc_type"
+				},
+				"signal" : 
+				{
+					"maximum" : 2147483647,
+					"minimum" : 0,
+					"type" : "integer",
+					"x-label" : "Signal"
+				}
+			},
+			"required" : 
+			[
+				"kind",
+				"npc_type",
+				"signal"
+			],
+			"type" : "object",
+			"x-label" : "Signal NPCs of a type"
+		},
+		"action.spawn" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"form" : 
+				{
+					"default" : "spawn2",
+					"enum" : 
+					[
+						"spawn2",
+						"unique"
+					],
+					"x-label" : "Form"
+				},
+				"grid" : 
+				{
+					"maximum" : 2147483647,
+					"minimum" : 0,
+					"type" : "integer",
+					"x-label" : "Grid"
+				},
+				"heading" : 
+				{
+					"maximum" : 512,
+					"minimum" : 0,
+					"type" : "number",
+					"x-label" : "Heading"
+				},
+				"kind" : 
+				{
+					"const" : "spawn"
+				},
+				"npc_type" : 
+				{
+					"maximum" : 2147483647,
+					"minimum" : 1,
+					"type" : "integer",
+					"x-label" : "NPC type",
+					"x-ref" : "npc_type"
+				},
+				"x" : 
+				{
+					"maximum" : 1000000,
+					"minimum" : -1000000,
+					"type" : "number",
+					"x-label" : "X"
+				},
+				"y" : 
+				{
+					"maximum" : 1000000,
+					"minimum" : -1000000,
+					"type" : "number",
+					"x-label" : "Y"
+				},
+				"z" : 
+				{
+					"maximum" : 1000000,
+					"minimum" : -1000000,
+					"type" : "number",
+					"x-label" : "Z"
+				}
+			},
+			"required" : 
+			[
+				"kind",
+				"form",
+				"npc_type",
+				"grid",
+				"x",
+				"y",
+				"z",
+				"heading"
+			],
+			"type" : "object",
+			"x-label" : "Spawn an NPC"
+		},
+		"action.spell" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"form" : 
+				{
+					"default" : "npc_cast",
+					"enum" : 
+					[
+						"npc_cast",
+						"selfcast"
+					],
+					"x-label" : "Form"
+				},
+				"kind" : 
+				{
+					"const" : "spell"
+				},
+				"spell" : 
+				{
+					"maximum" : 45000,
+					"minimum" : 1,
+					"type" : "integer",
+					"x-label" : "Spell",
+					"x-ref" : "spell"
+				}
+			},
+			"required" : 
+			[
+				"kind",
+				"form",
+				"spell"
+			],
+			"type" : "object",
+			"x-label" : "Cast a spell"
+		},
+		"action.task_assign" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"kind" : 
+				{
+					"const" : "task_assign"
+				},
+				"task" : 
+				{
+					"maximum" : 2147483647,
+					"minimum" : 1,
+					"type" : "integer",
+					"x-label" : "Task",
+					"x-ref" : "task"
+				}
+			},
+			"required" : 
+			[
+				"kind",
+				"task"
+			],
+			"type" : "object",
+			"x-label" : "Assign a task"
+		},
+		"action.task_update" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"activity" : 
+				{
+					"maximum" : 65535,
+					"minimum" : 0,
+					"type" : "integer",
+					"x-label" : "Activity"
+				},
+				"count" : 
+				{
+					"maximum" : 2147483647,
+					"minimum" : 1,
+					"type" : "integer",
+					"x-label" : "Count"
+				},
+				"kind" : 
+				{
+					"const" : "task_update"
+				},
+				"task" : 
+				{
+					"maximum" : 2147483647,
+					"minimum" : 1,
+					"type" : "integer",
+					"x-label" : "Task",
+					"x-ref" : "task"
+				}
+			},
+			"required" : 
+			[
+				"kind",
+				"task",
+				"activity",
+				"count"
+			],
+			"type" : "object",
+			"x-label" : "Update a task activity"
+		},
+		"action.timer" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"kind" : 
+				{
+					"const" : "timer"
+				},
+				"name" : 
+				{
+					"maxLength" : 64,
+					"minLength" : 1,
+					"type" : "string",
+					"x-label" : "Name"
+				},
+				"seconds" : 
+				{
+					"maximum" : 2147483,
+					"minimum" : 0.001,
+					"type" : "number",
+					"x-label" : "Seconds"
+				}
+			},
+			"required" : 
+			[
+				"kind",
+				"name",
+				"seconds"
+			],
+			"type" : "object",
+			"x-label" : "Start a timer (its handler is Lua)"
+		},
+		"condition" : 
+		{
+			"oneOf" : 
+			[
+				{
+					"$ref" : "#/$defs/condition.faction"
+				},
+				{
+					"$ref" : "#/$defs/condition.level"
+				},
+				{
+					"$ref" : "#/$defs/condition.class"
+				},
+				{
+					"$ref" : "#/$defs/condition.race"
+				},
+				{
+					"$ref" : "#/$defs/condition.deity"
+				},
+				{
+					"$ref" : "#/$defs/condition.gm"
+				},
+				{
+					"$ref" : "#/$defs/condition.qglobal"
+				},
+				{
+					"$ref" : "#/$defs/condition.bucket"
+				},
+				{
+					"$ref" : "#/$defs/condition.task_active"
+				},
+				{
+					"$ref" : "#/$defs/condition.task_activity"
+				},
+				{
+					"$ref" : "#/$defs/condition.spell_scribed"
+				},
+				{
+					"$ref" : "#/$defs/condition.hook"
+				}
+			]
+		},
+		"condition.bucket" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"key" : 
+				{
+					"maxLength" : 255,
+					"minLength" : 1,
+					"type" : "string",
+					"x-label" : "Key"
+				},
+				"kind" : 
+				{
+					"const" : "bucket"
+				},
+				"not" : 
+				{
+					"default" : false,
+					"type" : "boolean",
+					"x-label" : "Not"
+				},
+				"op" : 
+				{
+					"enum" : 
+					[
+						"eq",
+						"ne",
+						"lt",
+						"le",
+						"gt",
+						"ge"
+					],
+					"x-label" : "Compare"
+				},
+				"value" : 
+				{
+					"oneOf" : 
+					[
+						{
+							"maxLength" : 255,
+							"type" : "string"
+						},
+						{
+							"maximum" : 2147483647,
+							"minimum" : -2147483648,
+							"type" : "integer"
+						}
+					],
+					"x-label" : "Value"
+				}
+			},
+			"required" : 
+			[
+				"kind",
+				"key",
+				"op",
+				"value"
+			],
+			"type" : "object",
+			"x-label" : "Data bucket of the player"
+		},
+		"condition.class" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"class" : 
+				{
+					"maximum" : 16,
+					"minimum" : 1,
+					"type" : "integer",
+					"x-label" : "Class"
+				},
+				"kind" : 
+				{
+					"const" : "class"
+				},
+				"not" : 
+				{
+					"default" : false,
+					"type" : "boolean",
+					"x-label" : "Not"
+				},
+				"op" : 
+				{
+					"enum" : 
+					[
+						"eq",
+						"ne"
+					],
+					"x-label" : "Compare"
+				}
+			},
+			"required" : 
+			[
+				"kind",
+				"op",
+				"class"
+			],
+			"type" : "object",
+			"x-label" : "Player class"
+		},
+		"condition.deity" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"deity" : 
+				{
+					"maximum" : 65535,
+					"minimum" : 0,
+					"type" : "integer",
+					"x-label" : "Deity"
+				},
+				"kind" : 
+				{
+					"const" : "deity"
+				},
+				"not" : 
+				{
+					"default" : false,
+					"type" : "boolean",
+					"x-label" : "Not"
+				},
+				"op" : 
+				{
+					"enum" : 
+					[
+						"eq",
+						"ne",
+						"lt",
+						"le",
+						"gt",
+						"ge"
+					],
+					"x-label" : "Compare"
+				}
+			},
+			"required" : 
+			[
+				"kind",
+				"op",
+				"deity"
+			],
+			"type" : "object",
+			"x-label" : "Player deity"
+		},
+		"condition.faction" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"form" : 
+				{
+					"default" : "quest",
+					"enum" : 
+					[
+						"quest",
+						"client"
+					],
+					"x-label" : "Form"
+				},
+				"kind" : 
+				{
+					"const" : "faction"
+				},
+				"level" : 
+				{
+					"maximum" : 9,
+					"minimum" : 1,
+					"type" : "integer",
+					"x-label" : "Level (1 ally .. 9 scowls)"
+				},
+				"not" : 
+				{
+					"default" : false,
+					"type" : "boolean",
+					"x-label" : "Not"
+				},
+				"op" : 
+				{
+					"enum" : 
+					[
+						"eq",
+						"ne",
+						"lt",
+						"le",
+						"gt",
+						"ge"
+					],
+					"x-label" : "Compare"
+				}
+			},
+			"required" : 
+			[
+				"kind",
+				"form",
+				"op",
+				"level"
+			],
+			"type" : "object",
+			"x-label" : "Faction level with this NPC"
+		},
+		"condition.gm" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"kind" : 
+				{
+					"const" : "gm"
+				},
+				"not" : 
+				{
+					"default" : false,
+					"type" : "boolean",
+					"x-label" : "Not"
+				},
+				"value" : 
+				{
+					"type" : "boolean",
+					"x-label" : "GM"
+				}
+			},
+			"required" : 
+			[
+				"kind",
+				"value"
+			],
+			"type" : "object",
+			"x-label" : "Player is a GM"
+		},
+		"condition.hook" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"kind" : 
+				{
+					"const" : "hook"
+				},
+				"name" : 
+				{
+					"pattern" : "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
+					"type" : "string",
+					"x-label" : "Hook"
+				},
+				"not" : 
+				{
+					"default" : false,
+					"type" : "boolean",
+					"x-label" : "Not"
+				}
+			},
+			"required" : 
+			[
+				"kind",
+				"name"
+			],
+			"type" : "object",
+			"x-label" : "Lua hook returns true"
+		},
+		"condition.level" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"kind" : 
+				{
+					"const" : "level"
+				},
+				"not" : 
+				{
+					"default" : false,
+					"type" : "boolean",
+					"x-label" : "Not"
+				},
+				"op" : 
+				{
+					"enum" : 
+					[
+						"eq",
+						"ne",
+						"lt",
+						"le",
+						"gt",
+						"ge"
+					],
+					"x-label" : "Compare"
+				},
+				"value" : 
+				{
+					"maximum" : 255,
+					"minimum" : 1,
+					"type" : "integer",
+					"x-label" : "Level"
+				}
+			},
+			"required" : 
+			[
+				"kind",
+				"op",
+				"value"
+			],
+			"type" : "object",
+			"x-label" : "Player level"
+		},
+		"condition.qglobal" : 
+		{
+			"additionalProperties" : false,
+			"allOf" : 
+			[
+				{
+					"else" : 
+					{
+						"required" : 
+						[
+							"value"
+						]
+					},
+					"if" : 
+					{
+						"properties" : 
+						{
+							"op" : 
+							{
+								"enum" : 
+								[
+									"set",
+									"unset"
+								]
+							}
+						}
+					},
+					"then" : 
+					{
+						"not" : 
+						{
+							"required" : 
+							[
+								"value"
+							]
+						}
+					}
+				}
+			],
+			"properties" : 
+			{
+				"kind" : 
+				{
+					"const" : "qglobal"
+				},
+				"name" : 
+				{
+					"maxLength" : 64,
+					"minLength" : 1,
+					"type" : "string",
+					"x-label" : "Name"
+				},
+				"not" : 
+				{
+					"default" : false,
+					"type" : "boolean",
+					"x-label" : "Not"
+				},
+				"op" : 
+				{
+					"enum" : 
+					[
+						"set",
+						"unset",
+						"eq",
+						"ne",
+						"lt",
+						"le",
+						"gt",
+						"ge"
+					],
+					"x-label" : "Compare"
+				},
+				"value" : 
+				{
+					"oneOf" : 
+					[
+						{
+							"maxLength" : 255,
+							"type" : "string"
+						},
+						{
+							"maximum" : 2147483647,
+							"minimum" : -2147483648,
+							"type" : "integer"
+						}
+					],
+					"x-label" : "Value"
+				}
+			},
+			"required" : 
+			[
+				"kind",
+				"name",
+				"op"
+			],
+			"type" : "object",
+			"x-label" : "Quest global"
+		},
+		"condition.race" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"form" : 
+				{
+					"default" : "race",
+					"enum" : 
+					[
+						"race",
+						"base"
+					],
+					"x-label" : "Form"
+				},
+				"kind" : 
+				{
+					"const" : "race"
+				},
+				"not" : 
+				{
+					"default" : false,
+					"type" : "boolean",
+					"x-label" : "Not"
+				},
+				"op" : 
+				{
+					"enum" : 
+					[
+						"eq",
+						"ne",
+						"lt",
+						"le",
+						"gt",
+						"ge"
+					],
+					"x-label" : "Compare"
+				},
+				"race" : 
+				{
+					"maximum" : 65535,
+					"minimum" : 0,
+					"type" : "integer",
+					"x-label" : "Race"
+				}
+			},
+			"required" : 
+			[
+				"kind",
+				"form",
+				"op",
+				"race"
+			],
+			"type" : "object",
+			"x-label" : "Player race"
+		},
+		"condition.spell_scribed" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"kind" : 
+				{
+					"const" : "spell_scribed"
+				},
+				"not" : 
+				{
+					"default" : false,
+					"type" : "boolean",
+					"x-label" : "Not"
+				},
+				"spell" : 
+				{
+					"maximum" : 45000,
+					"minimum" : 1,
+					"type" : "integer",
+					"x-label" : "Spell",
+					"x-ref" : "spell"
+				}
+			},
+			"required" : 
+			[
+				"kind",
+				"spell"
+			],
+			"type" : "object",
+			"x-label" : "Spell is scribed"
+		},
+		"condition.task_active" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"kind" : 
+				{
+					"const" : "task_active"
+				},
+				"not" : 
+				{
+					"default" : false,
+					"type" : "boolean",
+					"x-label" : "Not"
+				},
+				"task" : 
+				{
+					"maximum" : 2147483647,
+					"minimum" : 1,
+					"type" : "integer",
+					"x-label" : "Task",
+					"x-ref" : "task"
+				}
+			},
+			"required" : 
+			[
+				"kind",
+				"task"
+			],
+			"type" : "object",
+			"x-label" : "Task is active"
+		},
+		"condition.task_activity" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"activity" : 
+				{
+					"maximum" : 65535,
+					"minimum" : 0,
+					"type" : "integer",
+					"x-label" : "Activity"
+				},
+				"kind" : 
+				{
+					"const" : "task_activity"
+				},
+				"not" : 
+				{
+					"default" : false,
+					"type" : "boolean",
+					"x-label" : "Not"
+				},
+				"task" : 
+				{
+					"maximum" : 2147483647,
+					"minimum" : 1,
+					"type" : "integer",
+					"x-label" : "Task",
+					"x-ref" : "task"
+				}
+			},
+			"required" : 
+			[
+				"kind",
+				"task",
+				"activity"
+			],
+			"type" : "object",
+			"x-label" : "Task activity is active"
+		},
+		"handin" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"count" : 
+				{
+					"default" : 1,
+					"maximum" : 65535,
+					"minimum" : 1,
+					"type" : "integer"
+				},
+				"item" : 
+				{
+					"maximum" : 2147483647,
+					"minimum" : 1,
+					"type" : "integer",
+					"x-ref" : "item"
+				}
+			},
+			"required" : 
+			[
+				"item"
+			],
+			"type" : "object"
+		},
+		"keyword" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"match" : 
+				{
+					"default" : "contains",
+					"enum" : 
+					[
+						"contains",
+						"pattern",
+						"regex"
+					]
+				},
+				"text" : 
+				{
+					"maxLength" : 255,
+					"minLength" : 1,
+					"type" : "string"
+				}
+			},
+			"required" : 
+			[
+				"text"
+			],
+			"type" : "object"
+		},
+		"money" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"copper" : 
+				{
+					"default" : 0,
+					"maximum" : 2147483647,
+					"minimum" : 0,
+					"type" : "integer"
+				},
+				"gold" : 
+				{
+					"default" : 0,
+					"maximum" : 2147483647,
+					"minimum" : 0,
+					"type" : "integer"
+				},
+				"platinum" : 
+				{
+					"default" : 0,
+					"maximum" : 2147483647,
+					"minimum" : 0,
+					"type" : "integer"
+				},
+				"silver" : 
+				{
+					"default" : 0,
+					"maximum" : 2147483647,
+					"minimum" : 0,
+					"type" : "integer"
+				}
+			},
+			"type" : "object"
+		},
+		"say_rule" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"actions" : 
+				{
+					"items" : 
+					{
+						"$ref" : "#/$defs/action"
+					},
+					"maxItems" : 64,
+					"type" : "array"
+				},
+				"conditions" : 
+				{
+					"items" : 
+					{
+						"$ref" : "#/$defs/condition"
+					},
+					"maxItems" : 16,
+					"type" : "array"
+				},
+				"keywords" : 
+				{
+					"items" : 
+					{
+						"$ref" : "#/$defs/keyword"
+					},
+					"maxItems" : 32,
+					"type" : "array"
+				},
+				"note" : 
+				{
+					"maxLength" : 255,
+					"type" : "string"
+				},
+				"stop" : 
+				{
+					"default" : true,
+					"type" : "boolean"
+				}
+			},
+			"type" : "object"
+		},
+		"template" : 
+		{
+			"minLength" : 1,
+			"type" : "string",
+			"x-label" : "Reply: {name} {cleanname} {race} {class} {npc} {link:TEXT} {link:TEXT|LABEL} {silent:TEXT|LABEL}; {{ and }} for braces, || for | inside a link",
+			"x-template" : true
+		},
+		"trade_rule" : 
+		{
+			"additionalProperties" : false,
+			"properties" : 
+			{
+				"actions" : 
+				{
+					"items" : 
+					{
+						"$ref" : "#/$defs/action"
+					},
+					"maxItems" : 64,
+					"type" : "array"
+				},
+				"conditions" : 
+				{
+					"items" : 
+					{
+						"$ref" : "#/$defs/condition"
+					},
+					"maxItems" : 16,
+					"type" : "array"
+				},
+				"conditions_when" : 
+				{
+					"default" : "before",
+					"enum" : 
+					[
+						"before",
+						"after"
+					]
+				},
+				"items" : 
+				{
+					"items" : 
+					{
+						"$ref" : "#/$defs/handin"
+					},
+					"maxItems" : 4,
+					"type" : "array"
+				},
+				"money" : 
+				{
+					"$ref" : "#/$defs/money"
+				},
+				"note" : 
+				{
+					"maxLength" : 255,
+					"type" : "string"
+				},
+				"stop" : 
+				{
+					"default" : true,
+					"type" : "boolean"
+				}
+			},
+			"type" : "object"
+		}
+	},
+	"$id" : "hailstorm:quest-data/1",
+	"$schema" : "https://json-schema.org/draft/2020-12/schema",
+	"additionalProperties" : false,
+	"properties" : 
+	{
+		"enabled" : 
+		{
+			"default" : true,
+			"type" : "boolean"
+		},
+		"format" : 
+		{
+			"const" : 1
+		},
+		"name" : 
+		{
+			"maxLength" : 64,
+			"not" : 
+			{
+				"anyOf" : 
+				[
+					{
+						"pattern" : "\\.\\."
+					},
+					{
+						"pattern" : "^/"
+					}
+				]
+			},
+			"pattern" : "^[A-Za-z0-9_#./-]{1,64}$",
+			"type" : "string",
+			"x-label" : "Name (no '..', no leading '/')"
+		},
+		"notes" : 
+		{
+			"maxLength" : 65535,
+			"type" : "string"
+		},
+		"return_items" : 
+		{
+			"default" : "rule",
+			"enum" : 
+			[
+				"rule",
+				"always"
+			]
+		},
+		"say" : 
+		{
+			"items" : 
+			{
+				"$ref" : "#/$defs/say_rule"
+			},
+			"maxItems" : 256,
+			"type" : "array"
+		},
+		"title" : 
+		{
+			"maxLength" : 128,
+			"type" : "string"
+		},
+		"trade" : 
+		{
+			"items" : 
+			{
+				"$ref" : "#/$defs/trade_rule"
+			},
+			"maxItems" : 256,
+			"type" : "array"
+		}
+	},
+	"required" : 
+	[
+		"format",
+		"name"
+	],
+	"title" : "Hailstone Server quest data",
+	"type" : "object"
+}

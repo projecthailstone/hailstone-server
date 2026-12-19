@@ -1,0 +1,18 @@
+# Slice R2, live: items and spells come from the content registry world built at this boot.
+# Played by the Hailstone client's playprobe (--quest) with a GM character of status 255, through boot.sh, which
+# fills in %NAME% (item 1001's expected name), %SPELL% and %GEM% (a self-buff the character has scribed).
+stop-on-fail
+say #find item %NAME%
+expect-chat (1001)
+say #summonitem 1001
+wait 2
+expect-item 1001
+# off the cursor again: the spell book memorizes nothing while an item is held (and nothing is left behind)
+say #nukeitem 1001
+wait 2
+say #find spell 3
+expect-chat Summon Corpse
+memorize %SPELL% %GEM%
+cast %GEM%
+wait 2
+expect-buff %SPELL%

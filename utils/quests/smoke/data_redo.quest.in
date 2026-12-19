@@ -1,0 +1,18 @@
+# #content rollback to a later version puts that quest data back (docs/server/quest-data.md 11, slice 7)
+# After data_undo.quest. data_live.sh writes data_redo.quest from this file with @V2@ replaced by the content version
+# that applied v2 and @VR@ by the rollback's (the one after the undo's, which data_live.sh has checked is current).
+# Tillin's 1-fang rule is v2's again: "Data probe v2", item 13305.
+stop-on-fail
+zone qeynos
+say #nukeitem 10070
+say #nukeitem 13305
+wait 2
+expect-no-item 13305
+say #content rollback @V2@ data undo smoke redo
+wait 10
+expect-chat rolled back to version @V2@: version @VR@
+say #si 13915
+give Captain_Tillin 13915
+expect-chat Data probe v2
+expect-item 13305
+expect-no-item 10070

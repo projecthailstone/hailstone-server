@@ -1,0 +1,7 @@
+# Slice H5-4b, live (docs/server/zone-hosts.md H5-4b, 4.3): a pause whose deadline finds a higher epoch (the move's
+# commit message was lost) turns into a hold that never resumes. `#zonestate pause 1000 moved` makes the owner check
+# at the deadline see epoch +1. The probe leaves the frozen zone by disconnecting; h5_4b.sh then checks that the zone
+# stays held (its log, no resume), and that SIGTERM ends it abandoned: nothing saved, no client kicked.
+zone qcat
+say #zonestate pause 1000 moved
+wait 4

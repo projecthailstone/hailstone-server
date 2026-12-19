@@ -1,0 +1,86 @@
+# Hailstone Server local test host. Keep the service names for cluster tooling.
+name: hailstorm-test
+
+services:
+  db:
+    image: mariadb:11.8
+    container_name: hailstorm-db
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?set DB_ROOT_PASSWORD in the private test environment}
+      MARIADB_DATABASE: ${DB_NAME:?set DB_NAME in the private test environment}
+      MARIADB_USER: ${DB_USER:?set DB_USER in the private test environment}
+      MARIADB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in the private test environment}
+    command:
+      - --max_allowed_packet=256M
+      - --innodb_buffer_pool_size=1G
+      - --innodb_flush_log_at_trx_commit=2
+      - --innodb_log_file_size=512M
+    volumes:
+      - hst-db-data:/var/lib/mysql
+    ports:
+      - "127.0.0.1:3312:3306"
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  server:
+    # Same toolchain image as hts (built from hailstone-test-server/docker).
+    image: hailstorm-server:24.04
+    container_name: hailstorm-server
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    # Only what hst-setup needs; DB_ROOT_PASSWORD stays out of the server container.
+    environment:
+      DB_NAME: ${DB_NAME:?set DB_NAME in the private test environment}
+      DB_USER: ${DB_USER:?set DB_USER in the private test environment}
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in the private test environment}
+      WORLD_KEY: ${WORLD_KEY:?set WORLD_KEY in the private test environment}
+      SERVER_ADDRESS: ${SERVER_ADDRESS:?set SERVER_ADDRESS in the private test environment}
+      SERVER_LONGNAME: ${SERVER_LONGNAME:?set SERVER_LONGNAME in the private test environment}
+      SERVER_SHORTNAME: ${SERVER_SHORTNAME:?set SERVER_SHORTNAME in the private test environment}
+      MIN_ZONE_PROCESSES: ${MIN_ZONE_PROCESSES:?set MIN_ZONE_PROCESSES in the private test environment}
+      SPIRE_ADMIN_USER: ${SPIRE_ADMIN_USER:?set SPIRE_ADMIN_USER in the private test environment}
+      SPIRE_ADMIN_PASSWORD: ${SPIRE_ADMIN_PASSWORD:?set SPIRE_ADMIN_PASSWORD in the private test environment}
+      TEST_ACCOUNT: ${TEST_ACCOUNT:?set TEST_ACCOUNT in the private test environment}
+      TEST_PASSWORD: ${TEST_PASSWORD:?set TEST_PASSWORD in the private test environment}
+    init: true
+    # Add `cap_add: [SYS_PTRACE]` back only while attaching a debugger.
+    ulimits:
+      core: -1
+    # Until hst-setup has run there is no config, so the container idles.
+    # hs-node is the main process (docs/server/hot-patch-ops.md 6.1 and 6.7, slice D5-4b): it runs login, world,
+    # ucs, the zone hosts (ports 7000-7099), hs-control and Spire's UI (its launcher off) from runtime/hailstorm.json's
+    # node block, and restarts them. The way back: hailstone-server/utils/node/cutover/hs-cutover back (runbook-cutover.md).
+    command: ["bash", "-c", "rm -f /server/logs/*.pid; [ -f /server/.setup-done ] || exec sleep infinity; cd /server && exec /server/bin/hs-node"]
+    # On docker stop hs-node stops every child (a zone host saves each zone first) and SIGKILLs one still there at its
+    # stop_timeout_s (120 s for a zone host): docker's grace is longer, so hs-node logs that kill before docker's own.
+    stop_grace_period: 150s
+    volumes:
+      - ../hailstone-server:/src
+      # The container builds into /src but must never write git metadata (hooks would run on the host).
+      - ../hailstone-server/.git:/src/.git:ro
+      - ./runtime:/server
+      - ./scripts:/scripts:ro
+      # Shared read-only with hts: PEQ dump, maps.zip, Spire release.
+      - ${HTS_DIR:?set HTS_DIR in the private test environment}/downloads:/downloads:ro
+      - ./runtime/spire-cache:/home/ubuntu/.cache/spire
+      - hst-ccache:/home/ubuntu/.ccache
+    ports:
+      - "${SERVER_ADDRESS:?set SERVER_ADDRESS in the private test environment}:5998:5998/udp"
+      - "${SERVER_ADDRESS:?set SERVER_ADDRESS in the private test environment}:5999:5999/udp"
+      - "${SERVER_ADDRESS:?set SERVER_ADDRESS in the private test environment}:9000:9000/udp"
+      - "${SERVER_ADDRESS:?set SERVER_ADDRESS in the private test environment}:7000-7099:7000-7099/udp"
+      - "${SERVER_ADDRESS:?set SERVER_ADDRESS in the private test environment}:7778:7778/udp"
+      - "${SERVER_ADDRESS:?set SERVER_ADDRESS in the private test environment}:7778:7778/tcp"
+      - "127.0.0.1:3004:3000/tcp"
+      - "127.0.0.1:3005:3010/tcp"
+
+volumes:
+  hst-db-data:
+  hst-ccache:

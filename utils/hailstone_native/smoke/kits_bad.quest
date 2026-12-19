@@ -1,0 +1,12 @@
+# Slice N7a: after kits.quest and kits_restore.quest (all 54 kits applied), then kits_bad.sql on the content
+# database. The apply is refused with the kit's reason ("Content not applied: kit 7389: category 2 is not a kit
+# category. Still at version N") and the zone keeps the list it had. Then kits_restore.sql and kits_restore.quest.
+zone qeynos2
+wait 3
+say #rules set Fellowship:RejoinCooldownSeconds 0
+say #content apply
+wait 5
+expect-chat category 2 is not a kit category
+fs-create
+fs-kits-in 6 34
+fs-end

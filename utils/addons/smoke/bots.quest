@@ -1,0 +1,17 @@
+# Bots through the event bus's bot hooks and the zone object (docs/server/event-bus.md), with smoke_core
+# installed and Bots:Enabled. Stock PEQ's Qeynos Hills; any GM character.
+zone qeytoqrg
+say ^botcamp byname Smokebot
+wait 1
+# Made once; on a later run the name is taken and the old bot is spawned.
+say ^botcreate Smokebot 1 1 0
+wait 2
+say ^botspawn Smokebot
+wait 3
+expect-chat smoke saw bot.spawn Smokebot
+say #smoke bots
+wait 1
+expect-chat smoke bot ticks seen
+say ^botcamp byname Smokebot
+wait 2
+expect-chat smoke saw bot.store Smokebot

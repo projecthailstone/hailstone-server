@@ -1,0 +1,5 @@
+# Slice R7, live: after a failed buff quest, applies buff_retire.sql so no test edit is left pending (the test buff
+# %SPELL% is retired). Played through buff.sh.
+say #content apply registry buff cleanup
+wait 10
+expect-chat zones took it

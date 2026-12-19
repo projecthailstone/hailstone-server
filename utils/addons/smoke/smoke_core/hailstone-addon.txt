@@ -1,0 +1,11 @@
+hailstone-addon 1
+name smoke_core
+kind server
+version 1.0.0
+api 1
+author Hailstorm
+description The add-on host's live smoke test (hailstone-client tests/live/addons.quest).
+caps read,events,act,commands,db,items,admin,net,cross_zone
+requires smoke_lib 1.0
+setting greeting string Hello from smoke_core
+setting broken bool false Make the next reload fail, to check the old version keeps running

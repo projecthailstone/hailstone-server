@@ -1,0 +1,37 @@
+# Zone state, slice S5-9, after zs_encounter.quest: the zone booted fresh (no encounter loaded, the smoke add-on's
+# state as its last shutdown left it); zone_state/zs_enc_a is loaded into it. zs_encounter.sh fills in @ZONE@ and reads
+# the "chat:" lines: zs_enc made by the load at phase 2 with its registrations and timer, zs_enc_inline not made, the
+# next hit saying the phase 3 line, the add-on's count and its 90 s timer carried (it fires about 85 s after the load,
+# by character), and verify.
+zone @ZONE@
+wait 8
+say zs_enc status
+wait 2
+say #zonestate load zs_enc_a
+wait 5
+expect-chat zonestate load done
+say zs_enc status
+wait 2
+expect-chat zs_enc status: phase 2 hits 2 shared true boss boss
+say #zonestate lua
+wait 2
+expect-chat lua encounter zs_enc registrations 2
+say #zonestate addons
+wait 2
+say zs_enc inline
+wait 2
+say zs_enc hit
+wait 2
+expect-chat zs_enc phase 3: the boss enrages
+say #smoke ping
+wait 1
+expect-chat smoke pong count=3
+wait 4
+say zs_enc status
+wait 2
+say #zonestate verify
+wait 4
+expect-chat zonestate verify passed
+wait 90
+expect-chat smoke timer fired
+camp
