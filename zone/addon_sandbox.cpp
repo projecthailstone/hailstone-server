@@ -207,10 +207,14 @@ bool AddonSandbox::ReadFile(const std::string& relative, std::string& out, std::
 	namespace fs = std::filesystem;
 	std::error_code ec;
 	fs::path base = fs::weakly_canonical(fs::path(folder_), ec);
-	fs::path path = fs::weakly_canonical(fs::path(folder_) / relative, ec);
+	if (ec || base.empty()) {
+		if (error) *error = "cannot resolve the add-on's folder";
+		return false;
+	}
+	fs::path path = fs::weakly_canonical(base / relative, ec);
 	// A link that leads out of the folder is not the add-on's.
 	auto b = base.native(), p = path.native();
-	if (ec || p.size() <= b.size() || p.compare(0, b.size(), b) != 0 || p[b.size()] != '/') {
+	if (ec || p.size() <= b.size() || p.compare(0, b.size(), b) != 0 || p[b.size()] != fs::path::preferred_separator) {
 		if (error) *error = "'" + relative + "' is not in the add-on's folder";
 		return false;
 	}

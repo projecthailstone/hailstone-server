@@ -655,8 +655,8 @@ private:
 		TEST_ASSERT(InQuestsRepository((repo.path / "quests" / "content").string(), (repo.path / "quests").string()));
 		std::filesystem::create_directories(repo.path / "content" / ".git");
 		TEST_ASSERT(!InQuestsRepository((repo.path / "content").string(), (repo.path / "quests").string()));
-		TEST_ASSERT_EQUALS(ExportDirOf("", "/srv/server/quests"), std::string("/srv/server/content"));
-		TEST_ASSERT_EQUALS(ExportDirOf("", "/srv/server/quests/"), std::string("/srv/server/content"));
+		TEST_ASSERT_EQUALS(std::filesystem::path(ExportDirOf("", "/srv/server/quests")).generic_string(), std::string("/srv/server/content"));
+		TEST_ASSERT_EQUALS(std::filesystem::path(ExportDirOf("", "/srv/server/quests/")).generic_string(), std::string("/srv/server/content"));
 		TEST_ASSERT_EQUALS(ExportDirOf("/data/content", "/srv/server/quests"), std::string("/data/content"));
 	}
 

@@ -255,8 +255,9 @@ private:
 		TEST_ASSERT(Contains(Run(s, "require('escape')"), "not in the add-on's folder"));
 		TEST_ASSERT(Contains(Run(s, "require('loop')"), "requires itself"));
 		std::string error;
-		TEST_ASSERT(s.RunFile("main.lua", 1, &error));
-		lua_pop(s.L(), 1);
+		const bool loaded = s.RunFile("main.lua", 1, &error);
+		TEST_ASSERT_MSG(loaded, error.c_str());
+		if (loaded) lua_pop(s.L(), 1);
 		TEST_ASSERT(!s.RunFile("../x.lua", 0, &error));
 	}
 

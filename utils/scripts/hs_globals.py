@@ -223,6 +223,12 @@ ALLOW_HEADER = """\
 """
 
 
+def optional_storage(name, cls):
+    # GCC 15 can emit the httplib SSL initializer without allocating storage for
+    # its empty object. GCC 13 emits both. Keep the classification for either build.
+    return cls == "X" and name == "httplib::detail::sslinit_"
+
+
 def write_allow(path, found, allow):
     rows = []
     for name, obj in found.items():
@@ -231,6 +237,9 @@ def write_allow(path, found, allow):
         else:
             cls, why = suggest(obj)
         rows.append((CLASSES.index(cls), name, cls, why))
+    for name, (cls, why) in allow.items():
+        if name not in found and optional_storage(name, cls):
+            rows.append((CLASSES.index(cls), name, cls, why))
     rows.sort()
     with open(path, "w", encoding="utf-8") as f:
         f.write(ALLOW_HEADER)
@@ -285,7 +294,7 @@ def main(argv=None):
 
     if args.write_allow:
         added = [n for n in found if n not in allow]
-        gone = [n for n in allow if n not in found]
+        gone = [n for n in allow if n not in found and not optional_storage(n, allow[n][0])]
         total = write_allow(args.allow, found, allow)
         print(f"hs_globals: wrote {args.allow}: {total} objects, {len(added)} added, {len(gone)} dropped")
         for n in added:
@@ -302,7 +311,7 @@ def main(argv=None):
 
     if args.check:
         unlisted = [n for n in found if n not in allow]
-        gone = [n for n in allow if n not in found]
+        gone = [n for n in allow if n not in found and not optional_storage(n, allow[n][0])]
         # every per-zone object is thread_local (zone-hosts.md 4.1): at file scope since H5-3a, function-local
         # (the singletons and caches) since H5-3b
         z_not_tls = [n for n, obj in found.items() if n in allow and allow[n][0] == "Z" and not obj.tls]

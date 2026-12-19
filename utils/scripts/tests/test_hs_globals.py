@@ -95,6 +95,17 @@ class HsGlobalsTest(unittest.TestCase):
         self.assertIn("g_new_zone_state", out)
         self.assertIn("Suggested line", out)
 
+    def test_elided_ssl_initializer_keeps_its_classification(self):
+        obj = compile_object(self.dir, "a", BASE_SOURCE)
+        args = ["--objects", obj, "--allow", self.allow]
+        run(args + ["--write-allow"])
+        with open(self.allow, "a") as f:
+            f.write("httplib::detail::sslinit_\tX\tthird-party internals\n")
+        self.assertEqual(run(args + ["--check"])[0], 0)
+        run(args + ["--write-allow"])
+        self.assertIn("httplib::detail::sslinit_", HG.read_allow(self.allow))
+        self.assertFalse(HG.optional_storage("httplib::detail::sslinit_", "Z"))
+
     def test_gone_object_fails_check(self):
         obj = compile_object(self.dir, "a", BASE_SOURCE + "int g_soon_gone = 0;\n")
         run(["--objects", obj, "--allow", self.allow, "--write-allow"])
