@@ -459,6 +459,7 @@ bool SegmentWriter::RemoveCurrent(const std::string& root, uint64 build, std::st
 	if (std::filesystem::exists(legacy, ec)) {
 		std::ifstream in(legacy, std::ios::binary);
 		std::string   text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+		in.close(); // Windows cannot remove a file while this stream holds it open.
 		CurrentLine   c;
 		std::string   ignored;
 		if (!ParseCurrent(text, c, ignored) || c.build_hash == build) {

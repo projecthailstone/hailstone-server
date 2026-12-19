@@ -1237,11 +1237,13 @@ private:
 		row2[5]           = "You feel ^empowered^";
 		caret.spell_lines[1] = {2, hs::content::FileLine(Pointers(row2, {}))};
 		hs::content::BootReport r4;
-		TEST_ASSERT_MSG(hs::content::PublishBootVersion(root, rules, caret, r4, error), error.c_str());
+		const bool published = hs::content::PublishBootVersion(root, rules, caret, r4, error);
+		TEST_ASSERT_MSG(published, error.c_str());
+		if (!published) return;
 		TEST_ASSERT_EQUALS(r4.spells, 2u); // 0 and 4 of 0, 2, 4
 		TEST_ASSERT_EQUALS(r4.spell_count, 5u);
 		TEST_ASSERT_EQUALS(r4.warnings.size(), static_cast<size_t>(1));
-		TEST_ASSERT(r4.warnings[0].find("spell 2 skipped") != std::string::npos);
+		TEST_ASSERT(!r4.warnings.empty() && r4.warnings.front().find("spell 2 skipped") != std::string::npos);
 		{
 			hs::content::Registry reg(root);
 			TEST_ASSERT_MSG(reg.OpenCurrent(std::chrono::seconds(0), error), error.c_str());
