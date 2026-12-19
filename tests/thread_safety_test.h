@@ -296,11 +296,19 @@ private:
 			}
 		});
 		for (int i = 0; i < 1000; ++i) {
+			// A busy runner may schedule the entire writer loop before any reader.
+			// Keep publishing after at least one snapshot has actually been checked.
+			if (i == 500) {
+				while (reads.load() == 0) {
+					std::this_thread::yield();
+				}
+			}
 			logs.ApplySettingsForTest(rows(i % 2 == 0));
 		}
 		done = true;
 		reader.join();
-		TEST_ASSERT(bad == 0 && reads > 0);
+		TEST_ASSERT(bad == 0);
+		TEST_ASSERT(reads > 0);
 	}
 
 	// Log levels are relaxed atomics: one thread rewrites them (a Logs reload, the API) while others log.

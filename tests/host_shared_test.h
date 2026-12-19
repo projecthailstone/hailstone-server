@@ -189,6 +189,13 @@ private:
 			readers.emplace_back(reader);
 		}
 		for (int i = 0; i < 1000; ++i) {
+			// A busy runner may schedule the entire writer loop before any reader.
+			// Keep publishing after at least one snapshot has actually been checked.
+			if (i == 500) {
+				while (reads.load() == 0) {
+					std::this_thread::yield();
+				}
+			}
 			const std::string gen = "g" + std::to_string(i);
 			EQ::ProfanityManager::SetProfanityListForTest(List{gen + "xone", gen + "xtwo", gen + "xthree"});
 		}
