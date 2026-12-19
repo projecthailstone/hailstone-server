@@ -56,6 +56,8 @@ namespace Test
 		virtual ~Suite();
 
 		void add(Suite* suite);
+		const std::string& name() const { return _name; }
+		const std::list<Suite*>& children() const { return _suites; }
 
 		bool run(Output& output, bool cont_after_fail = true);
 

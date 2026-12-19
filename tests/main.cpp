@@ -169,7 +169,7 @@
 
 const EQEmuConfig *Config;
 
-int main()
+int main(int argc, char** argv)
 {
 	RegisterExecutablePlatform(ExePlatformClientImport);
 	EQEmuLogSys::Instance()->LoadLogSettingsDefaults();
@@ -346,10 +346,30 @@ int main()
 	tests.add(new DbGrantsTest());
 	tests.add(new ContentReadsTest());
 	tests.add(new EventSummaryTest());
+		if (argc == 2 && std::string(argv[1]) == "--list-suites") {
+			for (const auto* suite : tests.children()) {
+				if (!suite->name().empty()) std::cout << "suite " << suite->name() << '\n';
+			}
+			return 0;
+		}
+		if (argc == 3 && std::string(argv[1]) == "--suite") {
+			bool found = false, passed = true;
+			for (auto* suite : tests.children()) {
+				if (suite->name() != argv[2]) continue;
+				found = true;
+				if (!suite->run(*output, true)) passed = false;
+			}
+			if (!found) {
+				std::cerr << "Unknown test suite " << argv[2] << '\n';
+				return 2;
+			}
+			return passed ? 0 : 1;
+		}
+		if (argc != 1) return 2;
 		return tests.run(*output, true) ? 0 : 1;
 	}
 	catch (std::exception &ex) {
-		LogError("Test Failure [{}]", ex.what());
+		std::cerr << "Test failure " << ex.what() << std::endl;
 		return -1;
 	}
 	return 0;

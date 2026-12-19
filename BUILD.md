@@ -78,3 +78,11 @@ Before using a new host for player data, exercise the complete server with a
 disposable database, including startup, watchdog recovery, zoning, reconnect,
 camp and shutdown. The Windows build still retains busy libuv loops until
 process exit. Monitor handle counts during repeated zone starts and stops.
+
+### Isolating a failed suite
+
+From the same runtime directory as the full tests, pass `--list-suites` to
+the test executable, then select a name with `--suite PerlRegexTest`.
+Unknown names return a nonzero status. After a native Windows process fault,
+CI also runs the registered suites individually for diagnostics. The original
+failure still fails the job.

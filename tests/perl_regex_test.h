@@ -24,6 +24,7 @@ public:
 		TEST_ADD(PerlRegexTest::ThreadsTest);
 		TEST_ADD(PerlRegexTest::LongInputTest);
 		TEST_ADD(PerlRegexTest::LuaLongInputTest);
+		TEST_ADD(PerlRegexTest::LuaInvalidPatternTest);
 		TEST_ADD(PerlRegexTest::ClientSayFitsTest);
 	}
 
@@ -138,14 +139,23 @@ private:
 			local t = perlre.split(",", string.rep("x,", 3000))
 			return tostring(perlre.match(long, "(.*)")) .. " " .. #perlre.matchall(long, "a", "g") .. " " ..
 				tostring(s == string.rep("b", 5000)) .. " " .. n .. " " .. #t .. " " .. t[3000] .. " " ..
-				tostring(perlre.match(short, "(.*)") ~= nil) .. " " .. #perlre.matchall(short, "a", "g") .. " " ..
-				tostring(pcall(perlre.match, "x", "(a"))
+				tostring(perlre.match(short, "(.*)") ~= nil) .. " " .. #perlre.matchall(short, "a", "g")
 		)lua";
 		const int status = luaL_dostring(L, code);
 		const char* result = lua_tostring(L, -1);
 		TEST_ASSERT_MSG(status == LUA_OK, result ? result : "Lua returned no diagnostic");
-		TEST_ASSERT_EQUALS(std::string("nil 0 true 5000 3000 x true 4096 false"), std::string(result ? result : ""));
+		TEST_ASSERT_EQUALS(std::string("nil 0 true 5000 3000 x true 4096"), std::string(result ? result : ""));
+		lua_close(L);
+	}
+
+	void LuaInvalidPatternTest()
+	{
+		lua_State* L = luaL_newstate();
+		luaL_openlibs(L);
+		luaL_requiref(L, "perlre", luaopen_perlre, 1);
+		lua_pop(L, 1);
 		const auto invalid = R"lua(
+			assert(not pcall(perlre.match, "x", "(a"))
 			local bad = string.rep("x", 128) .. "("
 			for _, f in ipairs({perlre.match, perlre.matchall, perlre.subst, perlre.split}) do
 				local ok, err = pcall(f, bad, bad, "1")

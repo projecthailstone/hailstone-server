@@ -12,23 +12,26 @@
 
 namespace {
 
-// Borrow the Lua argument strings until compilation finishes. An invalid pattern
-// returns through Lua's longjmp, which must not skip C++ string destructors.
-// The compiled pattern, or a Lua error naming it; held by the caller for the length of the call (the thread's cache
-// may be cleared by a later compile)
+// Return errors through an ordinary function return. lua_error jumps out of
+// the callback, so call it only after destroying the C++ function's locals.
+template<int (*Function)(lua_State*)>
+int Checked(lua_State* L)
+{
+	const int results = Function(L);
+	if (results < 0) return lua_error(L);
+	return results;
+}
+
 hs::perlre::Regex Compile(lua_State* L, const char* rx, const char* flags)
 {
-	char message[512] = {};
-	{
-		std::string error;
-		auto re = hs::perlre::Compile(rx, flags, error);
-		if (re) {
-			return re;
-		}
+	std::string error;
+	auto re = hs::perlre::Compile(rx, flags, error);
+	if (!re) {
+		char message[512] = {};
 		snprintf(message, sizeof(message), "bad regex /%.200s/: %.200s", rx, error.c_str());
+		lua_pushstring(L, message);
 	}
-	luaL_error(L, "%s", message); // no C++ object of ours is alive across the longjmp
-	return nullptr;
+	return re;
 }
 
 int Match(lua_State* L)
@@ -38,6 +41,7 @@ int Match(lua_State* L)
 	const char* rx = luaL_checkstring(L, 2);
 	const char* flags = luaL_optstring(L, 3, "");
 	const auto re = Compile(L, rx, flags);
+	if (!re) return -1;
 	std::cmatch m;
 	if (!hs::perlre::Search(s, s + len, *re, &m)) {
 		lua_pushnil(L);
@@ -64,6 +68,7 @@ int MatchAll(lua_State* L)
 	const char* rx = luaL_checkstring(L, 2);
 	const char* flags = luaL_optstring(L, 3, "");
 	const auto re = Compile(L, rx, flags);
+	if (!re) return -1;
 	const std::string in(s, len);
 	lua_newtable(L);
 	if (!hs::perlre::Matchable(in.size())) {
@@ -100,6 +105,7 @@ int Subst(lua_State* L)
 	const char* repl = luaL_checkstring(L, 3);
 	const char* flags = luaL_optstring(L, 4, "");
 	const auto re = Compile(L, rx, flags);
+	if (!re) return -1;
 	// no input cap here (nor in split): subst and split work on text the quest builds (popup markup, qglobal lists),
 	// and the cap is for what players type (common/perl_regex.h)
 	const std::string in(s, len);
@@ -122,9 +128,9 @@ int Split(lua_State* L)
 	size_t len = 0;
 	const char* s = luaL_optlstring(L, 2, "", &len);
 	const auto limit = luaL_optinteger(L, 3, 0);
-	// Check the pattern before constructing any strings that a Lua error would bypass.
 	const bool awk = std::string_view(rx) == " ";
 	const auto re = awk ? nullptr : Compile(L, rx, "");
+	if (!awk && !re) return -1;
 	const std::string in(s, len);
 	lua_newtable(L);
 	lua_Integer n = 0;
@@ -175,10 +181,10 @@ int Split(lua_State* L)
 int luaopen_perlre(lua_State* L)
 {
 	const luaL_Reg functions[] = {
-		{"match", Match},
-		{"matchall", MatchAll},
-		{"subst", Subst},
-		{"split", Split},
+		{"match", Checked<Match>},
+		{"matchall", Checked<MatchAll>},
+		{"subst", Checked<Subst>},
+		{"split", Checked<Split>},
 		{nullptr, nullptr},
 	};
 	luaL_newlib(L, functions);

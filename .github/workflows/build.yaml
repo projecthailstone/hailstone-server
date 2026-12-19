@@ -285,6 +285,20 @@ jobs:
           ./bin/Release/tests.exe
           if ($LASTEXITCODE) {
             Write-Host ("Native test exit 0x{0:X8}" -f $LASTEXITCODE)
+            # After a process fault, report independent suite failures too.
+            # The complete run above remains the required result.
+            if ($LASTEXITCODE -lt 0) {
+              $suites = ./bin/Release/tests.exe --list-suites | ForEach-Object {
+                if ($_ -match '^suite (.+)$') { $Matches[1] }
+              }
+              foreach ($suite in ($suites | Sort-Object -Unique)) {
+                $log = ./bin/Release/tests.exe --suite $suite 2>&1
+                if ($LASTEXITCODE) {
+                  Write-Host ("Isolated {0} exit 0x{1:X8}" -f $suite, $LASTEXITCODE)
+                  $log | Select-Object -Last 25
+                }
+              }
+            }
             exit 1
           }
 
