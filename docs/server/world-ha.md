@@ -501,14 +501,17 @@ anything. Retrying the bind instead of exiting covers the seconds a killed leade
 Every part of the fence is driven by one value, `last_ok`: the monotonic clock (`CLOCK_MONOTONIC`) at the moment the
 watchdog **sent** its last ping that then succeeded. It is an atomic, written only by the watchdog.
 
-**The ping.** Every `ping_ms` (1 s), on the lock connection, from the watchdog thread (never the main thread):
+**The ping.** Every `ping_ms` (1 s), the watchdog checks ownership on the lock connection before and after writing on a separate heartbeat connection:
 
 ```sql
 SELECT IS_USED_LOCK('hs_world_leader') = CONNECTION_ID();
 UPDATE hs_holders SET heartbeat_at = NOW(3) WHERE holder_id = ? AND epoch = ?;
 ```
 
-The ping succeeds when the first answer is 1 and the update touched one row.
+Once the holder row exists, both ownership checks must succeed and the update must match one row.
+Allow one extra database connection per world process, including standbys. Both sessions use the same bounded
+timeouts and disable automatic retry. A slow heartbeat commit can drop the writer without dropping the named lock.
+A failed write earns no deadline extension. A successful ping uses its original send time.
 
 **Three checks, all against the same deadline `last_ok + fence_ms`** (5 s):
 
@@ -1904,7 +1907,7 @@ rule (2.3) in shadow mode first, and is switched on after its live test.
   `last_ok` (atomic) and makes the decision: `Check(where)` for the watchdog thread, the main loop and the write gate,
   `Fail(reason)` for the other reasons; with the fence off, one "would fence" line per episode (until the next good
   ping). `Watchdog::Step` is the pinger thread's work (3.2 steps 3-4, 3.3's ping, 3.4's stale-heartbeat kill, 3.5,
-  11.2). `DbStore` is its SQL on the lock connection. `KillSameMachineLeader`, `ParseProcStat` (field 22 counted after
+  11.2). `DbStore` uses the lock session for leadership operations and a separate session for heartbeat writes. `KillSameMachineLeader`, `ParseProcStat` (field 22 counted after
   the last `)`), `WaitForPort`, the fenced marker.
 - `world/world_leader.{h,cpp}`: the lock connection (its own `Database`, `DBcoreOptions::LockConnection()` with
   `wait_timeout` from `lock_session_timeout_s`), the pinger thread and the deadline thread (it never queries), the

@@ -82,6 +82,7 @@ struct State {
 	ExitFencer    fencer;
 	RealProcesses procs;
 	Database      lock_db;
+	Database      heartbeat_db;
 	std::unique_ptr<DbStore>  store;
 	std::unique_ptr<Deadline> deadline;
 	std::unique_ptr<Watchdog> watchdog;
@@ -198,7 +199,13 @@ bool Start()
 		LogWarning("World leader: the lock connection is not open yet; the watchdog keeps trying");
 	}
 
-	g->store    = std::make_unique<DbStore>(g->lock_db);
+	g->heartbeat_db.SetOptions(opts);
+	if (!g->heartbeat_db.Connect(c->DatabaseHost, c->DatabaseUsername, c->DatabasePassword, c->DatabaseDB,
+		c->DatabasePort, "world leader heartbeat")) {
+		LogWarning("World leader: the heartbeat connection is not open yet; the watchdog keeps trying");
+	}
+
+	g->store    = std::make_unique<DbStore>(g->lock_db, g->heartbeat_db);
 	g->deadline = std::make_unique<Deadline>(g->config, g->clock, g->fencer, g->reporter);
 	g->watchdog = std::make_unique<Watchdog>(g->config, g->id, *g->store, g->procs, g->clock, *g->deadline,
 		g->reporter);

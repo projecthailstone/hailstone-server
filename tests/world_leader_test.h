@@ -39,6 +39,7 @@ public:
 		TEST_ADD(WorldLeaderTest::FrozenLeaderFenceOffTest);
 		TEST_ADD(WorldLeaderTest::DbPauseFenceOffTest);
 		TEST_ADD(WorldLeaderTest::DbPauseFenceOnTest);
+		TEST_ADD(WorldLeaderTest::HeartbeatSessionTest);
 		TEST_ADD(WorldLeaderTest::HolderRowTakenOverTest);
 		TEST_ADD(WorldLeaderTest::MissingTablesTest);
 		TEST_ADD(WorldLeaderTest::OldRowNotKilledTest);
@@ -124,6 +125,8 @@ private:
 		FakeServer& s;
 		uint64_t    conn = 0;
 		int         queries = 0;
+		bool        fail_write = false;
+		bool        release_during_write = false;
 
 		explicit FakeStore(FakeServer& server) : s(server) { conn = s.Connect(); }
 
@@ -215,6 +218,12 @@ private:
 			auto it = s.holders.find(id);
 			if (it == s.holders.end() || it->second.row.epoch != epoch) {
 				return 0;
+			}
+			if (fail_write) {
+				return std::nullopt;
+			}
+			if (release_during_write) {
+				s.locks.clear();
 			}
 			it->second.heartbeat         = s.clock.now;
 			it->second.row.main_conn_id  = main_conn_id;
@@ -749,6 +758,32 @@ private:
 		TEST_ASSERT(a.fencer.reasons.size() == 1);
 		TEST_ASSERT(fenced_at - last_ok >= 5000 && fenced_at - last_ok <= 5100);
 		TEST_ASSERT(a.fencer.reasons[0].find("watchdog") != std::string::npos);
+	}
+
+	void HeartbeatSessionTest()
+	{
+		FakeClock clock;
+		FakeServer s(clock);
+		FakeProcs procs;
+		World a(s, clock, procs, "world-a", true, 11);
+		a.watchdog.Step();
+		Run(clock, clock.now + 2000, {&a});
+		const auto id = a.watchdog.LockConnId();
+		const auto ok = a.deadline.LastOk();
+
+		a.store.fail_write = true;
+		Run(clock, clock.now + 1000, {&a});
+		TEST_ASSERT(a.deadline.LastOk() == ok);
+		a.store.fail_write = false;
+		Run(clock, clock.now + 1000, {&a});
+		TEST_ASSERT(a.watchdog.LockConnId() == id);
+		TEST_ASSERT(a.deadline.LastOk() > ok);
+
+		const auto recovered = a.deadline.LastOk();
+		a.store.release_during_write = true;
+		Run(clock, clock.now + 1000, {&a});
+		TEST_ASSERT(a.deadline.Fenced());
+		TEST_ASSERT(a.deadline.LastOk() == recovered);
 	}
 
 	void HolderRowTakenOverTest()

@@ -340,7 +340,8 @@ HolderRow ReadRowColumns(MySQLRequestRow& row)
 
 } // namespace
 
-DbStore::DbStore(DBcore& db) : m_db(db), m_lock_conn(db) {}
+DbStore::DbStore(DBcore& db, DBcore& heartbeat_db)
+	: m_db(db), m_heartbeat_db(heartbeat_db), m_lock_conn(db) {}
 
 std::optional<uint64_t> DbStore::NextCounter(std::string_view name)
 {
@@ -361,7 +362,7 @@ std::optional<uint64_t> DbStore::Heartbeat(const std::string& holder_id, uint64_
 	if (!ValidHolderId(holder_id)) {
 		return std::nullopt;
 	}
-	auto r = m_db.QueryDatabase(HeartbeatSql(holder_id, epoch, main_conn_id));
+	auto r = m_heartbeat_db.QueryDatabase(HeartbeatSql(holder_id, epoch, main_conn_id));
 	if (!r.Success()) {
 		return std::nullopt;
 	}
@@ -842,7 +843,7 @@ void Watchdog::LeaderStep(int64_t now)
 
 	const int64_t sent = now;
 	hs::db::NamedLock::Conflict conflict;
-	const auto r = m_lock.Check(&conflict);
+	auto r = m_lock.Check(&conflict);
 
 	// pieces that could not be done at takeover (the tables come with this boot's migrations)
 	if (r == hs::db::LockResult::Taken) {
@@ -858,15 +859,17 @@ void Watchdog::LeaderStep(int64_t now)
 	std::optional<uint64_t> rows;
 	if (m_row_written && r == hs::db::LockResult::Taken) {
 		rows = m_store.Heartbeat(m_id.holder_id, m_holder_epoch, m_main_conn_id.load());
+		if (rows && *rows == 0) {
+			m_deadline.Fail(fmt::format("hs_holders row [{}] epoch [{}] was taken over by another process",
+				m_id.holder_id, m_holder_epoch));
+			return;
+		}
+		// The write ran on another session. Verify ownership again before crediting the original send time.
+		r = m_lock.Check(&conflict);
 	}
 
 	switch (r) {
 		case hs::db::LockResult::Taken:
-			if (m_row_written && rows && *rows == 0) {
-				m_deadline.Fail(fmt::format("hs_holders row [{}] epoch [{}] was taken over by another process",
-					m_id.holder_id, m_holder_epoch));
-				return;
-			}
 			if (!m_row_written || rows) {
 				m_deadline.PingOk(sent);
 			}

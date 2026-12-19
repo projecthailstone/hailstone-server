@@ -205,7 +205,7 @@ std::string OtherLeadersSql(const std::string& self);
 std::string ReadHolderSql(const std::string& holder_id);
 std::string DemoteOthersSql(const std::string& self);
 
-// Everything the watchdog does on its lock connection. Each call is one statement (or NextCounter's one atomic step);
+// Database operations owned by the watchdog. Each call is one statement (or NextCounter's one atomic step);
 // nullopt or false is a failed query.
 class Store {
 public:
@@ -229,10 +229,10 @@ public:
 	virtual bool KillConnection(uint64_t conn_id) = 0;
 };
 
-// Store over a DBcore (the lock connection's Database).
+// Heartbeat commits use a separate session so a write timeout cannot drop the named lock.
 class DbStore : public Store {
 public:
-	explicit DbStore(DBcore& db);
+	DbStore(DBcore& db, DBcore& heartbeat_db);
 	hs::db::LockConnection& LockConn() override { return m_lock_conn; }
 	std::optional<uint64_t> NextCounter(std::string_view name) override;
 	bool WriteHolder(const HolderRow& row) override;
@@ -246,6 +246,7 @@ public:
 
 private:
 	DBcore&                      m_db;
+	DBcore&                      m_heartbeat_db;
 	hs::db::DBcoreLockConnection m_lock_conn;
 };
 
@@ -318,7 +319,7 @@ struct Identity {
 // last_ok. The deadline itself is checked by Deadline::Check from the other thread.
 //
 // A free lock alone is not enough to lead (review of W5-1b): the leader's lock session can end while the leader runs
-// on (its lock connection's 1 s read timeout, a TCP reset, a DB restart), and its gate stays open until last_ok +
+// on (its lock connection's read timeout, a TCP reset, a DB restart), and its gate stays open until last_ok +
 // fence_ms. So a standby does not even try GET_LOCK while another world's leader row has heartbeated within
 // kill_after_ms by the DB clock, unless /proc shows that process gone (same machine). The leader whose session ended
 // then fences at its next ping (Lost), or with the fence off takes the lock straight back.
