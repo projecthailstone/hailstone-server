@@ -6,8 +6,14 @@ on:
   pull_request:
 jobs:
   linux:
-    name: Linux
-    runs-on: ubuntu-latest
+    name: Linux (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: x64, runner: ubuntu-latest}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout source
         uses: actions/checkout@v5
@@ -18,7 +24,7 @@ jobs:
       - name: Setup ccache
         uses: hendrikmuhs/ccache-action@v1.2
         with:
-          key: ${{ runner.os }}-ccache
+          key: ${{ runner.os }}-${{ runner.arch }}-ccache
 
       - name: Install dependencies
         run: |
@@ -31,10 +37,10 @@ jobs:
           path: |
             build/vcpkg_installed
             submodules/vcpkg/downloads
-          key: ${{ runner.os }}-vcpkg-${{ hashFiles('vcpkg.json') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-vcpkg-${{ hashFiles('vcpkg.json') }}
           restore-keys: |
-            ${{ runner.os }}-vcpkg-${{ hashFiles('vcpkg.json') }}-
-            ${{ runner.os }}-vcpkg-
+            ${{ runner.os }}-${{ runner.arch }}-vcpkg-${{ hashFiles('vcpkg.json') }}-
+            ${{ runner.os }}-${{ runner.arch }}-vcpkg-
 
       - name: Configure
         run: |
@@ -214,8 +220,14 @@ jobs:
           utils/hosts/smoke/h5_5b.sh "$PROBE_LOGIN" "$PROBE_USER" "$PROBE_PASS" "$PROBE_CHAR"
 
   windows:
-    name: Windows
-    runs-on: windows-latest
+    name: Windows server (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: x64, runner: windows-latest}
+          - {arch: ARM64, runner: windows-11-vs2026-arm}
+    runs-on: ${{ matrix.runner }}
     env:
       VCPKG_DOWNLOADS: ${{ github.workspace }}\submodules\vcpkg\downloads
       VCPKG_BINARY_SOURCES: 'clear;files,${{ github.workspace }}\vcpkg_archives,readwrite'
@@ -228,25 +240,20 @@ jobs:
       - name: Enable long paths
         run: git config --global core.longpaths true
 
-      - name: Setup MSVC environment
-        uses: TheMrMilchmann/setup-msvc-dev@v4
-        with:
-          arch: x64
-
       - name: Restore vcpkg Cache
         uses: actions/cache@v5
         with:
           path: |
             ${{ env.VCPKG_DOWNLOADS }}
             ${{ github.workspace }}/vcpkg_archives
-          key: ${{ runner.os }}-vcpkg-${{ hashFiles('vcpkg.json') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-vcpkg-${{ hashFiles('vcpkg.json') }}
           restore-keys: |
-            ${{ runner.os }}-vcpkg-
+            ${{ runner.os }}-${{ runner.arch }}-vcpkg-
 
       - name: Configure
         shell: pwsh
         run: |
-          cmake -S . -B build -G "Visual Studio 18 2026" -A x64 `
+          cmake -S . -B build -G "Visual Studio 18 2026" -A ${{ matrix.arch }} `
             -DCMAKE_BUILD_TYPE=Release `
             -DEQEMU_BUILD_TESTS=ON `
             -DEQEMU_BUILD_LOGIN=ON `
@@ -261,3 +268,14 @@ jobs:
       - name: Test
         working-directory: build
         run: ./bin/Release/tests.exe
+
+      - name: Build and test portable protocols
+        if: always() && !cancelled()
+        shell: pwsh
+        run: |
+          cmake -S tests/portable -B protocols -G "Visual Studio 18 2026" -A ${{ matrix.arch }} `
+            "-DCMAKE_TOOLCHAIN_FILE=$PWD/submodules/vcpkg/scripts/buildsystems/vcpkg.cmake"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build protocols --config Release --parallel 4
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ctest --test-dir protocols -C Release --output-on-failure --no-tests=error

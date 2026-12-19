@@ -1,0 +1,5 @@
+{
+    "name": "hailstone-protocol-tests",
+    "version-string": "1",
+    "dependencies": ["fmt", "libsodium"]
+}

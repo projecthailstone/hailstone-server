@@ -29,6 +29,23 @@ also needs its own database, configuration, game data, maps and quests.
 See [database setup](docs/server/databases.md) and the
 [cutover runbook](docs/server/runbook-cutover.md) before deploying.
 
+## Architecture coverage
+
+CI builds the full server on Linux and Windows for x86-64 and ARM64.
+Linux x86-64 is the validated deployment target. The other builds track porting
+work. A passing build alone does not certify a platform for live player data.
+
+The Windows jobs also run the portable resume and resync suites independently
+of the full build. From a Visual Studio developer PowerShell, select `x64` or
+`ARM64` to match your host.
+
+```powershell
+cmake -S tests/portable -B build-protocol -A x64 `
+  "-DCMAKE_TOOLCHAIN_FILE=$PWD/submodules/vcpkg/scripts/buildsystems/vcpkg.cmake"
+cmake --build build-protocol --config Release
+ctest --test-dir build-protocol -C Release --output-on-failure --no-tests=error
+```
+
 ## Source checks
 
 ```sh

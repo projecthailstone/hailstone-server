@@ -21,3 +21,7 @@
 *.js text
 *.types text
 *.pdf binary
+
+# The protocol suite compares these files byte for byte on every platform.
+tests/fixtures/hailstone_resume.txt text eol=lf
+utils/patches/patch_RoF2.conf text eol=lf
