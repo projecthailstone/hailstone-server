@@ -174,6 +174,10 @@ private:
 	Fencer&        m_fencer;
 	Reporter&      m_reporter;
 
+	// Diagnostic only. The pinger publishes static labels so a deadline check
+	// never has to wait for a query, a lock or the pinger itself.
+	friend class Watchdog;
+	std::atomic<const char*> m_ping_stage{"taking leadership"};
 	std::atomic<bool>    m_armed{false};
 	std::atomic<int64_t> m_last_ok{0};
 	std::atomic<bool>    m_fenced{false};

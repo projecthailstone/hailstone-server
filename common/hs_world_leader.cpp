@@ -238,8 +238,8 @@ bool Deadline::Check(const char* where)
 	if (!Expired(now)) {
 		return true;
 	}
-	return Fail(fmt::format("no successful leader ping for {} ms (limit {} ms), seen by the {}", now - m_last_ok.load(),
-		m_fence_ms, where));
+	return Fail(fmt::format("no successful leader ping for {} ms (limit {} ms), seen by the {} (pinger: {})",
+		now - m_last_ok.load(), m_fence_ms, where, m_ping_stage.load()));
 }
 
 bool Deadline::Fail(const std::string& reason)
@@ -881,10 +881,12 @@ void Watchdog::LeaderStep(int64_t now)
 
 	const int64_t sent = now;
 	hs::db::NamedLock::Conflict conflict;
+	m_deadline.m_ping_stage.store("checking lock");
 	auto r = m_lock.Check(&conflict);
 
 	// pieces that could not be done at takeover (the tables come with this boot's migrations)
 	if (r == hs::db::LockResult::Taken) {
+		m_deadline.m_ping_stage.store("checking holder and epoch");
 		if (!m_row_written) {
 			EnsureHolderRow(kRoleLeader);
 		}
@@ -896,6 +898,7 @@ void Watchdog::LeaderStep(int64_t now)
 	// the heartbeat is part of a ping that found the lock ours: a world whose lock is gone must not look alive
 	std::optional<uint64_t> rows;
 	if (m_row_written && r == hs::db::LockResult::Taken) {
+		m_deadline.m_ping_stage.store("writing heartbeat");
 		rows = m_store.Heartbeat(m_id.holder_id, m_holder_epoch, m_main_conn_id.load());
 		if (rows && *rows == 0) {
 			m_deadline.Fail(fmt::format("hs_holders row [{}] epoch [{}] was taken over by another process",
@@ -903,6 +906,7 @@ void Watchdog::LeaderStep(int64_t now)
 			return;
 		}
 		// The write ran on another session. Verify ownership again before crediting the original send time.
+		m_deadline.m_ping_stage.store("rechecking lock");
 		r = m_lock.Check(&conflict);
 	}
 
@@ -910,6 +914,10 @@ void Watchdog::LeaderStep(int64_t now)
 		case hs::db::LockResult::Taken:
 			if (!m_row_written || rows) {
 				m_deadline.PingOk(sent);
+				m_deadline.m_ping_stage.store("between pings");
+			}
+			else {
+				m_deadline.m_ping_stage.store("heartbeat failed");
 			}
 			return;
 		case hs::db::LockResult::Lost:
@@ -935,6 +943,7 @@ void Watchdog::LeaderStep(int64_t now)
 				m_lock.ConnectionId(), conflict.observer, conflict.holder));
 			return;
 		case hs::db::LockResult::Error:
+			m_deadline.m_ping_stage.store("lock check failed");
 			return; // the deadline decides
 	}
 }

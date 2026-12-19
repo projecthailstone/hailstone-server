@@ -513,6 +513,11 @@ Allow one extra database connection per world process, including standbys. Both 
 timeouts and disable automatic retry. A slow heartbeat commit can drop the writer without dropping the named lock.
 A failed write earns no deadline extension. A successful ping uses its original send time.
 
+When the deadline expires, the log and fence marker include the pinger's latest stage.
+This is a snapshot taken by the detecting thread. A write still in progress, a failed
+write, a lock check and a gap between pings point to different places to investigate.
+Compare the timestamp with database and host I/O logs before attributing a cause.
+
 **Three checks, all against the same deadline `last_ok + fence_ms`** (5 s):
 
 | Check | Where | Catches |

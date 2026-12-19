@@ -40,6 +40,7 @@ public:
 		TEST_ADD(WorldLeaderTest::DbPauseFenceOffTest);
 		TEST_ADD(WorldLeaderTest::DbPauseFenceOnTest);
 		TEST_ADD(WorldLeaderTest::HeartbeatSessionTest);
+		TEST_ADD(WorldLeaderTest::HeartbeatDeadlineTest);
 		TEST_ADD(WorldLeaderTest::HolderRowTakenOverTest);
 		TEST_ADD(WorldLeaderTest::MissingTablesTest);
 		TEST_ADD(WorldLeaderTest::OldRowNotKilledTest);
@@ -758,6 +759,25 @@ private:
 		TEST_ASSERT(a.fencer.reasons.size() == 1);
 		TEST_ASSERT(fenced_at - last_ok >= 5000 && fenced_at - last_ok <= 5100);
 		TEST_ASSERT(a.fencer.reasons[0].find("watchdog") != std::string::npos);
+	}
+
+	void HeartbeatDeadlineTest()
+	{
+		FakeClock clock;
+		FakeServer s(clock);
+		FakeProcs procs;
+		World a(s, clock, procs, "world-a", true, 11);
+		a.watchdog.Step();
+		Run(clock, clock.now + 2000, {&a});
+		const auto last_ok = a.deadline.LastOk();
+		a.store.fail_write = true;
+		Run(clock, last_ok + 4900, {&a});
+		TEST_ASSERT(!a.deadline.Fenced());
+		TEST_ASSERT(a.deadline.LastOk() == last_ok);
+		clock.now = last_ok + 5000;
+		TEST_ASSERT(!a.deadline.Check("event loop"));
+		TEST_ASSERT(a.fencer.reasons.size() == 1);
+		TEST_ASSERT(!a.fencer.reasons.empty() && a.fencer.reasons.front().find("heartbeat failed") != std::string::npos);
 	}
 
 	void HeartbeatSessionTest()
