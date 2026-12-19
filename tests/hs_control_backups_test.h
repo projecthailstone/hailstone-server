@@ -396,6 +396,7 @@ private:
 
 // The backup container's shell tests (no database, no network): config parsing (no cloud targets), dump retention,
 // the stream's start and gap decisions, the GTID continuity check, the rsync copy's delete limit.
+#ifndef _WIN32
 class BackupScriptsTest : public Test::Suite {
 public:
 	BackupScriptsTest() { TEST_ADD(BackupScriptsTest::ShellTest); }
@@ -424,3 +425,4 @@ private:
 		TEST_ASSERT(out.find(" passed, 0 failed") != std::string::npos);
 	}
 };
+#endif

@@ -15,6 +15,10 @@
 	You should have received a copy of the GNU General Public License
 	along with this program. If not, see <http://www.gnu.org/licenses/>.
 */
+#ifdef _WIN32
+#include <process.h>
+#endif
+
 #include "tests/achievements_test.h"
 #include "tests/addon_test.h"
 #include "tests/atobool_test.h"
@@ -283,7 +287,9 @@ int main()
 	tests.add(new DeployPlanTest());
 	tests.add(new DeployResumeTest());
 	tests.add(new HsControlBackupsTest());
+#ifndef _WIN32
 	tests.add(new BackupScriptsTest());
+#endif
 	tests.add(new HsCutoverTest());
 	tests.add(new LeaderCheckTest());
 	tests.add(new RulesAnyThreadTest());

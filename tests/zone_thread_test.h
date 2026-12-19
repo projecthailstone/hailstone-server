@@ -381,7 +381,7 @@ private:
 		std::string             thread_name; // written by the zone thread before its started report
 		TEST_ASSERT(Self() == nullptr);
 		TEST_ASSERT(runner.Exec([] { return std::string(); }) == 0); // not started yet
-		TEST_ASSERT(runner.Start([&] {
+		const bool started = runner.Start([&] {
 			Mark();
 			zone_tid = std::this_thread::get_id();
 #ifdef __linux__
@@ -400,7 +400,8 @@ private:
 				std::this_thread::sleep_for(std::chrono::microseconds(300));
 			}
 			return 7;
-		}));
+		});
+		TEST_ASSERT(started);
 		Report r;
 		TEST_ASSERT(WaitReport(runner, ReportKind::Started, r));
 		TEST_ASSERT_EQUALS((int) r.port, 7123);

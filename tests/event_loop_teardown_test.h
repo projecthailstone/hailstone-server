@@ -36,7 +36,9 @@
 #include "uv.h"
 
 #include <chrono>
+#ifdef __linux__
 #include <dirent.h>
+#endif
 #include <functional>
 #include <memory>
 #include <thread>
@@ -54,7 +56,9 @@ public:
 		TEST_ADD(EventLoopTeardownTest::StreamManagerClosesItsHandlesTest);
 		TEST_ADD(EventLoopTeardownTest::LoopKeptForALaterCloseTest);
 		TEST_ADD(EventLoopTeardownTest::EmptyLoopIsClosedTest);
+#ifdef __linux__
 		TEST_ADD(EventLoopTeardownTest::KeptLoopsGiveBackTheirFdsTest);
+#endif
 		TEST_ADD(EventLoopTeardownTest::TCPConnectionDestroyedWhileLoopRunsTest);
 		TEST_ADD(EventLoopTeardownTest::ServertalkClientDestroyedWhileLoopRunsTest);
 	}
@@ -369,10 +373,15 @@ private:
 		});
 		t.join();
 		TEST_ASSERT_EQUALS(before + 1, EQ::EventLoop::KeptLoops());
+#ifdef __linux__
 		// the kept loop gave back its fds at the thread's very end (wave 9)
 		TEST_ASSERT_EQUALS(closed + 1, EQ::EventLoop::LateClosedLoops());
+#else
+		TEST_ASSERT_EQUALS(closed, EQ::EventLoop::LateClosedLoops());
+#endif
 	}
 
+#ifdef __linux__
 	static int OpenFds()
 	{
 		int n = 0;
@@ -400,6 +409,8 @@ private:
 		}
 		TEST_ASSERT(OpenFds() <= fds + 2);
 	}
+
+#endif
 
 	// A loop with nothing left on it at thread exit is closed and freed as before.
 	void EmptyLoopIsClosedTest()

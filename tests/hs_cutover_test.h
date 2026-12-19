@@ -59,7 +59,9 @@ public:
 		TEST_ADD(HsCutoverTest::WorldFence);
 		TEST_ADD(HsCutoverTest::ControlAndHosts);
 		TEST_ADD(HsCutoverTest::WorldPoolOffNodePool);
+#ifndef _WIN32
 		TEST_ADD(HsCutoverTest::ShellTests);
+#endif
 	}
 
 private:
@@ -288,6 +290,7 @@ private:
 		TEST_ASSERT(high < c.port_low || low > c.port_high);
 	}
 
+#ifndef _WIN32
 	void ShellTests()
 	{
 		const std::string script = std::string(HS_SOURCE_DIR) + "/utils/node/cutover/tests/run_tests.sh";
@@ -309,4 +312,5 @@ private:
 		TEST_ASSERT(ok);
 		TEST_ASSERT(out.find(" passed, 0 failed") != std::string::npos);
 	}
+#endif
 };

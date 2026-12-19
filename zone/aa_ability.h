@@ -21,6 +21,7 @@
 #include "zone/aa_rank.h"
 
 #include <memory>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
