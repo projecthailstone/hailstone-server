@@ -561,6 +561,10 @@ bool Supervisor::TryStart(Proc& p, std::string& error)
 		fs::rename(log_path, log_path.string() + "." + Stamp(), ec);
 	}
 #ifdef _WIN32
+	if (!fs::is_directory(cwd, ec)) {
+		error = fmt::format("cannot enter working directory {}", cwd);
+		return false;
+	}
 	auto child = std::make_unique<win::Child>();
 	if (!child->Start(argv, env_set, cwd, log_path, p.spec.watchdog, error)) {
 		return false;

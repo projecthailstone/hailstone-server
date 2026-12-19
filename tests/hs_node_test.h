@@ -35,6 +35,7 @@
 #include "cppunit/cpptest.h"
 #include "fmt/format.h"
 
+#include <uv.h>
 #include <chrono>
 #include <csignal>
 #include <cstdlib>
@@ -111,9 +112,14 @@ private:
 	// build/bin/hs-node, beside this tests binary
 	static std::filesystem::path HsNodeBinary()
 	{
-		std::error_code ec;
-		const auto      self = std::filesystem::read_symlink("/proc/self/exe", ec);
-		return self.parent_path() / "hs-node";
+		char path[4096]{};
+		size_t len = sizeof(path);
+		if (uv_exepath(path, &len) != 0) return {};
+#ifdef _WIN32
+		return std::filesystem::path(path).parent_path() / "hs-node.exe";
+#else
+		return std::filesystem::path(path).parent_path() / "hs-node";
+#endif
 	}
 
 	void ConfigTest()
@@ -672,7 +678,9 @@ private:
 		o.release_key_override = "none";
 		hs::node::ProcessSpec host;
 		host.name  = "host1";
-		host.bin   = "/bin/true";
+		host.bin   = HsNodeBinary().string();
+		TEST_ASSERT(fs::is_regular_file(host.bin));
+		host.args  = {"--help"};
 		host.ports = "block";
 		host.cwd   = (dir / "no-such-folder").string(); // chdir fails in the child, after the block was taken
 		o.config.processes = {host};
@@ -699,7 +707,7 @@ private:
 		auto replace = sup.StartProcess(json{{"name", "host1"}, {"release", release}, {"bin", "zone"}});
 		TEST_ASSERT(!replace.ok && replace.refused);
 		TEST_ASSERT(replace.message.find("hailstorm.json") != std::string::npos);
-		TEST_ASSERT_EQUALS(std::string("/bin/true"), sup.TableJson()["processes"][0]["bin"].get<std::string>());
+		TEST_ASSERT_EQUALS(host.bin, sup.TableJson()["processes"][0]["bin"].get<std::string>());
 	}
 
 	// Runs `hs-node <mode> <dir>`; its result.json.
