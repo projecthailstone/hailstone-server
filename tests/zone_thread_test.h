@@ -774,7 +774,7 @@ private:
 	{
 		using namespace hs::zone_thread;
 		for (int with_check = 0; with_check < 2; with_check++) {
-			FakeZone          z("deadline");
+			FakeZone          z("deadline", true);
 			std::atomic<int>  reads{0};
 			z.runner.SetEpoch(5);
 			if (with_check) {
@@ -787,14 +787,22 @@ private:
 			TEST_ASSERT(z.Start());
 			Report r;
 			TEST_ASSERT(WaitReport(z.runner, ReportKind::Started, r));
-			const auto     t0    = std::chrono::steady_clock::now();
 			const uint64_t pause = z.runner.Send(Command::MakePause(80));
-			TEST_ASSERT(WaitReport(z.runner, ReportKind::Resumed, r));
-			const auto waited = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0);
 			TEST_ASSERT(pause != 0);
+			TEST_ASSERT(WaitDone(z.runner, pause, r));
+			TEST_ASSERT_EQUALS(r.code, kExecRan);
+			// Use the runner's millisecond clock. Two successive inbox turns
+			// ensure a deadline check has run at 79 ms before we examine state.
+			z.fake_now = 79;
+			TEST_ASSERT(WaitDone(z.runner, z.Deliver(1), r));
+			TEST_ASSERT(WaitDone(z.runner, z.Deliver(2), r));
+			TEST_ASSERT_EQUALS(r.text, std::string("held"));
+			TEST_ASSERT(z.runner.State() == FreezeState::Paused);
+			TEST_ASSERT_EQUALS(reads.load(), 0);
+			z.fake_now = 80;
+			TEST_ASSERT(WaitReport(z.runner, ReportKind::Resumed, r));
 			TEST_ASSERT_EQUALS(r.text, std::string("timeout"));
-			TEST_ASSERT(r.code >= 80);
-			TEST_ASSERT(waited.count() >= 80);
+			TEST_ASSERT_EQUALS(r.code, 80);
 			TEST_ASSERT_EQUALS(reads.load(), with_check ? 1 : 0);
 			const uint64_t ticks = z.runner.GameTicks();
 			TEST_ASSERT(WaitFor([&] { return z.runner.GameTicks() > ticks + 3; }));
