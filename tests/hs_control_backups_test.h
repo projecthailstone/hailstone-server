@@ -38,7 +38,11 @@
 #include <regex>
 #include <sstream>
 #include <string>
+#ifdef _WIN32
+#include <uv.h>
+#else
 #include <sys/wait.h>
+#endif
 #include <vector>
 
 extern std::vector<ManifestEntry> manifest_entries_custom;
@@ -412,7 +416,7 @@ private:
 			out += buf;
 		}
 		const int rc = pclose(p);
-		const bool ok = WIFEXITED(rc) && WEXITSTATUS(rc) == 0;
+		const bool ok = rc == 0;
 		if (!ok) {
 			std::printf("%s\n", out.c_str());
 		}

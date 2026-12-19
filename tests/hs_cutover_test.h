@@ -40,7 +40,11 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
+#include <uv.h>
+#else
 #include <sys/wait.h>
+#endif
 
 #ifndef HS_SOURCE_DIR
 #define HS_SOURCE_DIR "."
@@ -298,7 +302,7 @@ private:
 			out += buf;
 		}
 		const int  rc = pclose(p);
-		const bool ok = WIFEXITED(rc) && WEXITSTATUS(rc) == 0;
+		const bool ok = rc == 0;
 		if (!ok) {
 			std::printf("%s\n", out.c_str());
 		}

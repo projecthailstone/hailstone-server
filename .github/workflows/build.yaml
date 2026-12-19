@@ -241,7 +241,8 @@ jobs:
         run: git config --global core.longpaths true
 
       - name: Restore vcpkg Cache
-        uses: actions/cache@v5
+        id: dependencies
+        uses: actions/cache/restore@v5
         with:
           path: |
             ${{ env.VCPKG_DOWNLOADS }}
@@ -261,13 +262,27 @@ jobs:
             -DEQEMU_BUILD_ZLIB=ON `
             -DEQEMU_BUILD_CLIENT_FILES=ON
 
+      - name: Save configured dependencies
+        if: steps.dependencies.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            ${{ env.VCPKG_DOWNLOADS }}
+            ${{ github.workspace }}/vcpkg_archives
+          key: ${{ steps.dependencies.outputs.cache-primary-key }}
+
       - name: Build
         shell: pwsh
         run: cmake --build build --config Release --target ALL_BUILD -- /m
 
       - name: Test
         working-directory: build
-        run: ./bin/Release/tests.exe
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force logs, shared | Out-Null
+          Copy-Item ../utils/patches/*.conf .
+          '{"server":{"database":{"host":"127.0.0.1","db":"hs_test"}}}' | Set-Content eqemu_config.json
+          ./bin/Release/tests.exe
 
       - name: Build and test portable protocols
         if: always() && !cancelled()

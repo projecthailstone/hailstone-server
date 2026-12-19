@@ -13,6 +13,14 @@ say() { printf '\n== %s\n' "$*"; }
 
 [ -x /src/build/bin/world ] || { echo "no build: run hst-build first" >&2; exit 1; }
 
+case "$(uname -m)" in
+	x86_64) arch=amd64 ;;
+	aarch64|arm64) arch=arm64 ;;
+	*) echo "unsupported server architecture" >&2; exit 1 ;;
+esac
+spire="/downloads/spire/spire-linux-$arch"
+[ -f "$spire" ] || { echo "missing $spire for this container architecture" >&2; exit 1; }
+
 say "runtime layout"
 mkdir -p assets/patches assets/opcodes logs shared
 # --- hs-node bin (D5-4b): hs-node runs the server from bin/, so bin/ must have hs-node and zonehost. A bin link that
@@ -40,7 +48,7 @@ done
 ln -sfn quests/plugins plugins
 ln -sfn quests/lua_modules lua_modules
 [ -d maps/base ] || { mkdir -p maps && unzip -q -o /downloads/maps.zip -d maps; }
-install -m 755 /downloads/spire/spire-linux-amd64 spire
+install -m 755 "$spire" spire
 
 say "eqemu_config.json"
 if [ ! -f eqemu_config.json ]; then

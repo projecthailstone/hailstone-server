@@ -56,3 +56,25 @@ python3 utils/scripts/migration_lint.py --track all
 python3 utils/scripts/engine_ddl_lint.py
 python3 utils/scripts/struct_abi.py content-layout --check common/content_layout_hash.h
 ```
+
+### Windows supervision and runtime checks
+
+Build the server with the Visual Studio CMake generator for the target CPU.
+Install to a separate staging directory. The Windows build places a copy of
+the zone program at `zonehost.exe`. Zone threads inherit the executable's
+8 MiB stack reserve. Set the process paths in the node configuration to
+the installed binaries and provide native alternatives for external commands
+that normally invoke a shell script.
+
+On Windows, hs-node starts a suspended child, assigns it to a dedicated job
+and then resumes it. A private stop event requests shutdown on the child's
+main loop. A separate event reports progress. When the timeout expires, the
+supervisor ends the job. The node CLI uses the same local command files as
+Linux and checks for them every 250 ms. Use a full node restart to update
+the supervisor on Windows. In-place re-execution is Linux-specific.
+
+Run the worker and tick page tests alongside the protocol tests with CTest.
+Before using a new host for player data, exercise the complete server with a
+disposable database, including startup, watchdog recovery, zoning, reconnect,
+camp and shutdown. The Windows build still retains busy libuv loops until
+process exit. Monitor handle counts during repeated zone starts and stops.

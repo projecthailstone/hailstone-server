@@ -340,7 +340,7 @@ int main()
 	tests.add(new DbGrantsTest());
 	tests.add(new ContentReadsTest());
 	tests.add(new EventSummaryTest());
-		tests.run(*output, true);
+		return tests.run(*output, true) ? 0 : 1;
 	}
 	catch (std::exception &ex) {
 		LogError("Test Failure [{}]", ex.what());

@@ -46,8 +46,6 @@
 #include <string>
 #include <vector>
 
-#include <fcntl.h>
-#include <unistd.h>
 
 class HsNodeTest : public Test::Suite {
 public:
@@ -71,10 +69,14 @@ public:
 		TEST_ADD(HsNodeTest::LinkSpecTest);
 		TEST_ADD(HsNodeTest::RotateLogInPlaceTest);
 		TEST_ADD(HsNodeTest::FailedStartGivesBlockTest);
+#ifndef _WIN32
+		// These launch /bin/sh and verify Unix process groups, fd 3 and execve.
+		// Windows exercises its native job and event handles in tests/portable/windows_child.cpp.
 		TEST_ADD(HsNodeTest::ReexecKeepsChildrenTest);
 		TEST_ADD(HsNodeTest::WatchdogKillTest);
 		TEST_ADD(HsNodeTest::HostEntryTest);
 		TEST_ADD(HsNodeTest::GroupLeftoversTest);
+#endif
 	}
 
 	~HsNodeTest() override
@@ -629,10 +631,11 @@ private:
 	{
 		const auto  dir  = TempDir();
 		const auto  path = dir / "world.log";
-		const int   fd   = ::open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0644);
-		TEST_ASSERT(fd >= 0);
+		std::ofstream log(path, std::ios::binary | std::ios::app);
+		TEST_ASSERT(log.good());
 		const std::string old_text(2000, 'a');
-		TEST_ASSERT(::write(fd, old_text.data(), old_text.size()) == ssize_t(old_text.size()));
+		log << old_text << std::flush;
+		TEST_ASSERT(log.good());
 		std::string e;
 		TEST_ASSERT(!hs::node::RotateLogInPlace(path, 4096, "s1", e)); // not past the size
 		TEST_ASSERT(e.empty());
@@ -640,8 +643,9 @@ private:
 		TEST_ASSERT(e.empty());
 		TEST_ASSERT_EQUALS(old_text, ReadText(dir / "world.log.s1"));
 		TEST_ASSERT_EQUALS(uintmax_t(0), std::filesystem::file_size(path));
-		TEST_ASSERT(::write(fd, "new\n", 4) == 4);
-		::close(fd);
+		log << "new\n";
+		log.close();
+		TEST_ASSERT(log.good());
 		TEST_ASSERT_EQUALS(std::string("new\n"), ReadText(path)); // at the start, no hole before it
 		TEST_ASSERT(!hs::node::RotateLogInPlace(dir / "missing.log", 1, "s1", e));
 	}

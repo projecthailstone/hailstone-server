@@ -181,6 +181,10 @@ endforeach()
 add_executable(tests ${tests_sources} ${tests_headers})
 target_include_directories(tests PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 
+if(MSVC)
+	target_link_options(tests PRIVATE /STACK:8388608)
+endif()
+
 target_link_libraries(tests hs_control_lib hs_node_lib common cppunit lua luabind)
 # hs_node_test and leader_check_test run the hs-node binary beside the tests binary (its re-exec and watchdog
 # self-tests, leader-check without a DB)

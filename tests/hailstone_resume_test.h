@@ -196,8 +196,11 @@ private:
 				 "RULE_INT(Zone, ResumeRequestMinIntervalS, 30,"}) {
 			TEST_ASSERT(rules.find(r) != std::string::npos);
 		}
-		TEST_ASSERT_EQUALS(hs::resume::KeyFileBeside("hs-control/secret.key"), std::string("hs-control/resume.key"));
-		TEST_ASSERT_EQUALS(hs::resume::KeyFileBeside("/srv/keys/secret.key"), std::string("/srv/keys/resume.key"));
+		TEST_ASSERT(std::filesystem::path(hs::resume::KeyFileBeside("hs-control/secret.key")) == "hs-control/resume.key");
+		TEST_ASSERT(std::filesystem::path(hs::resume::KeyFileBeside("/srv/keys/secret.key")) == "/srv/keys/resume.key");
+#ifdef _WIN32
+		TEST_ASSERT(std::filesystem::path(hs::resume::KeyFileBeside(R"(D:\keys\secret.key)")) == "D:/keys/resume.key");
+#endif
 	}
 
 	void SizesTest()

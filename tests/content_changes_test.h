@@ -206,7 +206,7 @@ private:
 	{
 		using namespace hs::content::changes;
 		const auto& t   = Scripts();
-		const Escape esc = &ContentChangesTest::Esc;
+		const hs::content::changes::Escape esc = &ContentChangesTest::Esc;
 		RowValues   key{{"path", std::string("q'x.lua")}};
 		TEST_ASSERT_EQUALS(
 			SelectSql(t, key, esc, true),
@@ -876,7 +876,7 @@ private:
 		later["touched"]      = std::string("2026-12-12 00:00:00");
 		TEST_ASSERT(CanonicalJson(stored, t.server_maintained) == CanonicalJson(later, t.server_maintained));
 		// SQL from the installed columns: blobs read with LENGTH(), only descriptor columns written
-		const Escape esc = &ContentChangesTest::Esc;
+		const hs::content::changes::Escape esc = &ContentChangesTest::Esc;
 		TEST_ASSERT_EQUALS(
 			SelectSql(t, {{"id", std::string("7")}}, esc, false),
 			std::string("SELECT LENGTH(`blob_data`), `blob_data`, `id`, `title` FROM `tasks` WHERE `id` = '7'")

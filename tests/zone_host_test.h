@@ -218,6 +218,8 @@ private:
 			TEST_ASSERT_EQUALS(o.control, std::string("/tmp/h.ctl"));
 		}
 		{
+			Argv windows({R"(C:\server\bin\zonehost.exe)"});
+			TEST_ASSERT(IsHostCommandLine(windows.argc(), windows.argv()));
 			Argv a({"/server/bin/zonehost"}); // started as zonehost: host mode, so a missing --host is an error
 			TEST_ASSERT(IsHostCommandLine(a.argc(), a.argv()));
 			Options     o;

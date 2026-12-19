@@ -131,12 +131,20 @@ private:
 	void EnvWindowTest()
 	{
 		std::string note;
-		unsetenv(hs::peer::kWindowEnv);
+		auto set_window = [](const char* value) {
+#ifdef _WIN32
+			_putenv_s(hs::peer::kWindowEnv, value);
+#else
+			if (*value) setenv(hs::peer::kWindowEnv, value, 1);
+			else unsetenv(hs::peer::kWindowEnv);
+#endif
+		};
+		set_window("");
 		auto w = hs::peer::LocalWindow(&note);
 		TEST_ASSERT(note.empty());
 		TEST_ASSERT_EQUALS(w.servertalk, SERVERTALK_VERSION);
 
-		setenv(hs::peer::kWindowEnv, "4:3", 1);
+		set_window("4:3");
 		w = hs::peer::LocalWindow(&note);
 		TEST_ASSERT_EQUALS(w.servertalk, 4);
 		TEST_ASSERT_EQUALS(w.min_peer, 3);
@@ -146,11 +154,11 @@ private:
 		TEST_ASSERT_EQUALS(h.identity, std::string("UCS"));
 
 		note.clear();
-		setenv(hs::peer::kWindowEnv, "nonsense", 1);
+		set_window("nonsense");
 		w = hs::peer::LocalWindow(&note);
 		TEST_ASSERT_EQUALS(w.servertalk, SERVERTALK_VERSION);
 		TEST_ASSERT(note.find("not <servertalk>:<min_peer>") != std::string::npos);
-		unsetenv(hs::peer::kWindowEnv);
+		set_window("");
 	}
 
 	void EncodeDecodeTest()

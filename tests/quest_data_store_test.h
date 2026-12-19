@@ -16,7 +16,7 @@
 #include <random>
 #include <sstream>
 #include <string>
-#include <unistd.h>
+#include <uv.h>
 
 class QuestDataStoreTest : public Test::Suite {
 public:
@@ -506,7 +506,7 @@ private:
 		TempDir()
 		{
 			static int n = 0;
-			path = std::filesystem::temp_directory_path() / ("hs_quest_data_test_" + std::to_string(::getpid()) + "_" + std::to_string(++n));
+			path = std::filesystem::temp_directory_path() / ("hs_quest_data_test_" + std::to_string(::uv_os_getpid()) + "_" + std::to_string(++n));
 			std::filesystem::remove_all(path);
 			std::filesystem::create_directories(path);
 		}

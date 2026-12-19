@@ -272,7 +272,7 @@ private:
 		TEST_ASSERT(errors.empty() && warnings.empty());
 
 		// the publish writes updated_by beside the row (a server-maintained column a request cannot name)
-		const Escape esc = [](const std::string& s) { return s; };
+		const hs::content::changes::Escape esc = [](const std::string& s) { return s; };
 		const auto   sql = InsertSql(t, row("qol", "npc_level", "on"), {{"updated_by", "'hs-control:ann'"}}, esc);
 		TEST_ASSERT(sql.find("`updated_by`") != std::string::npos && sql.find("'hs-control:ann'") != std::string::npos);
 		RowValues from_request;

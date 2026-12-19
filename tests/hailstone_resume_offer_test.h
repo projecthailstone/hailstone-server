@@ -34,7 +34,7 @@
 #include <cstring>
 #include <filesystem>
 #include <string>
-#include <unistd.h>
+#include <uv.h>
 #include <vector>
 
 class HailstoneResumeOfferTest : public Test::Suite {
@@ -338,7 +338,7 @@ private:
 	void KeyReloadTest()
 	{
 		namespace hr = hs::resume;
-		const auto dir = std::filesystem::temp_directory_path() / ("hs_resume_offer_unit_" + std::to_string(getpid()));
+		const auto dir = std::filesystem::temp_directory_path() / ("hs_resume_offer_unit_" + std::to_string(uv_os_getpid()));
 		std::filesystem::create_directories(dir);
 		const std::string path = (dir / "resume.key").string();
 		hr::KeyRing       ring;
