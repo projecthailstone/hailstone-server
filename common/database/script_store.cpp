@@ -15,7 +15,11 @@
 #include "fmt/format.h"
 
 #include <algorithm>
+#ifdef _WIN32
+#include <process.h>
+#else
 #include <unistd.h>
+#endif
 #include <filesystem>
 #include <fstream>
 #include <cctype>
@@ -57,7 +61,12 @@ bool WriteFileAtomic(const fs::path& path, const std::string& body)
 	std::error_code ec;
 	fs::create_directories(path.parent_path(), ec);
 	// zones share the cache folder: write a private temporary file and rename it over the old one
-	const auto tmp = path.string() + fmt::format(".tmp{}", static_cast<unsigned long>(::getpid()));
+#ifdef _WIN32
+	const auto pid = ::_getpid();
+#else
+	const auto pid = ::getpid();
+#endif
+	const auto tmp = path.string() + fmt::format(".tmp{}", static_cast<unsigned long>(pid));
 	{
 		std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
 		if (!f) {

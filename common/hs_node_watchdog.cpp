@@ -49,9 +49,8 @@ bool                  g_running = false;
 
 uint64_t MonotonicMs()
 {
-	timespec ts{};
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return uint64_t(ts.tv_sec) * 1000 + uint64_t(ts.tv_nsec) / 1000000;
+	return std::chrono::duration_cast<std::chrono::milliseconds>(
+		std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
 // The feeder thread: one byte a second while the main loop has turned within g_stall_ms.

@@ -38,6 +38,8 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#else
+#include <windows.h>
 #endif
 
 namespace hs::content {
@@ -82,6 +84,22 @@ std::atomic<Registry*> g_instance{nullptr};
 // The manifest file's identity, so a cached mapping is not reused after world wrote the version again.
 std::string ManifestIdentity(const std::string& path)
 {
+#ifdef _WIN32
+	// The CRT stat has no usable inode and rounds the write time to seconds.
+	const auto file = CreateFileW(std::filesystem::path(path).c_str(), FILE_READ_ATTRIBUTES,
+		FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+	if (file == INVALID_HANDLE_VALUE) {
+		return {};
+	}
+	BY_HANDLE_FILE_INFORMATION info{};
+	const bool ok = GetFileInformationByHandle(file, &info);
+	CloseHandle(file);
+	if (!ok) {
+		return {};
+	}
+	return fmt::format("{}:{}:{}:{}:{}:{}:{}", info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow,
+		info.nFileSizeHigh, info.nFileSizeLow, info.ftLastWriteTime.dwHighDateTime, info.ftLastWriteTime.dwLowDateTime);
+#else
 	struct stat st{};
 	if (::stat(path.c_str(), &st) != 0) {
 		return {};
@@ -89,6 +107,7 @@ std::string ManifestIdentity(const std::string& path)
 	return std::to_string(static_cast<unsigned long long>(st.st_ino)) + ":" +
 		std::to_string(static_cast<long long>(st.st_size)) + ":" + std::to_string(static_cast<long long>(st.st_mtim.tv_sec)) +
 		"." + std::to_string(static_cast<long long>(st.st_mtim.tv_nsec));
+#endif
 }
 
 const char* KindPrefix(uint16 kind)

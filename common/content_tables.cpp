@@ -32,6 +32,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cstdlib>
 #include <deque>
@@ -523,27 +524,16 @@ std::string CheckValue(const ColumnInfo& c, const std::optional<std::string>& v)
 		if (digits.size() > 20) {
 			return fmt::format("{} is out of range", s);
 		}
-		unsigned __int128 n = 0;
-		for (const char ch : digits) {
-			n = n * 10 + static_cast<unsigned>(ch - '0');
+		if (c.is_unsigned && neg && !zero) {
+			return fmt::format("{} is below 0", s);
 		}
-		if (c.is_unsigned) {
-			const unsigned __int128 max = (static_cast<unsigned __int128>(1) << bits) - 1;
-			if (neg && !zero) {
-				return fmt::format("{} is below 0", s);
-			}
-			if (n > max) {
-				return fmt::format("{} is above {}", s, static_cast<uint64_t>(max));
-			}
-		}
-		else {
-			const unsigned __int128 max = (static_cast<unsigned __int128>(1) << (bits - 1)) - 1;
-			if (!neg && n > max) {
-				return fmt::format("{} is above {}", s, static_cast<uint64_t>(max));
-			}
-			if (neg && n > max + 1) {
-				return fmt::format("{} is below -{}", s, static_cast<uint64_t>(max + 1));
-			}
+		// A 20-digit string can exceed UINT64_MAX. Preserve the column-specific error on overflow.
+		const uint64_t max = UINT64_MAX >> (64 - bits + (c.is_unsigned ? 0 : 1));
+		const uint64_t limit = max + (neg && !c.is_unsigned ? 1 : 0);
+		uint64_t n = 0;
+		const auto parsed = std::from_chars(digits.data(), digits.data() + digits.size(), n);
+		if (parsed.ec != std::errc{} || n > limit) {
+			return neg ? fmt::format("{} is below -{}", s, limit) : fmt::format("{} is above {}", s, limit);
 		}
 		return {};
 	}

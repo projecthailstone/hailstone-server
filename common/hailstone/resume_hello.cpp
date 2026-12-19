@@ -25,7 +25,11 @@
 #include "fmt/format.h"
 
 #include <algorithm>
+#ifdef _WIN32
+#include <winsock2.h>
+#else
 #include <arpa/inet.h>
+#endif
 #include <cstring>
 
 // The resume hello's checks (docs/server/client-resume.md 5.4; slice C5-4a). See resume_hello.h.

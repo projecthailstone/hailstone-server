@@ -21,6 +21,7 @@
 
 #include <atomic>
 
+#ifdef __linux__
 #include <pthread.h>
 #include <sys/eventfd.h>
 #include <unistd.h>
@@ -29,6 +30,7 @@
 // in opaque loop storage. Its platform cleanup releases them without walking
 // the stale handle queue. Recheck this internal entry point on libuv upgrades.
 extern "C" void uv__platform_loop_delete(uv_loop_t *);
+#endif
 
 namespace EQ {
 
@@ -37,6 +39,7 @@ std::atomic<DispatchGate> s_dispatch_gate{nullptr};
 std::atomic<int>          s_kept_loops{0}; // loops destroyed with handles still open (~EventLoop)
 std::atomic<int>          s_late_closed{0}; // of those, whose fds were closed at the thread's end (FinishKeptLoop)
 
+#ifdef __linux__
 void CloseFd(int &fd)
 {
 	if (fd >= 0) {
@@ -93,6 +96,7 @@ pthread_key_t KeptLoopKey()
 	}();
 	return key;
 }
+#endif
 } // namespace
 
 void SetDispatchGate(DispatchGate gate)
@@ -131,7 +135,12 @@ EventLoop::~EventLoop()
 		s_kept_loops.fetch_add(1, std::memory_order_relaxed);
 		// still referenced by open handles: kept until the process ends; its fds are closed at the thread's very end
 		// (FinishKeptLoop; never for the main thread, whose keys are not destroyed at exit)
+		#ifdef __linux__
 		pthread_setspecific(KeptLoopKey(), m_loop.release());
+#else
+		// A pending callback can still reference the loop. Only Linux supports the late fd cleanup above.
+		(void)m_loop.release();
+#endif
 	}
 }
 
