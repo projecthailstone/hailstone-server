@@ -173,12 +173,11 @@ namespace Test
 
 			_suite.setup();
 			Time start(Time::current());
-			// FIXME Also feedback exception to user
 			try
 			{
 				(_suite.*data._func)();
 			} catch (...) {
-				_suite._result = _suite._success = false;
+				_suite.assertment(Source(__FILE__, __LINE__, "Unhandled exception in test case"));
 			}
 			Time end(Time::current());
 			_suite.tear_down();

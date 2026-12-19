@@ -957,8 +957,9 @@ private:
 		const auto run = (dir / "run").string();
 		std::filesystem::create_directories(dir);
 		TEST_ASSERT(WriteFencedMarker(run, "world-a", line)); // makes run/
-		std::ifstream f(run + "/world-a.fenced");
+		std::ifstream f(run + "/world-a.fenced", std::ios::binary);
 		std::string   back((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+		f.close(); // release the Windows file handle before removing the test directory
 		TEST_ASSERT_EQUALS(back, line);
 		TEST_ASSERT(!WriteFencedMarker((dir / "missing" / "deeper").string(), "x", line));
 		std::filesystem::remove_all(dir);
