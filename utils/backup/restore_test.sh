@@ -321,6 +321,10 @@ pick_dump() {
 	if [ -n "$dump_name" ]; then
 		[ -f "$src/dumps/$dump_name/MANIFEST.json" ] || fail dump "no dump $dump_name in $src/dumps"
 		dump=$dump_name
+		# A dump has no undo log. A target before the last file completed cannot be reconstructed.
+		jq -e --arg target "$t_iso" '(.ended | fromdateiso8601) <= ($target | fromdateiso8601)' \
+			"$src/dumps/$dump/MANIFEST.json" >/dev/null 2>&1 ||
+			fail dump "$dump must have a valid end time at or before $t_iso. Choose an older dump or a later --to."
 	else
 		dump=$(hsb_dump_pick "$src/dumps" "$t_iso") ||
 			fail dump "no dump in $src/dumps ended at or before $t_iso with the binary log on"
@@ -355,10 +359,10 @@ m=$d/MANIFEST.json
 jq -e . "$m" >/dev/null 2>&1 || fail dump "$dump: MANIFEST.json does not read"
 [ "$(jq -r '.log_bin' "$m")" = true ] || fail dump "$dump was taken with the binary log off: no position to replay from"
 (cd "$d" && sha256sum -c --quiet SHA256SUMS >"$work/sums.out" 2>&1) || fail dump "$dump: SHA256SUMS does not match: $(head -c 300 "$work/sums.out")"
-mapfile -t files < <(jq -r '.files | keys_unsorted[]' "$m")
+# Content must exist before MariaDB creates the player's compatibility views.
+# Each file still replays from its own GTID, independent of this load order.
+mapfile -t files < <(jq -r '.files | keys | sort_by(. != "content.sql.zst", . != "player.sql.zst")[]' "$m")
 [ "${#files[@]}" -gt 0 ] || fail dump "$dump: no files in MANIFEST.json"
-# player first: it was taken first, and every later position is after its own
-mapfile -t files < <(printf '%s\n' "${files[@]}" | awk '$0 == "player.sql.zst" { print; next } { rest[++n] = $0 } END { for (i = 1; i <= n; i++) print rest[i] }')
 for f in "${files[@]}"; do
 	[[ "$f" =~ ^[a-z]+\.sql\.zst$ ]] || fail dump "$dump: odd file name [$f] in MANIFEST.json"
 	[ -f "$d/$f" ] || fail dump "$dump: $f is missing"
@@ -590,6 +594,14 @@ live_tables=$(hsb_mariadb --batch --skip-column-names -e "$tables_sql AND CREATE
 required="$PLAYER_SCHEMA.account"
 for t in $CHECKSUM_TABLES $RESTORE_COUNT_TABLES; do required="$required $PLAYER_SCHEMA.$t"; done
 required="$required $LOGS_SCHEMA.hs_audit_log"
+# For historical restores use the schema recorded at dump time, even after a rollback.
+if jq -e '.files | has("content.sql.zst")' "$m" >/dev/null; then
+	content=$(jq -r '.files."content.sql.zst".schemas[0] // ""' "$m")
+	hsb_is_name "$content" || fail tables "invalid content schema in MANIFEST.json"
+	required="$required $content.items"
+elif [ "$recorded" = true ] && [ "$CONTENT_SCHEMA" != "$PLAYER_SCHEMA" ] && [ "$CONTENT_SCHEMA" != "$LOGS_SCHEMA" ]; then
+	fail tables "the current split requires content.sql.zst"
+fi
 missing=""
 for t in $required $([ "$live_ok" = 1 ] && echo "$live_tables"); do
 	grep -qxF "$t" <<<"$restored_tables" || missing="$missing $t"

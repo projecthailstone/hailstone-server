@@ -96,6 +96,18 @@ server=$(hsb_mariadb --batch --skip-column-names -e 'SELECT @@version, @@log_bin
 server_version=${server%%$'\t'*}
 log_bin=${server##*$'\t'}
 
+# A player dump includes compatibility views, never the rows behind them. Detect an old
+# backup.conf after the split before publishing a dump with no item definitions.
+if [ "$CONTENT_SCHEMA" = "$PLAYER_SCHEMA" ]; then
+	content_check="SELECT COUNT(*) = 0 FROM information_schema.TABLES
+		WHERE TABLE_SCHEMA='$PLAYER_SCHEMA' AND TABLE_NAME='items' AND TABLE_TYPE='VIEW'"
+else
+	content_check="SELECT COUNT(*) = 1 FROM information_schema.TABLES
+		WHERE TABLE_SCHEMA='$CONTENT_SCHEMA' AND TABLE_NAME='items' AND TABLE_TYPE='BASE TABLE'"
+fi
+content_ok=$(hsb_mariadb --batch --skip-column-names -e "$content_check") || fail "cannot check content placement"
+[ "$content_ok" = 1 ] || fail "check CONTENT_SCHEMA and backup grants: $CONTENT_SCHEMA.items must be a base table"
+
 # every dump carries its position: --master-data needs the binary log (before D5-9's restart it is off)
 position=()
 if [ "$log_bin" = 1 ]; then

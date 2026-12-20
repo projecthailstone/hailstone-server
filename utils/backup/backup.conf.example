@@ -15,8 +15,10 @@ DB_HOST=hailstorm-db
 DB_PORT=3306
 DB_DEFAULTS_FILE=/etc/hs-backup/secrets/db.cnf
 
-# The schemas (hailstorm.json database.*; databases.md). Content shares the player schema today, so the player dump
-# carries it; a content schema of its own gets content.sql.zst. RUNTIME_SCHEMA empty: no runtime schema of its own.
+# Set CONTENT_SCHEMA=peq_content when splitting content, even if player has compatibility views.
+# Grant the backup account access to the new schema. Take a fresh dump after the split.
+# Restore content.sql.zst before player.sql.zst so player views resolve.
+# Leave CONTENT_SCHEMA=peq only while content shares player. An empty RUNTIME_SCHEMA disables its separate dump.
 PLAYER_SCHEMA=peq
 LOGS_SCHEMA=peq_logs
 CONTENT_SCHEMA=peq

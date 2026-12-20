@@ -10,7 +10,7 @@ database**, even if it changes all the time. That keeps trades, loot, bazaar sal
 | Runtime | `respawn_times`, `spawn_condition_values`, `spawn2_disabled`, `merchantlist_temp`, `zone_state_spawns`, `instance_list`, `instance_list_player`, `dynamic_zones`, `dynamic_zone_members`, `dynamic_zone_lockouts`, global, zone and NPC data buckets (`runtime_data_buckets`), add-on `hs.state` (`hailstone_addon_state`), hs-control's sessions (`hs_admin_sessions`), the zone hosts and placement (`hs_zone_hosts`, `hs_zone_placement`, written by hs-control; [zone-hosts.md](zone-hosts.md) 6.4), the reload history (`hs_reload_generations`, written by world; [hot-patch-ops.md](hot-patch-ops.md) 9.3) | spawns reset, merchants restock, instances close |
 | Logs | the `player_event_*` tables, `petitions`, `bugs`, `bug_reports`, `reports`, the audit log (`hs_audit_log`, sealed by hs-control; [management.md](management.md)), the per-day player event summaries (`hs_event_summaries`, kept for good; [hot-patch-ops.md](hot-patch-ops.md) 12.10), every start and exit of an hs-node process (`hs_process_events`, written by hs-control; [zone-hosts.md](zone-hosts.md) 6.4), zone crash history (`hs_zone_incidents`, [zone-state.md](zone-state.md) 11.3) | history and recorded crash counts lost |
 
-The list lives in code: `common/database/db_roles.{h,cpp}`. Two tables are placed differently from the plan:
+The Runtime and Logs lists live in `common/database/db_roles.cpp`. Content uses the [separate inventory](#moving-content-out-of-player). Two tables are placed differently from the plan:
 
 - `zone_flags` stays Player, because it holds a character's zone access and losing it loses progress.
 - Data buckets are split by scope, below.
@@ -69,8 +69,8 @@ Add-on `hs.state` is saved per zone and instance version, so `hailstone_addon_st
 ## Today: four schemas on one server
 
 The runtime and logs tables move into their own schemas (for example `peq_runtime` and `peq_logs`) on the same
-MariaDB server. Every process still uses one connection. A query may therefore still join tables of different roles,
-and a transaction may still span them.
+MariaDB server. Content can share Player or use its own schema and connection. A transaction can span schemas
+on the **same connection**. A commit on the Player connection does not commit a separate Content transaction.
 
 A query doesn't need to know where a table lives. When the server is split, every query passes through
 `hs::db::QualifyTables` in `DBcore` and in prepared statements. It rewrites each bare name of a runtime or logs table
@@ -87,7 +87,7 @@ Later, the runtime and logs schemas can move to their own MariaDB instances for 
 `innodb_flush_log_at_trx_commit=2` for runtime). Before that, queries that join across roles have to be split up.
 `world database:split` on a test server shows which ones exist.
 
-## Splitting a server
+## Splitting Runtime and Logs
 
 1. **Grant access.** The game's database user needs rights on the new schemas. A database administrator runs:
 
@@ -126,3 +126,55 @@ restart.
 
 **Backups.** Back up each schema on its own schedule. A player-schema dump no longer contains the runtime and logs
 tables.
+
+## Moving Content out of Player
+
+Use this procedure for MariaDB 11.8 with all roles on one server. The Runtime and Logs split above leaves
+Content in Player. Check both the active configuration and `information_schema.tables` before planning a move.
+Count `BASE TABLE` separately from `VIEW`. An empty Content host in `eqemu_config.json` selects Player.
+
+[content_split.py](../../utils/db/content_split.py) emits SQL for the installed subset of
+`DatabaseSchema::GetContentTables()`, static mercenary definitions, the extra tables in `ReaderTables()` and
+the two find and alert tables in the custom Content migration. The inventory excludes mutable mercenaries,
+character flags, currency, inventory, object contents, runtime buckets and audit records. Review any custom
+tables independently. The tool reads this checkout's C++ lists, so use the source matching the release.
+
+1. Rehearse on an isolated restore. Check for active players, stop game and management writers and pause backup
+   jobs. Save the configuration, grants and a verified dump of all schemas. Keep the original manifest and both
+   SQL files privately with that dump. For example, with a local administrator client and the example schema names,
+
+   ```sh
+   umask 077
+   mariadb -NB -e "SELECT table_name FROM information_schema.tables WHERE table_schema='peq' AND table_type='BASE TABLE' ORDER BY table_name" > player.tables
+   python3 utils/db/content_split.py apply peq peq_content player.tables > apply.sql
+   python3 utils/db/content_split.py undo peq peq_content player.tables > undo.sql
+   ```
+
+2. Check the generated table list, foreign keys and triggers. Create an empty `peq_content` using Player's
+   character set and collation. Record checksums for every base table. Run `mariadb < apply.sql` without
+   `--force`. A single multi-table rename moves the InnoDB tables. Separate DDL statements create updatable
+   `ALGORITHM=MERGE SQL SECURITY INVOKER` views under the old names. These support legacy joins and Spire
+   without duplicating data. The whole script is **not** one transaction. Keep writers stopped if it fails.
+3. Give the existing game and migration principals the corresponding privileges on Content. Give the backup
+   principal the same dump permissions as on Player. Reissue the optional reader's table-specific SELECT grants
+   on Content. Verify a read of Content succeeds and reads of the **qualified** Player account and character
+   tables are refused. Leave Logs audit permissions unchanged.
+4. In the private `eqemu_config.json`, copy `server.database` connection fields to `server.content_database`
+   with the same host, port and game credentials and set its `db` to `peq_content`. The host must be present.
+   Set `CONTENT_SCHEMA=peq_content` in the backup configuration and install the updated backup scripts.
+   Compare all base-table checksums by original table name. Confirm one updatable invoker view per moved table
+   and that the quest foreign keys still reference Content.
+5. Start the backup service and server. Run `world database:engine-ddl`, verify both zone hosts and the dashboard,
+   and test login, inventory, zoning and camp. Take and restore a new dump immediately. Load `content.sql.zst`
+   before `player.sql.zst` so the views resolve. When testing a named dump, specify a UTC
+   `--to` after the last file completed. The default target is ten minutes ago. Use each dump file's own GTID for replay. Keep recovery points
+   on each side of the rename. Avoid replaying the cross-schema DDL from a pre-split dump.
+
+Run Content DDL on the direct Content connection. MariaDB freezes the column list of a view at creation.
+Refresh the corresponding Player view after changing a table's columns and include a view for new tables used
+by mixed queries. Never run a table replacement or truncate against a compatibility view.
+
+**Rollback** requires stopped writers. If the rename did not happen, leave Player in place. Otherwise check for
+new tables or modified views and review the saved inverse SQL. Run `mariadb < undo.sql` to remove the compatibility
+views and move the current tables back. Restore the saved configuration and grants, verify the base tables and
+restart. Take another backup. Do not replace newer player progress with the pre-cutover dump.
