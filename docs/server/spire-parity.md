@@ -5837,3 +5837,9 @@ Still open:
   four on one server and has to be split before any role moves to its own server (databases.md). Mercenary and spell
   reference reads also go through the Player connection's compatibility views instead of the Content connection.
 - None of these fixes has been tried with a live client or a second zone host.
+
+A run with the headless client then found that two actions reported `Applied` without taking effect, and changed them:
+
+- Kill sent only `OP_GMKill`, which leaves the character alive on the server. It now runs the ordinary death path, as
+  `#kill` does, and reports a refusal. This replaces the earlier `Client::GMKill()` behavior described above.
+- Teleport and summon used `GMMove`, and the character stayed where it was. They now use `MovePC`, as `#goto` does.

@@ -5658,8 +5658,16 @@ void WorldServer::HandleCluster(const EQ::Net::Packet &p)
 			hs::save::FinalScope unit(database, "player.action", c->CharacterID(), hs::UnitsOn());
 			if (action == "kick") c->Kick("Removed by a game administrator");
 			else if (action == "heal") c->RestoreHealth();
-			else if (action == "kill") c->GMKill();
-			else if (action == "teleport" || action == "summon") c->GMMove(teleport_x, teleport_y, teleport_z, c->GetHeading(), false);
+			else if (action == "kill") {
+				// A real death, as #kill: GMKill only tells the client to draw itself dead. A quest may refuse it.
+				if (!c->Death(c, 0, SPELL_UNKNOWN, EQ::skills::SkillHandtoHand)) {
+					ok = false;
+					result_message = "The character could not be killed: already dead, still loading or prevented by a quest.";
+				}
+			}
+			// As #goto: MovePC has the client make the move and confirm it, where GMMove left a player where they were.
+			else if (action == "teleport" || action == "summon")
+				c->MovePC(zone->GetZoneID(), zone->GetInstanceID(), teleport_x, teleport_y, teleport_z, c->GetHeading());
 			else if (action == "move_item") {
 				// Public slots (equipment, carried, cursor, 251-350 bag children) map to EQEmu's native slots.
 				const int16 native_from_slot = static_cast<int16>(hs::live::PlayerInventoryNativeSlot(from_slot));

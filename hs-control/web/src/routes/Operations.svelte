@@ -121,7 +121,7 @@
 		const confirmation = (action === 'teleport' || action === 'summon') && position
 			? `${action === 'summon' ? 'Summon' : 'Teleport'} ${row.name} (#${row.id}) within its current zone to X ${position.x}, Y ${position.y}, Z ${position.z}? Its current heading will be preserved.`
 			: action === 'kill'
-				? `Send the normal GM kill action to ${row.name} (#${row.id})?`
+				? `Kill ${row.name} (#${row.id})? This is a real death, which can leave a corpse and cost experience.`
 			: action === 'ban'
 				? `Permanently ban ${row.name} (#${row.id}) for: ${reason}? This blocks future logins and disconnects the current session.`
 			: action + ' ' + row.name + ' (#' + row.id + ')?';
