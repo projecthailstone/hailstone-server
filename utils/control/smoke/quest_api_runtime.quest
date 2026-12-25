@@ -1,0 +1,8 @@
+wait 3
+say hsreference
+wait 3
+expect-chat HSPLAYER OK
+hail FIXTURENPC
+wait 3
+expect-chat HSNPC OK
+camp

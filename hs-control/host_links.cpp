@@ -55,6 +55,9 @@ HostLinks::HostLinks(ControlListener& listener, uint64_t request_timeout_ms)
 HostLinks::~HostLinks()
 {
 	m_timer.reset();
+	m_on_event = {};
+	m_ready = {};
+	m_listener.RemoveIdentity(hh::kIdentity);
 }
 
 // --- pure parts ---

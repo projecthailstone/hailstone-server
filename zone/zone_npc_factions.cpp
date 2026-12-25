@@ -81,7 +81,9 @@ void Zone::LoadNPCFactions(const std::vector<uint32> &npc_faction_ids)
 		m_npc_factions.emplace_back(e);
 
 		for (const auto& f : npc_faction_entries) {
-			m_npc_faction_entries.emplace_back(f);
+			if (f.npc_faction_id == e.id) {
+				m_npc_faction_entries.emplace_back(f);
+			}
 		}
 	}
 

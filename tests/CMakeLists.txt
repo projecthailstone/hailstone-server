@@ -56,6 +56,7 @@ set(tests_headers
 	world_container_test.h
 	script_store_test.h
 	server_management_test.h
+	barter_protocol_test.h
 	quest_data_store_test.h
 	quest_data_edit_test.h
 	event_bus_test.h
@@ -193,6 +194,42 @@ if(TARGET hs-node)
 endif()
 target_compile_definitions(tests PRIVATE LUA_EQEMU HS_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures" HS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
+# A focused zone-host suite for builds where compiling the monolithic tests/main.cpp is too memory intensive.
+add_executable(zone_host_cluster_test
+	zone_host_cluster_test_main.cpp
+	../zone/zone_thread.cpp
+	../zone/zone_thread_runner.cpp
+	../zone/zone_host.cpp
+	../zone/zone_host_cluster.cpp
+)
+target_link_libraries(zone_host_cluster_test common cppunit)
+target_compile_definitions(zone_host_cluster_test PRIVATE HS_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures" HS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+
+# Focused protocol and World boot-retry coverage for the per-run boot identity.
+add_executable(zone_host_boot_token_test zone_host_boot_token_test_main.cpp)
+target_link_libraries(zone_host_boot_token_test common cppunit)
+
+# Keep the protocol suite independently buildable when the monolithic runner's dependency scan is stale or expensive.
+add_executable(hs_control_protocol_test hs_control_protocol_test_main.cpp)
+target_link_libraries(hs_control_protocol_test common cppunit)
+
+add_executable(hs_control_routes_test hs_control_routes_test_main.cpp)
+target_link_libraries(hs_control_routes_test hs_control_lib common cppunit)
+target_compile_definitions(hs_control_routes_test PRIVATE HS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+
+add_executable(crash_webhook_destination_test crash_webhook_destination_test_main.cpp crash_webhook_destination_test.h)
+target_link_libraries(crash_webhook_destination_test hs_control_lib common cppunit)
+
+add_executable(hs_control_ws_test hs_control_ws_test_main.cpp)
+target_link_libraries(hs_control_ws_test hs_control_lib common cppunit)
+target_compile_definitions(hs_control_ws_test PRIVATE HS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+
+add_executable(live_command_limits_test live_command_limits_test.cpp)
+target_link_libraries(live_command_limits_test common)
+
+add_executable(inventory_lore_test inventory_lore_test.cpp)
+target_link_libraries(inventory_lore_test common)
+
 install(TARGETS tests RUNTIME DESTINATION ${CMAKE_INSTALL_PREFIX}/bin)
 
 # The S5-8 refusal report over a quest folder (docs/server/zone-state.md 16.7; utils/zone_state/lua_refusal_report.py)
@@ -223,3 +260,46 @@ endif()
 
 set(EXECUTABLE_OUTPUT_PATH ${PROJECT_BINARY_DIR}/bin)
 set_property(TARGET tests PROPERTY FOLDER executables/tests)
+
+# Scheduler tests use a simulated clock and a disposable process, never a live cluster.
+foreach(check stack_key mercenary_copy restart_calendar restarts restart_api definitions_api world_lock_api player_inspect_api live_positions_delta node_summary host_metrics source_status)
+	add_executable(${check}_test ${check}_test.cpp)
+	target_link_libraries(${check}_test hs_control_lib hs_node_lib common)
+	add_dependencies(tests ${check}_test)
+endforeach()
+
+# Explicitly built and run against an empty, isolated fixture only.
+add_executable(definitions_db_test EXCLUDE_FROM_ALL definitions_db_test.cpp event_etl_db_test.cpp flag_references_db_test.cpp)
+target_link_libraries(definitions_db_test hs_control_lib hs_node_lib common)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+	add_executable(node_links_mixed_protocol_test node_links_mixed_protocol_test.cpp)
+	target_link_libraries(node_links_mixed_protocol_test hs_control_lib common)
+	add_dependencies(tests node_links_mixed_protocol_test)
+
+	add_executable(crash_report_test crash_report_test.cpp)
+	target_link_libraries(crash_report_test common)
+	add_dependencies(tests crash_report_test)
+
+	add_executable(crash_alert_watcher_test crash_alert_watcher_test.cpp)
+	target_link_libraries(crash_alert_watcher_test hs_control_lib common)
+	target_link_options(crash_alert_watcher_test PRIVATE -Wl,--wrap=posix_spawnp)
+	add_dependencies(tests crash_alert_watcher_test)
+
+	add_executable(stack_transport_test stack_transport_test.cpp)
+	target_link_libraries(stack_transport_test common)
+	add_dependencies(tests stack_transport_test)
+
+	add_executable(source_builder_test source_builder_test.cpp)
+	target_link_libraries(source_builder_test hs_control_lib hs_node_lib common)
+	add_dependencies(tests source_builder_test)
+
+	if(UNIX)
+		add_executable(backup_export_test backup_export_test.cpp)
+		target_link_libraries(backup_export_test hs_control_lib common)
+		add_dependencies(tests backup_export_test)
+	endif()
+endif()
+
+add_executable(raycast_mesh_export_test raycast_mesh_export_test.cpp ../zone/raycast_mesh.cpp)
+target_link_libraries(raycast_mesh_export_test common)

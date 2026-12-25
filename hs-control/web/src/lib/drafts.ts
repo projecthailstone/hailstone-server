@@ -6,6 +6,14 @@ import { decide, type Who } from './review';
 
 export const DRAFT_KEY = 'hs-control.draft';
 
+// The controller allows 20 requests per second per session. Leave room for
+// status and session traffic while a multi-row preview or draft is in flight.
+export function paceBatch(index: number): Promise<void> {
+	return index > 0 && index % 4 === 0
+		? new Promise(resolve => setTimeout(resolve, 300))
+		: Promise.resolve();
+}
+
 /** The change sets this caller can add rows to: drafts, rejected and failed ones it may edit. */
 export function openDrafts(items: ChangeSet[], who: Who): ChangeSet[] {
 	return items.filter(

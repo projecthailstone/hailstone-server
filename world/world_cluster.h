@@ -43,6 +43,7 @@
 
 #include <functional>
 #include <map>
+#include <vector>
 
 class ServerPacket;
 class ZoneServer;
@@ -73,6 +74,11 @@ void Handover(const nlohmann::json& body, Reply reply);
 // C5-8 (client-resume.md 18): each connected zone server's last resume.metrics report, for hs-control's
 // resume.metrics: {"at": <unix now>, "zones": [{"zone_server_id", "received", ...the report}]}, by zone server id.
 nlohmann::json ResumeMetricsJson();
+
+// Tracks HS Control's numbered Rules/Logs reload until each capable zone replies or its result becomes unknown.
+bool TrackReloadDispatch(uint64_t generation, uint32_t type, bool world_succeeded,
+	                     const std::vector<uint32_t>& reporting_peers, const std::vector<uint32_t>& untracked_peers);
+nlohmann::json ReloadStatusJson(uint64_t generation);
 
 // The resyncs received since this world leads, by zone server id (W5-4b).
 const std::map<uint32, hs::cluster::ZoneResync>& Resyncs();

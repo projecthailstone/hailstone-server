@@ -29,6 +29,7 @@
 #include <chrono>
 #include <cstring>
 #include <filesystem>
+#include <string_view>
 
 #ifndef _WIN32
 #include <fcntl.h>
@@ -537,6 +538,39 @@ std::string Repo::Head() const
 {
 	const auto r = Run(m_dir, {"rev-parse", "--verify", "-q", "HEAD"}, 15000, 4096);
 	return r.ok() ? Trim(r.out) : std::string();
+}
+
+WorkingTreeStatus Repo::WorkingTree() const
+{
+	WorkingTreeStatus status;
+	if (!IsRepository()) return status;
+
+	const auto head = Run(m_dir, {"rev-parse", "--verify", "HEAD"}, 5000, 128);
+	if (!head.ok()) return status;
+	const auto sha = Trim(head.out);
+	if (sha.size() != 40 || sha.find_first_not_of("0123456789abcdef") != std::string::npos) return status;
+
+	const auto branch = Run(m_dir, {"symbolic-ref", "--quiet", "HEAD"}, 5000, 512);
+	if (branch.ok()) {
+		const auto ref = Trim(branch.out);
+		constexpr std::string_view prefix = "refs/heads/";
+		if (ref.rfind(prefix, 0) != 0) return status;
+		status.branch = ref.substr(prefix.size());
+		if (status.branch.empty() || status.branch.size() > 255 ||
+		    status.branch.find_first_of("\r\n\0", 0, 3) != std::string::npos) return {};
+	} else if (branch.exit == 1 && branch.spawn_error.empty() && !branch.timed_out && !branch.truncated) {
+		status.detached = true;
+	} else {
+		return status;
+	}
+
+	const auto dirty = Run(m_dir, {"-c", "core.fsmonitor=false", "status", "--porcelain=v1", "--untracked-files=normal"},
+	                       10000, 1u << 20);
+	if (!dirty.ok()) return {};
+	status.sha = sha;
+	status.dirty = !dirty.out.empty();
+	status.available = true;
+	return status;
 }
 
 CommitResult Repo::CommitLocked(const CommitInfo& info, bool allow_empty)

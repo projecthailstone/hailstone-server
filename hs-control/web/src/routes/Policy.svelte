@@ -24,12 +24,17 @@
 	// the change set shown: the address's, else the current draft
 	const shown = $derived(query.changeset ? Number(query.changeset) : app.draft);
 
+	let request = 0;
 	async function load() {
+		const current = ++request;
+		const target = shown;
 		try {
-			p = await api.policy(shown ?? undefined);
+			const result = await api.policy(target ?? undefined);
+			if (request !== current || target !== shown) return;
+			p = result;
 			error = '';
 		} catch (e) {
-			error = errorText(e);
+			if (request === current && target === shown) error = errorText(e);
 		}
 	}
 
@@ -55,8 +60,8 @@
 				if (!query.changeset) setDraft(n);
 			});
 			warnings = r.answer.warnings ?? [];
-			message = `${done} change set #${r.id}${r.created ? ' (a new draft)' : ''}.`;
 			await load();
+			message = `${done} change set #${r.id}${r.created ? ' (a new draft)' : ''}.`;
 			return true;
 		} catch (e) {
 			error = errorText(e);

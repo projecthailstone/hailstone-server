@@ -83,17 +83,24 @@ enum class Live {
 	SpawnGroups, // the spawn group ids in `id_column` are re-read: the next respawn uses them
 	Spawn2,      // spawn points: a repop of their zones when the publish asks for it, else the zone's next boot
 	Reload,      // a content reload type (`reload_type`, a ServerReload::Type) in every zone
+	ZoneBoot,    // loaded once when a zone thread starts
+	OnDemand,    // queried from the content database on use, no reload
 	Document,    // a document descriptor: its own domain handler journals it (quest-data.md Q9: hs_quest)
 };
-const char* LiveName(Live l); // "scripts", "feed", "npc_types", "npc_tint", "spawn_groups", "spawn2", "reload", "document"
+const char* LiveName(Live l); // "scripts", "feed", "npc_types", "npc_tint", "spawn_groups", "spawn2", "reload", "zone_boot", "on_demand", "document"
 
-// A column that names a row of another table: after a publish that row must exist (management.md "Validation
-// before the registry"), and a deleted row must not be left named.
+// A column (or composite column tuple) that names a row of another table: after a publish that row must exist
+// (management.md "Validation before the registry"), and a deleted row must not be left named.
 struct Reference {
-	std::string column;              // in this table
-	std::string table;               // the table referred to
-	std::string target;              // its column
-	bool        zero_is_none = true; // 0 names nothing (NULL and empty always name nothing)
+	std::string              column;              // in this table (single-column reference)
+	std::string              table;               // the table referred to
+	std::string              target;              // its column (single-column reference)
+	bool                     zero_is_none   = true; // 0 names nothing (NULL and empty always name nothing)
+	char                     list_separator = '\0'; // nonzero: the column contains separator-delimited target IDs
+	std::vector<std::string> columns;             // composite reference: columns in this table
+	std::vector<std::string> targets;             // composite reference: matching columns in `table`
+
+	bool IsComposite() const { return !columns.empty() || !targets.empty(); }
 };
 
 // One column as information_schema describes it.
@@ -313,30 +320,56 @@ bool WriteChange(DBcore& db, const TableInfo& t, const RowChange& c, const std::
 // ---- References ----
 
 // One reference to check after a publish's writes (inside its transaction, so rows the same change set adds or
-// removes count). Not an orphan: a row of `table` whose `column` is `value` must exist. An orphan: no row of `table`
-// may still have `column` = `value` (`from_*` name the deleted row).
+// removes count). Not an orphan: a row of `table` whose `column` is `value` (or composite `columns` match `values`)
+// must exist. An orphan: no row of `table` may still match (`from_*` name the deleted row).
 struct RefCheck {
-	std::string table, column, value;
-	std::string from_table, from_column, from_key;
-	bool        orphan    = false;
-	bool        unchanged = false; // the referring value was in the row before this change: a missing target warns
+	std::string              table, column, value;
+	std::vector<std::string> columns, values;       // composite check: target columns and values (empty for single-column)
+	std::string              from_table, from_column, from_key;
+	std::vector<std::string> from_columns;          // composite check: referring columns (or deleted row's target columns)
+	bool                     orphan         = false;
+	bool                     unchanged      = false; // the referring value was in the row before this change: a missing target warns
+	bool                     partial        = false; // composite reference had only part of its key populated
+	char                     list_separator = '\0';
+
+	bool IsComposite() const { return !columns.empty() || !from_columns.empty(); }
 };
 // The references the inserted and updated rows name (values that name nothing skipped).
 std::vector<RefCheck> ReferencesOf(const std::vector<RowChange>& rows);
 // The rows that must not be left naming a deleted row: every descriptor's reference to the deleted row's table.
 std::vector<RefCheck> OrphansOf(const std::vector<RowChange>& rows);
 // Counts the rows of `table` whose `column` is `value` (at most a few; nullopt on a read error).
-using CountRows = std::function<std::optional<uint64_t>(const std::string& table, const std::string& column, const std::string& value)>;
+using CountRows = std::function<std::optional<uint64_t>(
+	const std::string& table, const std::string& column, const std::string& value, char list_separator)>;
+// Counts the rows of `table` matching every (column, value) pair (at most a few; nullopt on a read error).
+using CountCompositeRows = std::function<std::optional<uint64_t>(
+	const std::string& table, const std::vector<std::string>& columns, const std::vector<std::string>& values)>;
 struct RefResult {
 	bool                     ok = true; // false: a count failed (`errors` says which)
 	std::vector<std::string> errors;
 	std::vector<std::string> warnings;
 };
 // Every ReferencesOf and OrphansOf check: a missing target is an error (a warning when the value was already
-// there), a row left naming a deleted one an error.
+// there), a partial composite key or a row left naming a deleted one an error.
+RefResult CheckReferences(const std::vector<RowChange>& rows, const CountRows& count,
+	const CountCompositeRows& count_composite);
 RefResult CheckReferences(const std::vector<RowChange>& rows, const CountRows& count);
-// SELECT COUNT(*) over at most 1000 matching rows, for CountRows.
-std::string CountSql(const std::string& table, const std::string& column, const std::string& value, const Escape& esc);
+// After all draft writes, verify both ends of an evolution stage move and changes to item evolution fields.
+RefResult CheckEvolutionChains(DBcore& db, const std::vector<RowChange>& rows);
+// After all draft writes, refuse deleting a grid still used by spawn2.pathgrid in the same zone.
+RefResult CheckGridSpawns(DBcore& db, const std::vector<RowChange>& rows);
+// SQL predicate for a reference value, including a delimited list column or composite column tuple.
+std::string ReferencePredicateSql(const std::string& column, const std::string& value, const Escape& esc,
+	char list_separator = '\0');
+std::string ReferencePredicateSql(const std::vector<std::string>& columns, const std::vector<std::string>& values,
+	const Escape& esc);
+// SELECT COUNT(*) over at most 1000 matching rows, for CountRows / CountCompositeRows.
+std::string CountSql(const std::string& table, const std::string& column, const std::string& value, const Escape& esc,
+	char list_separator = '\0');
+std::string CountSql(const std::string& table, const std::vector<std::string>& columns,
+	const std::vector<std::string>& values, const Escape& esc);
+// SELECT COUNT(*) over at most 1000 spawn2 rows in zone `zoneid` that use `pathgrid = grid_id`.
+std::string GridSpawnCountSql(const std::string& zoneid, const std::string& grid_id, const Escape& esc);
 
 // The order rows are written in: every delete first, children before parents (descending table order), then
 // inserts and updates, parents first (ascending); by key within a table. Tables not in the descriptors sort last.
@@ -405,6 +438,10 @@ protocol::Published EffectsOf(const std::vector<RowChange>& rows, const EffectOp
 protocol::Published EffectsOf(const std::vector<RowChange>& rows, bool reset_quest_timers);
 // What the publish resolves for EffectsOf: the changed tints' ids, the changed spawn groups' ids, the zones of the
 // changed spawn points (before and after, distinct, in row order).
+// Validate both sides when moving an entry between recipes.
+std::set<uint32_t> RecipeIdsOf(const std::vector<RowChange>& rows);
+std::string RecipeProblem(bool enabled, bool quest, uint64_t containers, uint64_t components, uint64_t products);
+
 std::set<uint32_t>       TintIdsOf(const std::vector<RowChange>& rows);
 std::set<uint32_t>       SpawnGroupIdsOf(const std::vector<RowChange>& rows);
 std::vector<std::string> SpawnZonesOf(const std::vector<RowChange>& rows);

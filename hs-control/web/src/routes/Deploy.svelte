@@ -1,19 +1,36 @@
 <script lang="ts">
+	import ReleaseNotes from '../components/ReleaseNotes.svelte';
 	import { onMount } from 'svelte';
 	import { api, can } from '../lib/state.svelte';
+	import type { SourceBranchRequest, SourceBranchResult, SourceBuildRequest, SourceBuildStarted } from '../lib/api-types';
 	import { errorText } from '../lib/format';
-	import { actions, latest, ready, type Action, type Run, type Preview, type Releases } from '../lib/deploy';
+	import { actions, latest, ready, type Action, type Run, type Preview, type Releases, type SourceStatus, type SourceBranches } from '../lib/deploy';
 
 	let releases = $state<Releases>({current:null, releases:[]});
+	let source = $state<SourceStatus>({configured:false,available:false,detached:false,dirty:false,branch:'',sha:''});
+	let sourceBranches = $state<SourceBranches>({configured:false,available:false,detached:false,dirty:false,busy:false,branch:'',branches:[]});
+	let selectedSourceBranch = $state('');
 	let from = $state('');
 	let to = $state('');
 	let zones = $state(false);
 	let preview = $state<Preview | null>(null);
 	let run = $state<Run | null>(null);
 	let problem = $state('');
+	let sourceProblem = $state('');
+	let sourceBranchProblem = $state('');
+	let sourceBranchChanging = $state(false);
+	let sourceBuildProblem = $state('');
+	let sourceBuildStarting = $state(false);
+	let sourceBuildJobId = $state<number | null>(null);
+	let sourceBuildJob = $state<{
+		id: number; state: string; finished: boolean; output: string; truncated: boolean;
+		result: { sha?: string; awaiting_signing?: boolean; cancelled?: boolean; error?: string } | null;
+	} | null>(null);
 	let busy = $state(false);
 	let loading = false;
 	let generation = 0;
+	let sourceBuildGeneration = 0;
+	const sourceBuildActive = $derived(sourceBuildJob !== null && !sourceBuildJob.finished);
 	const active = $derived(run?.live?.active ?? run?.active ?? false);
 
 	async function refresh() {
@@ -31,10 +48,45 @@
 	async function inventory() {
 		try {
 			releases = await api.call<Releases>('GET releases');
+			await refreshSource();
 			from = releases.current ?? '';
 			to = '';
 			preview = null;
 		} catch (e) { problem = errorText(e); }
+	}
+
+	async function refreshSource() {
+		try {
+			source = await api.call<SourceStatus>('GET source/status');
+			sourceProblem = '';
+		} catch (e) {
+			sourceProblem = errorText(e);
+		}
+		try {
+			sourceBranches = await api.call<SourceBranches>('GET source/branches');
+			selectedSourceBranch = sourceBranches.branch;
+			sourceBranchProblem = '';
+		} catch (e) {
+			sourceBranchProblem = errorText(e);
+		}
+	}
+
+	async function selectSourceBranch() {
+		if (sourceBranchChanging || sourceBranches.busy || sourceBuildStarting || sourceBuildActive ||
+			!can('deploy.run') || !source.available || source.dirty || !selectedSourceBranch ||
+			selectedSourceBranch === source.branch) return;
+		if (!confirm(`Switch the clean source checkout to ${selectedSourceBranch}? HS Control will not fetch, reset, or remove local work.`)) return;
+		sourceBranchChanging = true;
+		sourceBranchProblem = '';
+		try {
+			const body: SourceBranchRequest = { branch: selectedSourceBranch };
+			await api.call<SourceBranchResult>('POST source/branch', { body });
+			await refreshSource();
+		} catch (e) {
+			await refreshSource();
+			sourceBranchProblem = errorText(e);
+		}
+		finally { sourceBranchChanging = false; }
 	}
 
 	onMount(() => {
@@ -42,8 +94,48 @@
 		void inventory();
 		void refresh();
 		const timer = setInterval(refresh, 3000);
-		return () => clearInterval(timer);
+		return () => { clearInterval(timer); sourceBuildGeneration++; };
 	});
+
+	async function pollSourceBuild(id: number) {
+		const seq = ++sourceBuildGeneration;
+		while (seq === sourceBuildGeneration) {
+			try {
+				const job = await api.call<NonNullable<typeof sourceBuildJob>>('GET jobs/{id}', {params:{id}});
+				if (seq !== sourceBuildGeneration) return;
+				sourceBuildJob = job;
+				if (job.finished) return;
+			} catch (e) {
+				if (seq === sourceBuildGeneration) sourceBuildProblem = errorText(e);
+				return;
+			}
+			await new Promise(resolve => setTimeout(resolve, 1000));
+		}
+	}
+
+	async function startSourceBuild() {
+		if (sourceBuildStarting || sourceBuildActive || sourceBranchChanging || sourceBranches.busy ||
+			!can('deploy.run') || !source.available || source.dirty || !source.sha) return;
+		sourceBuildStarting = true;
+		sourceBuildProblem = '';
+		sourceBuildJob = null;
+		try {
+			const body: SourceBuildRequest = { sha: source.sha };
+			const started = await api.call<SourceBuildStarted>('POST source/build', { body });
+			sourceBuildJobId = started.job;
+			await pollSourceBuild(started.job);
+		} catch (e) { sourceBuildProblem = errorText(e); }
+		finally { sourceBuildStarting = false; }
+	}
+
+	async function cancelSourceBuild() {
+		if (!sourceBuildJobId || !sourceBuildActive || !can('deploy.run')) return;
+		sourceBuildProblem = '';
+		try {
+			await api.call('POST jobs/{id}/cancel', {params:{id:sourceBuildJobId}});
+			await pollSourceBuild(sourceBuildJobId);
+		} catch (e) { sourceBuildProblem = errorText(e); }
+	}
 
 	async function submit(op: 'plan' | 'start' | Action) {
 		if (busy || !can('deploy.run')) return;
@@ -69,7 +161,59 @@
 {#if !can('deploy.read')}
 	<p>Viewing releases requires deploy.read.</p>
 {:else}
+	<ReleaseNotes inventory={releases} />
 	{#if problem}<p class="error" role="alert">{problem}</p>{/if}
+	<section class="panel" aria-labelledby="source-status-title">
+		<h2 id="source-status-title">Source build checkout</h2>
+		{#if sourceProblem}
+			<p class="error" role="alert">{sourceProblem}</p>
+		{:else if !source.configured}
+			<p>No source checkout is configured. Set <code>control.source_dir</code> to enable read-only source status.</p>
+		{:else if !source.available}
+			<p>The configured checkout is unavailable or has no commit.</p>
+		{:else}
+			<p>{source.detached ? 'Detached HEAD' : `Branch ${source.branch}`} · {source.sha.slice(0,12)} · {source.dirty ? 'Working tree has changes' : 'Working tree clean'}</p>
+			<button disabled={sourceBranchChanging} onclick={refreshSource}>Refresh source status</button>
+			{#if can('deploy.run') && sourceBranches.available && sourceBranches.branches.length}
+				<div class="row">
+					<label>Local branch
+						<select bind:value={selectedSourceBranch} disabled={sourceBranchChanging || sourceBranches.busy || source.dirty || sourceBuildActive}>
+							{#each sourceBranches.branches as branch (branch)}<option value={branch}>{branch}</option>{/each}
+						</select>
+					</label>
+					<button disabled={sourceBranchChanging || sourceBranches.busy || sourceBuildStarting || sourceBuildActive || source.dirty || !selectedSourceBranch || selectedSourceBranch === source.branch} onclick={selectSourceBranch}>
+						{sourceBranchChanging ? 'Switching…' : 'Select local branch'}
+					</button>
+				</div>
+			{/if}
+			{#if sourceBranchProblem}<p class="error" role="alert">{sourceBranchProblem}</p>{/if}
+			{#if can('deploy.run')}
+				<button disabled={sourceBuildStarting || sourceBuildActive || sourceBranchChanging || sourceBranches.busy || source.dirty || !source.sha} onclick={startSourceBuild}>
+					{sourceBuildStarting ? 'Starting build…' : 'Build current HEAD'}
+				</button>
+			{:else}
+				<p>Building source requires deploy.run.</p>
+			{/if}
+		{/if}
+		{#if sourceBuildProblem}<p class="error" role="alert">{sourceBuildProblem}</p>{/if}
+		{#if sourceBuildJob}
+			<div aria-live="polite">
+				<h3>Source build #{sourceBuildJob.id} · {sourceBuildJob.state}</h3>
+				{#if sourceBuildJob.result?.awaiting_signing}
+					<p>Unsigned release build completed for {sourceBuildJob.result.sha}. It requires operator signing before deployment.</p>
+				{:else if sourceBuildJob.result?.cancelled}
+					<p>Build cancelled. Any partial build files remain for operator review.</p>
+				{:else if sourceBuildJob.result?.error}
+					<p>{sourceBuildJob.result.error}</p>
+				{/if}
+				{#if sourceBuildActive && can('deploy.run')}
+					<button onclick={cancelSourceBuild}>Cancel source build</button>
+				{/if}
+				{#if sourceBuildJob.output}<pre>{sourceBuildJob.output}</pre>{/if}
+				{#if sourceBuildJob.truncated}<p>Build output was truncated.</p>{/if}
+			</div>
+		{/if}
+	</section>
 	<div class="panel">
 		<h2>Release plan</h2>
 		<button disabled={busy} onclick={inventory}>Refresh releases</button>

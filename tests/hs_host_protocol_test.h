@@ -197,6 +197,7 @@ private:
 		s.is_static   = false;
 		s.reason      = hs::hosts::StartReason::GmBoot;
 		s.admin       = "Gmname";
+		s.boot_token  = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 		const json w  = Wire(hs::hosts::ZoneStartJson(s), 9);
 		hs::hosts::ZoneStart back;
 		std::string          error;
@@ -206,6 +207,7 @@ private:
 		TEST_ASSERT(!back.is_static);
 		TEST_ASSERT(back.reason == hs::hosts::StartReason::GmBoot);
 		TEST_ASSERT_EQUALS(back.admin, std::string("Gmname"));
+		TEST_ASSERT_EQUALS(back.boot_token, s.boot_token);
 		TEST_ASSERT(back.start_from.is_null());
 
 		// start_from is opaque: kept as it is
@@ -218,6 +220,8 @@ private:
 		TEST_ASSERT(hs::hosts::ParseZoneStart(j, back, error));
 		TEST_ASSERT(back.reason == hs::hosts::StartReason::Boot);
 		j["reason"] = "whim";
+		TEST_ASSERT(!hs::hosts::ParseZoneStart(j, back, error));
+		j = {{"op", "zone.start"}, {"zone", "freporte"}, {"boot_token", "not-a-token"}};
 		TEST_ASSERT(!hs::hosts::ParseZoneStart(j, back, error));
 		j = {{"op", "zone.start"}, {"zone", "Qeynos; drop"}};
 		TEST_ASSERT(!hs::hosts::ParseZoneStart(j, back, error));
@@ -236,12 +240,21 @@ private:
 		r.zone_id     = 2;
 		r.instance_id = 0;
 		r.port        = 7051;
+		r.data        = json{{"seq", 9}, {"rows", json::array({json::array({1, 0, "Rat"})})}};
 		hs::hosts::Reply back;
 		std::string      error;
 		TEST_ASSERT(hs::hosts::ParseReply(Wire(hs::hosts::ReplyJson(r), 5), back, error));
 		TEST_ASSERT(back.status == hs::hosts::Status::Ok);
 		TEST_ASSERT_EQUALS(back.port, 7051);
 		TEST_ASSERT_EQUALS(back.zone_id, 2u);
+		TEST_ASSERT_EQUALS(back.data, r.data);
+
+		// Replies from older peers omit data; null is omitted as well.
+		r.data = nullptr;
+		const auto legacy = hs::hosts::ReplyJson(r);
+		TEST_ASSERT(!legacy.contains("data"));
+		TEST_ASSERT(hs::hosts::ParseReply(legacy, back, error));
+		TEST_ASSERT(back.data.is_null());
 
 		// every refusal of zone-hosts.md 6.1 and the failure come through
 		for (const char* reason : {hs::hosts::kRefusalFull, hs::hosts::kRefusalBusyCap, hs::hosts::kRefusalDraining,

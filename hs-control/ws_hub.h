@@ -32,6 +32,8 @@
 // "processes" (cluster.read; slice D5-4a: {"op": "proc.exit"|"node.hello"|"node.lost", ...}), "cluster"
 // (cluster.read; slice H5-7: {"op": "host.hello"|"host.lost"|"host.drain"|"host.undrain"|"host.failed"|"placement"|
 // "zone.isolate"|"zone.clear"|"zone.started"|"zone.stopped"|..., ...}), and
+// "live/positions/<host>/<zone>/<instance_id>" (live.positions.read), "live/play/<host>/<zone>/<boot-token>"
+// (live.positions.read + cluster.manage), and
 // "jobs/<id>" (the job's owner, or audit.read; Jobs::MayRead). A job's output streams from the byte offset asked
 // for in "from" (0 by default), in pieces of at most 64 KiB, and ends with one event whose "finished" is true and
 // which carries the result.
@@ -57,6 +59,7 @@ namespace hs::control::ws {
 
 constexpr size_t   kMaxMessageBytes = 64u * 1024u; // a client message (the server's own are not limited by it)
 constexpr size_t   kMaxTopics       = 64;          // per socket
+constexpr size_t   kMaxTopicBytes   = 192;         // boot-bound live Play topic includes a UUID token
 constexpr size_t   kJobChunkBytes   = 64u * 1024u; // job output per event
 constexpr uint16_t kCloseSessionEnded = 4401;      // logout, expiry, a disabled account, a revoked token
 constexpr uint16_t kClosePolicy       = 1008;      // a message the server does not take
@@ -74,8 +77,31 @@ std::optional<ClientMessage> ParseClientMessage(std::string_view text, std::stri
 // {"type": "event", "topic": ..., "data": ...}
 std::string EventText(const std::string& topic, const nlohmann::json& data);
 
+struct LivePositionsKey {
+	std::string host;
+	std::string zone;
+	uint32_t    instance_id = 0;
+};
+std::optional<LivePositionsKey> ParseLivePositionsTopic(std::string_view topic);
+struct LivePlayKey { std::string host; std::string zone; std::string token; };
+std::optional<LivePlayKey> ParseLivePlayTopic(std::string_view topic);
+bool HasMatchingLivePositionTopic(const std::set<std::string>& topics, const LivePlayKey& play);
+bool HasNewLivePositionsSubscriber(const std::set<uint64_t>& previous, const std::set<uint64_t>& current);
+// Validate packed actor rows before converting IDs to uint32: reject malformed, zero, out-of-range,
+// duplicate IDs and snapshots larger than the zone capture bound.
+std::optional<std::map<uint32_t, nlohmann::json>> ParseLivePositionRows(const nlohmann::json& rows);
+bool LivePositionRowsMatchRequest(const std::map<uint32_t, nlohmann::json>& rows, bool combat, bool health);
+struct LivePositionFrame {
+	uint32_t seq = 0;
+	bool full = false;
+	std::map<uint32_t, nlohmann::json> changes;
+	std::set<uint32_t> removed;
+};
+std::optional<LivePositionFrame> ParseLivePositionFrame(const nlohmann::json& value);
+
 // Whether a caller may subscribe to a topic: "" when allowed, else why not. A job topic asks `jobs` (null: no jobs).
-std::string TopicRefusal(const std::string& topic, const auth::Caller& caller, const Jobs* jobs);
+std::string TopicRefusal(const std::string& topic, const auth::Caller& caller, const Jobs* jobs,
+	const std::set<std::string>* live_position_hosts = nullptr);
 
 // "jobs/17" -> 17; nullopt for anything else.
 std::optional<uint64_t> JobTopicId(std::string_view topic);
@@ -104,6 +130,7 @@ public:
 	using CloseFn = std::function<void(uint16_t code, const std::string& reason)>;
 
 	explicit Hub(const Jobs* jobs = nullptr) : m_jobs(jobs) {}
+	void SetLivePositionHosts(std::set<std::string> hosts) { m_live_position_hosts = std::move(hosts); }
 
 	// A socket that passed its ticket. Returns its id (never 0).
 	uint64_t Add(auth::Caller caller, SendFn send, CloseFn close);
@@ -123,6 +150,10 @@ public:
 	// The re-check of every socket's caller (a worker runs Revalidate): nullopt closes the socket with
 	// kCloseSessionEnded; a caller whose permissions changed loses the topics it may no longer read.
 	void UpdateCaller(uint64_t id, const std::optional<auth::Caller>& caller);
+	// Play grants require recent authorization. Drop only Play topics when the auth store cannot be checked.
+	void DropLivePlayTopics(uint64_t id);
+	// Retire one boot-bound Play topic across every socket and notify its subscribers.
+	void RetireLivePlayTopic(const std::string& topic);
 
 	std::vector<std::pair<uint64_t, auth::Caller>> Callers() const;
 	size_t Count() const { return m_conns.size(); }
@@ -142,6 +173,7 @@ private:
 	void Send(Conn& c, const std::string& text);
 
 	const Jobs*              m_jobs;
+	std::set<std::string>    m_live_position_hosts;
 	std::map<uint64_t, Conn> m_conns;
 	uint64_t                 m_next = 1;
 };

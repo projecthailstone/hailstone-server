@@ -111,7 +111,7 @@ public:
 
 	const std::list<std::unique_ptr<ZoneServer>> &getZoneServerList() const;
 	inline uint32_t GetServerListCount() { return zone_server_list.size(); }
-	void SendServerReload(ServerReload::Type type, uchar *packet = nullptr);
+	uint64 SendServerReload(ServerReload::Type type, uchar *packet = nullptr, bool *receipt_tracked = nullptr);
 	// D5-8 (hot-patch-ops.md 9.2): the next reload generation for `row` (its generation is filled in), its row written
 	// in hs_reload_generations (runtime) before the reload goes out, and the rows older than reload.history pruned. 0
 	// when the table cannot be written: the reload goes out unnumbered, as before D5-8.

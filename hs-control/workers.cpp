@@ -65,13 +65,11 @@ LoopQueue::~LoopQueue()
 
 void LoopQueue::Post(std::function<void()> fn)
 {
-	{
-		std::lock_guard<std::mutex> lock(m_impl->mutex);
-		if (m_impl->closed) {
-			return;
-		}
-		m_impl->pending.push_back(std::move(fn));
+	std::lock_guard<std::mutex> lock(m_impl->mutex);
+	if (m_impl->closed) {
+		return;
 	}
+	m_impl->pending.push_back(std::move(fn));
 	uv_async_send(&m_impl->async);
 }
 

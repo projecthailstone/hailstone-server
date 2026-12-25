@@ -22,29 +22,63 @@
 #include "common/repositories/player_titlesets_repository.h"
 #include "common/strings.h"
 #include "zone/client.h"
+#include "zone/entity.h"
 #include "zone/mob.h"
 #include "zone/worldserver.h"
 
 #include "zone/zone_globals.h"
+#include <unordered_map>
+#include <utility>
 
 TitleManager::TitleManager() {
 }
 
 bool TitleManager::LoadTitles()
 {
-	titles.clear();
-
-	const auto& l = TitlesRepository::All(database);
-
-	if (l.empty()) {
+	// Lua checks the client's cache while the title window reads grants from
+	// Player directly. Publish both caches together, including empty sets
+	// after a revoke. Generated repositories return empty on a failed query.
+	if (!database.TransactionBeginStrict().Success()) {
+		LogError("Could not begin title reload, keeping existing titles and grants");
 		return false;
 	}
-
-	for (const auto& e : l) {
-		titles.push_back(e);
+	// A zone unit is lazy. Pin its session before the repository reads.
+	if (database.UnitActiveHere() && !database.QueryDatabase("SELECT 1 FOR UPDATE").Success()) {
+		database.TransactionRollbackStrict();
+		LogError("Could not start title snapshot, keeping existing titles and grants");
+		return false;
+	}
+	auto loaded = TitlesRepository::All(database);
+	std::unordered_map<uint32, std::vector<PlayerTitlesetsRepository::PlayerTitlesets>> grants;
+	std::vector<std::string> ids;
+	for (const auto& [id, client] : entity_list.GetClientList()) {
+		if (client && client->CharacterID() && grants.try_emplace(client->CharacterID()).second) {
+			ids.push_back(std::to_string(client->CharacterID()));
+		}
+	}
+	if (!ids.empty() && !database.TransactionStrictFailed()) {
+		const auto memberships = PlayerTitlesetsRepository::GetWhere(
+			database, fmt::format("char_id IN ({})", Strings::Implode(",", ids))
+		);
+		for (const auto& grant : memberships) {
+			grants[grant.char_id].push_back(grant);
+		}
+	}
+	if (!database.TransactionCommitStrict().Success()) {
+		LogError("Title reload failed, keeping existing titles and grants");
+		return false;
+	}
+	titles.swap(loaded);
+	for (const auto& [id, client] : entity_list.GetClientList()) {
+		if (!client) {
+			continue;
+		}
+		if (const auto it = grants.find(client->CharacterID()); it != grants.end()) {
+			client->ReplaceTitleSetCache(it->second);
+		}
 	}
 
-	LogInfo("Loaded [{}] Title{}", Strings::Commify(l.size()), l.size() != 1 ? "s" : "");
+	LogInfo("Loaded [{}] Title{}", Strings::Commify(titles.size()), titles.size() != 1 ? "s" : "");
 
 	return true;
 }

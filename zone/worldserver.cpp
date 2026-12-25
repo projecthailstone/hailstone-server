@@ -15,9 +15,9 @@
 	You should have received a copy of the GNU General Public License
 	along with this program. If not, see <http://www.gnu.org/licenses/>.
 */
-#include "common/hs_live_ops.h"
 #include "worldserver.h"
 #include "zone/zone_host.h"
+#include "zone/map.h"
 #include "zone/hs_units.h"
 #include "zone/zone_move.h"
 #include "zone/reload_generations.h"
@@ -32,6 +32,7 @@
 #include "common/misc_functions.h"
 #include "common/patches/patches.h"
 #include "common/profanity_manager.h"
+#include "common/strings.h"
 #include "common/repositories/group_id_repository.h"
 #include "common/repositories/guild_tributes_repository.h"
 #include "common/repositories/raid_members_repository.h"
@@ -72,6 +73,7 @@
 
 #include <chrono>
 #include <cstdarg>
+#include <vector>
 #include <cstdio>
 #include <cstring>
 #include <iostream>
@@ -4194,6 +4196,8 @@ void WorldServer::HandleMessage(uint16 opcode, const EQ::Net::Packet &p)
 				case Barter_FailedTransaction: {
 					auto seller = entity_list.GetClientByID(in->seller_entity_id);
 					auto buyer  = entity_list.GetClientByID(in->buyer_entity_id);
+					if (seller && !Strings::EqualFold(seller->GetCleanName(), in->seller_name)) seller = nullptr;
+					if (buyer && !Strings::EqualFold(buyer->GetCleanName(), in->buyer_name)) buyer = nullptr;
 
 					BuyerLineSellItem_Struct sell_line{};
 					sell_line.item_id         = in->buy_item_id;
@@ -4207,16 +4211,48 @@ void WorldServer::HandleMessage(uint16 opcode, const EQ::Net::Packet &p)
 					strn0cpy(sell_line.item_name, in->item_name, sizeof(sell_line.item_name));
 
 					uint64 total_cost = (uint64) sell_line.item_cost * (uint64) sell_line.seller_quantity;
-					std::unique_ptr<EQ::ItemInstance> inst(database.CreateItem(in->buy_item_id, in->seller_quantity));
 
 					switch (in->sub_action) {
-						case Barter_FailedBuyerChecks:
-						case Barter_FailedSellerChecks: {
+						case Barter_FailedBeforeBuyerMutation: {
 							if (seller) {
-								LogTradingDetail("Significant barter transaction failure.");
+								seller->Message(Chat::Red, "Barter could not start. Your inventory and currency were not changed.");
+								seller->SendBarterBuyerClientMessage(
+									sell_line, Barter_SellerTransactionComplete, Barter_Failure, Barter_Failure
+								);
+							}
+							if (buyer) {
+								buyer->Message(Chat::Red, "Barter could not start. Your inventory and currency were not changed.");
+								buyer->SendBarterBuyerClientMessage(
+									sell_line, Barter_BuyerTransactionComplete, Barter_Failure, Barter_Failure
+								);
+							}
+							break;
+						}
+						case Barter_FailedBuyerChecks:
+						case Barter_FailedSellerChecks:
+						case Barter_FailedAfterBuyerMutation:
+						case Barter_SellerCouldNotBeFound: {
+							// These results can arrive after the buyer zone has changed inventory
+							// or currency, including from a mixed-version peer. Without exact
+							// mutation receipts, refunding or removing by item ID can mint money
+							// or destroy a pre-existing stack. Reconcile manually until barter
+							// has a durable transaction journal.
+							LogError(
+								"Barter failure requires manual reconciliation (sub-action [{}], buyer entity [{}], buyer character [{}], "
+								"seller entity [{}], seller character [{}], item [{}], quantity [{}], cost [{}])",
+								in->sub_action,
+								in->buyer_entity_id,
+								buyer ? buyer->CharacterID() : 0,
+								in->seller_entity_id,
+								seller ? seller->CharacterID() : 0,
+								in->buy_item_id,
+								in->seller_quantity,
+								total_cost
+							);
+							if (seller) {
 								seller->Message(
 									Chat::Red,
-									"Significant barter transaction error.  Transaction rolled back."
+									"Barter did not complete cleanly. Do not retry until an administrator verifies both players' inventory and currency."
 								);
 								seller->SendBarterBuyerClientMessage(
 									sell_line,
@@ -4224,37 +4260,11 @@ void WorldServer::HandleMessage(uint16 opcode, const EQ::Net::Packet &p)
 									Barter_Failure,
 									Barter_Failure
 								);
-
-								if (PlayerEventLogs::Instance()->IsEventEnabled(PlayerEvent::BARTER_TRANSACTION)) {
-									PlayerEvent::BarterTransaction e{};
-									e.status        = "Failed Barter Transaction";
-									e.item_id       = sell_line.item_id;
-									e.item_quantity = sell_line.seller_quantity;
-									e.item_name     = sell_line.item_name;
-									e.trade_items   = sell_line.trade_items;
-									for (auto &i: e.trade_items) {
-										i *= sell_line.seller_quantity;
-									}
-									e.total_cost  = (uint64) sell_line.item_cost * (uint64) in->seller_quantity;
-									e.buyer_name  = sell_line.buyer_name;
-									e.seller_name = sell_line.seller_name;
-									e.seller_id    = seller->CharacterID(); // hailstorm (D5-14): the logging side
-									RecordPlayerEventLogWithClient(seller, PlayerEvent::BARTER_TRANSACTION, e);
-								}
 							}
-
 							if (buyer) {
-								LogError("Significant barter transaction failure.  Replacing {} and {} {} to {}",
-										 buyer->DetermineMoneyString(total_cost),
-										 sell_line.seller_quantity,
-										 sell_line.item_name,
-										 buyer->GetCleanName());
-								buyer->AddMoneyToPP(total_cost, true);
-								buyer->RemoveItem(sell_line.item_id, sell_line.seller_quantity);
-
 								buyer->Message(
 									Chat::Red,
-									"Significant barter transaction error.  Transaction rolled back."
+									"Barter did not complete cleanly. Do not retry until an administrator verifies both players' inventory and currency."
 								);
 								buyer->SendBarterBuyerClientMessage(
 									sell_line,
@@ -4262,23 +4272,6 @@ void WorldServer::HandleMessage(uint16 opcode, const EQ::Net::Packet &p)
 									Barter_Failure,
 									Barter_Failure
 								);
-
-								if (PlayerEventLogs::Instance()->IsEventEnabled(PlayerEvent::BARTER_TRANSACTION)) {
-									PlayerEvent::BarterTransaction e{};
-									e.status        = "Failed Barter Transaction";
-									e.item_id       = sell_line.item_id;
-									e.item_quantity = sell_line.seller_quantity;
-									e.item_name     = sell_line.item_name;
-									e.trade_items   = sell_line.trade_items;
-									for (auto &i: e.trade_items) {
-										i *= sell_line.seller_quantity;
-									}
-									e.total_cost  = (uint64) sell_line.item_cost * (uint64) in->seller_quantity;
-									e.buyer_name  = sell_line.buyer_name;
-									e.seller_name = sell_line.seller_name;
-									e.buyer_id    = buyer->CharacterID(); // hailstorm (D5-14): the logging side
-									RecordPlayerEventLogWithClient(buyer, PlayerEvent::BARTER_TRANSACTION, e);
-								}
 							}
 							break;
 						}
@@ -4306,7 +4299,7 @@ void WorldServer::HandleMessage(uint16 opcode, const EQ::Net::Packet &p)
 				}
 				case Barter_SellItem: {
 					auto buyer = entity_list.GetClientByID(in->buyer_entity_id);
-					if (!buyer) {
+					if (!buyer || !Strings::EqualFold(buyer->GetCleanName(), in->buyer_name)) {
 						in->action     = Barter_FailedTransaction;
 						in->sub_action = Barter_BuyerCouldNotBeFound;
 						worldserver.SendPacket(pack);
@@ -4332,7 +4325,7 @@ void WorldServer::HandleMessage(uint16 opcode, const EQ::Net::Packet &p)
 
 					if (!buyer->DoBarterBuyerChecks(sell_line)) {
 						in->action     = Barter_FailedTransaction;
-						in->sub_action = Barter_FailedBuyerChecks;
+						in->sub_action = Barter_FailedBeforeBuyerMutation;
 						worldserver.SendPacket(pack);
 						break;
 					}
@@ -4351,13 +4344,22 @@ void WorldServer::HandleMessage(uint16 opcode, const EQ::Net::Packet &p)
 
 					uint64 total_cost = (uint64) sell_line.item_cost * (uint64) sell_line.seller_quantity;
 					std::unique_ptr<EQ::ItemInstance> inst(database.CreateItem(in->buy_item_id, in->seller_quantity));
+					if (!inst) {
+						LogError(
+							"Barter refused before buyer mutation: item instance creation failed (buyer [{}], seller [{}], item [{}])",
+							buyer->CharacterID(), in->seller_entity_id, in->buy_item_id
+						);
+						in->action     = Barter_FailedTransaction;
+						in->sub_action = Barter_FailedBeforeBuyerMutation;
+						worldserver.SendPacket(pack);
+						break;
+					}
 
 					if (inst->IsStackable()) {
 						if (!buyer->PutItemInInventoryWithStacking(inst.get())) {
 							buyer->Message(Chat::Red, "Error putting item in your inventory.");
-							buyer->AddMoneyToPP(total_cost, true);
 							in->action     = Barter_FailedTransaction;
-							in->sub_action = Barter_FailedBuyerChecks;
+							in->sub_action = Barter_FailedAfterBuyerMutation;
 							worldserver.SendPacket(pack);
 							break;
 						}
@@ -4367,9 +4369,8 @@ void WorldServer::HandleMessage(uint16 opcode, const EQ::Net::Packet &p)
 							inst->SetCharges(1);
 							if (!buyer->PutItemInInventoryWithStacking(inst.get())) {
 								buyer->Message(Chat::Red, "Error putting item in your inventory.");
-								buyer->AddMoneyToPP(total_cost, true);
 								in->action     = Barter_FailedTransaction;
-								in->sub_action = Barter_FailedBuyerChecks;
+								in->sub_action = Barter_FailedAfterBuyerMutation;
 								worldserver.SendPacket(pack);
 								goto exit_loop;
 							}
@@ -4378,7 +4379,7 @@ void WorldServer::HandleMessage(uint16 opcode, const EQ::Net::Packet &p)
 
 					if (!buyer->TakeMoneyFromPP(total_cost, false)) {
 						in->action     = Barter_FailedTransaction;
-						in->sub_action = Barter_FailedBuyerChecks;
+						in->sub_action = Barter_FailedAfterBuyerMutation;
 						worldserver.SendPacket(pack);
 						break;
 					}
@@ -4416,7 +4417,7 @@ void WorldServer::HandleMessage(uint16 opcode, const EQ::Net::Packet &p)
 				}
 				case Barter_BuyerTransactionComplete: {
 					auto seller = entity_list.GetClientByID(in->seller_entity_id);
-					if (!seller) {
+					if (!seller || !Strings::EqualFold(seller->GetCleanName(), in->seller_name)) {
 						in->action     = Barter_FailedTransaction;
 						in->sub_action = Barter_SellerCouldNotBeFound;
 						worldserver.SendPacket(pack);
@@ -4434,8 +4435,8 @@ void WorldServer::HandleMessage(uint16 opcode, const EQ::Net::Packet &p)
 					strn0cpy(sell_line.item_name, in->item_name, sizeof(sell_line.item_name));
 
 					if (!seller->DoBarterSellerChecks(sell_line)) {
-						in->action = Barter_FailedTransaction;
-						in->action = Barter_FailedSellerChecks;
+						in->action     = Barter_FailedTransaction;
+						in->sub_action = Barter_FailedAfterBuyerMutation;
 						worldserver.SendPacket(pack);
 						return;
 					}
@@ -4940,7 +4941,6 @@ void WorldServer::RunInvalidate(const hs::content::invalidate::Invalidate &in, u
 
 void WorldServer::ProcessReload(const ServerReload::Request& request, bool announce)
 {
-	hs::reload_gen_z::OnProcessed(request.type); // D5-8: the numbered reloads this run covers are done
 	LogInfo(
 		"Reloading [{}] ({}) zone booted required [{}]",
 		ServerReload::GetName(request.type),
@@ -4955,14 +4955,15 @@ void WorldServer::ProcessReload(const ServerReload::Request& request, bool annou
 		}
 	}
 
-	const bool is_achievement_reload = request.type == ServerReload::Type::Achievements;
+	const bool staged_reload = request.type == ServerReload::Type::Achievements ||
+	                           request.type == ServerReload::Type::Tasks;
 	const bool can_announce_reload = announce && zone && zone->IsLoaded();
 	bool reload_succeeded = true;
 	uint32 achievement_client_failures = 0;
 
-	// Achievement reloads can fail validation without replacing the live data.
+	// Staged reloads can fail validation without replacing the live data.
 	// Wait for the transactional reload result before announcing success.
-	if (!is_achievement_reload && can_announce_reload) {
+	if (!staged_reload && can_announce_reload) {
 		zone->SendReloadMessage(ServerReload::GetName(request.type));
 	}
 
@@ -5051,13 +5052,38 @@ void WorldServer::ProcessReload(const ServerReload::Request& request, bool annou
 
 		case ServerReload::Type::NPCSpells:
 			content_db.ClearNPCSpells();
+			content_db.ClearBotSpells(); // shared list headers, separately cached entries and misses
+			if (RuleB(Bots, Enabled)) {
+				database.botdb.MapCommandedSpellTypeMinLevels();
+				for (const auto& [id, bot] : entity_list.GetBotList()) {
+					if (!bot->ReloadPublishedSpells()) {
+						LogError("Could not refresh active bot spell list for entity [{}]", id);
+					}
+				}
+			}
 			for (auto &e: entity_list.GetNPCList()) {
 				e.second->ReloadSpells();
 			}
 			break;
 
 		case ServerReload::Type::Rules:
-			RuleManager::Instance()->LoadRules(&database, RuleManager::Instance()->GetActiveRuleset(), true);
+		{
+			bool rules_loaded = false;
+			if (zone) {
+				rules_loaded = zone->ReloadRules(database);
+			} else {
+				std::string process_rule_set = "default";
+				if (!database.GetVariable("RuleSet", process_rule_set) || process_rule_set.empty()) {
+					process_rule_set = "default";
+				}
+				rules_loaded = RuleManager::Instance()->LoadRules(&database, process_rule_set, true);
+			}
+			reload_succeeded = rules_loaded;
+			if (!rules_loaded) {
+				if (zone) LogError("Rules reload failed for zone [{}]", zone->GetShortName());
+				else LogError("Process rules reload failed while the zone was not loaded");
+				break;
+			}
 			HsSession::SendAll(); // World:HailstoneGroupVitals is in the session's flags
 			// W5-5b/W5-5d: units turned on by this reload get the zone connection's options now, not at the next boot
 			if (hs::zone_db::ApplyUnitOptions(RuleI(Hailstorm, UnitMode))) {
@@ -5076,6 +5102,7 @@ void WorldServer::ProcessReload(const ServerReload::Request& request, bool annou
 				        std::string("the library's default DB timeouts again"));
 			}
 			break;
+		}
 
 		case ServerReload::Type::SkillCaps:
 			SkillCaps::Instance()->ReloadSkillCaps();
@@ -5093,11 +5120,8 @@ void WorldServer::ProcessReload(const ServerReload::Request& request, bool annou
 			break;
 
 		case ServerReload::Type::Tasks:
-			if (RuleB(Tasks, EnableTaskSystem)) {
-				entity_list.SaveAllClientsTaskState();
-				TaskManager::Instance()->LoadTasks();
-				entity_list.ReloadAllClientsTaskState();
-				TaskManager::Instance()->LoadTaskSets();
+			if (RuleB(TaskSystem, EnableTaskSystem)) {
+				reload_succeeded = TaskManager::Instance()->ReloadTasks();
 			}
 			break;
 
@@ -5157,6 +5181,30 @@ void WorldServer::ProcessReload(const ServerReload::Request& request, bool annou
 			break;
 	}
 
+	// D5-8: a failed run is reportable but must remain pending in the generation tracker until a later successful run.
+	const auto covered_generations = hs::reload_gen_z::OnProcessed(request.type, reload_succeeded);
+	if (!covered_generations.empty()) {
+		std::string generations;
+		for (const auto generation : covered_generations) {
+			if (!generations.empty()) generations += ',';
+			generations += std::to_string(generation);
+		}
+		LogInfo("Reload generation coverage for [{}]: [{}], outcome [{}], generations [{}]",
+			ServerReload::GetName(request.type), covered_generations.size(), reload_succeeded ? "success" : "failure",
+			generations);
+		const bool reports_reload = request.type == ServerReload::Type::Rules ||
+			(request.type == ServerReload::Type::Logs && m_world_takes_logs_reload_receipts);
+		if (reports_reload && m_hello_epoch && m_zone_server_id) {
+			hs::cluster::ReloadResult result;
+			result.world_epoch = *m_hello_epoch;
+			result.zone_server_id = m_zone_server_id;
+			result.type = static_cast<uint32>(request.type);
+			result.succeeded = reload_succeeded;
+			result.generations = covered_generations;
+			SendCluster(hs::cluster::ReloadResultJson(result));
+		}
+	}
+
 	// The map's zone links follow this zone's flags, rules, zone points and zone table: rebuilt from what was just
 	// read (zone/hailstone_zone_links.h), and pushed to the clients that asked if they changed.
 	switch (request.type) {
@@ -5171,7 +5219,7 @@ void WorldServer::ProcessReload(const ServerReload::Request& request, bool annou
 	}
 
 	if (reload_succeeded) {
-		if (is_achievement_reload && can_announce_reload) {
+		if (staged_reload && can_announce_reload) {
 			zone->SendReloadMessage(ServerReload::GetName(request.type));
 			if (achievement_client_failures) {
 				const auto warning = fmt::format(
@@ -5194,10 +5242,10 @@ void WorldServer::ProcessReload(const ServerReload::Request& request, bool annou
 
 		LogInfo("Reloaded [{}] ({})", ServerReload::GetName(request.type), request.type);
 	} else {
-		if (is_achievement_reload && can_announce_reload) {
+		if (staged_reload && can_announce_reload) {
 			const auto failure = fmt::format(
-				"Achievement reload failed for {}; existing content remains active.",
-				zone->GetZoneDescription()
+				"{} reload failed for {}; existing content remains active.",
+				ServerReload::GetName(request.type), zone->GetZoneDescription()
 			);
 			SendEmoteMessage(
 				0,
@@ -5244,12 +5292,15 @@ void WorldServer::SendResumeMetrics()
 		return;
 	}
 	const auto &m = HsResumeMetrics::Get();
+	const int ruleset_id = RuleManager::Instance()->GetActiveRulesetID();
 	if (m_resume_metrics_sent && m.changes == m_resume_metrics_changes &&
+		ruleset_id == m_resume_metrics_ruleset_id &&
 		now < m_resume_metrics_last_ms + hs::resume::kMetricsHeartbeatMs) {
 		return; // nothing new, and the last report is recent (the heartbeat keeps world's age meaning "fresh")
 	}
 	m_resume_metrics_sent    = true;
 	m_resume_metrics_changes = m.changes;
+	m_resume_metrics_ruleset_id = ruleset_id;
 	m_resume_metrics_last_ms = now;
 	m_resume_metrics_next_ms = now + hs::resume::kMetricsIntervalMs;
 	SendCluster(HsResumeMetrics::ReportJson());
@@ -5260,6 +5311,7 @@ void WorldServer::SendResumeMetricsUnloaded()
 	// the next zone booted on this thread reports once at once, with counters from its own boot
 	m_resume_metrics_sent    = false;
 	m_resume_metrics_changes = 0;
+	m_resume_metrics_ruleset_id = -1;
 	m_resume_metrics_next_ms = 0;
 	if (!m_hello_epoch || m_world_refused || !m_world_takes_resume_metrics || !m_connection ||
 		!m_connection->Handle()) {
@@ -5291,17 +5343,696 @@ void WorldServer::HandleCluster(const EQ::Net::Packet &p)
 		return;
 	}
 
+	if (op == "player.inspect") {
+		auto read_u32 = [&](const char* key, uint32& value) {
+			auto it = body.find(key);
+			if (it == body.end() || !it->is_number_integer()) return false;
+			if (it->is_number_unsigned()) {
+				auto n = it->get<uint64>();
+				if (n > UINT32_MAX) return false;
+				value = static_cast<uint32>(n);
+				return true;
+			}
+			auto n = it->get<int64>();
+			if (n < 0 || static_cast<uint64>(n) > UINT32_MAX) return false;
+			value = static_cast<uint32>(n);
+			return true;
+		};
+		auto read_u64 = [&](const char* key, uint64& value) {
+			auto it = body.find(key);
+			if (it == body.end() || !it->is_number_integer()) return false;
+			if (it->is_number_unsigned()) { value = it->get<uint64>(); return true; }
+			auto n = it->get<int64>();
+			if (n < 0) return false;
+			value = static_cast<uint64>(n);
+			return true;
+		};
+		hs::live::Target t{};
+		uint32 serial = 0;
+		uint64 session = 0, deadline_ms = 0, world_epoch = 0;
+		const bool serial_valid = body.is_object() && read_u32("serial", serial) && serial != 0;
+		const bool epoch_valid = serial_valid && read_u64("world_epoch", world_epoch) && world_epoch != 0 &&
+			m_hello_epoch && *m_hello_epoch != 0 && world_epoch == *m_hello_epoch;
+		const auto now_ms = static_cast<uint64>(std::chrono::duration_cast<std::chrono::milliseconds>(
+			std::chrono::system_clock::now().time_since_epoch()).count());
+		const bool replayed = epoch_valid && m_recent_player_actions.Seen(world_epoch, serial, now_ms);
+		const bool parsed = serial_valid && epoch_valid && !replayed && read_u64("deadline_ms", deadline_ms) &&
+			read_u32("account_id", t.account_id) && read_u32("id", t.character) && read_u32("zone", t.zone) &&
+			read_u32("instance", t.instance) && read_u32("server", t.server) && read_u64("session", session);
+		t.session = session;
+		const bool fresh = hs::live::FreshDeadline(deadline_ms, now_ms);
+		auto* c = parsed && zone ? entity_list.GetClientByCharID(t.character) : nullptr;
+		const bool current = parsed && fresh && c && c->Connected() && !c->Admin() && t.Complete() &&
+			t.Matches({c->AccountID(), c->CharacterID(), zone->GetZoneID(), zone->GetInstanceID(), m_zone_server_id, c->HailstoneSession()});
+		nlohmann::json result = {{"status", current ? "ok" : "stale"}, {"kind", 1}, {"truncated", false},
+			{"cursor_locked", false},
+			{"possessions_mask", "0"},
+			{"coin", {{"platinum", 0}, {"gold", 0}, {"silver", 0}, {"copper", 0}}}, {"items", nlohmann::json::array()}};
+		const bool remembered = current && m_recent_player_actions.Remember(world_epoch, serial, deadline_ms, now_ms);
+		if (current && !remembered) result["status"] = "busy";
+		if (remembered) {
+			result["cursor_locked"] = c->GetInv().CursorSize() > 1;
+			result["possessions_mask"] = std::to_string(c->GetInv().GetLookup()->PossessionsBitmask);
+			result["coin"] = {{"platinum", c->GetPlatinum()}, {"gold", c->GetGold()},
+				{"silver", c->GetSilver()}, {"copper", c->GetCopper()}};
+			std::function<void(const EQ::ItemInstance*, int, int, int)> add_item;
+			add_item = [&](const EQ::ItemInstance* item, int slot, int bag_slot, int parent_index) {
+				if (!item || result["items"].size() >= hs::live::kPlayerInspectMaxItems) {
+					result["truncated"] = true;
+					return;
+				}
+				const auto* data = item->GetItem();
+				if (!data) return;
+				nlohmann::json augments = nlohmann::json::array();
+				for (uint8 i = 0; i < EQ::invaug::SOCKET_COUNT; ++i) augments.push_back(item->GetAugmentItemID(i));
+				const int index = static_cast<int>(result["items"].size());
+				result["items"].push_back({{"index", index}, {"slot", slot}, {"bag_slot", bag_slot}, {"parent_index", parent_index},
+					{"item_id", data->ID}, {"name", hs::audit::CleanText(data->Name)}, {"icon", data->Icon},
+					{"charges", item->GetCharges()}, {"attuned", item->IsAttuned()}, {"tint", item->GetColor()}, {"bag_slots", data->BagSlots},
+					{"augments", std::move(augments)}});
+				if (data->BagSlots) {
+					for (uint8 i = 0; i < data->BagSlots; ++i) {
+						if (const auto* child = item->GetItem(i)) add_item(child, slot, i, index);
+					}
+				}
+			};
+			c->GetInv().ForEachTopLevel([&](int16 slot, EQ::ItemInstance* item) {
+				if (slot == EQ::invslot::slotCursor || slot == INVALID_INDEX ||
+				    EQ::ValueWithin(slot, EQ::invslot::EQUIPMENT_BEGIN, EQ::invslot::EQUIPMENT_END) ||
+				    EQ::ValueWithin(slot, EQ::invslot::GENERAL_BEGIN, EQ::invslot::GENERAL_END)) {
+					if (slot == INVALID_INDEX || !hs::live::PlayerInventorySlotEnabled(
+						static_cast<uint32_t>(slot), c->GetInv().GetLookup()->PossessionsBitmask)) return;
+					add_item(item, slot, -1, -1);
+				}
+			});
+			while (result.dump().size() > hs::live::kPlayerInspectMaxBytes && !result["items"].empty()) {
+				result["items"].erase(result["items"].end() - 1);
+				result["truncated"] = true;
+			}
+			if (result.dump().size() > hs::live::kPlayerInspectMaxBytes) {
+				result["status"] = "too_large";
+				result["coin"] = {{"platinum", 0}, {"gold", 0}, {"silver", 0}, {"copper", 0}};
+				result["items"] = nlohmann::json::array();
+			}
+		}
+		if (epoch_valid && !replayed) {
+			SendCluster({{"op", "player.inspect.result"}, {"world_epoch", world_epoch}, {"serial", serial}, {"result", result}});
+		}
+		return;
+	}
 	if (op == "player.action") {
-		const hs::live::Target t{body.value("id", 0u), body.value("zone", 0u), body.value("instance", 0u),
-			body.value("server", 0u), body.value("session", uint64(0))};
-		auto* c = zone ? entity_list.GetClientByCharID(t.character) : nullptr;
-		bool ok = c && c->Connected() && !c->Admin() && t.Matches({c->CharacterID(), zone->GetZoneID(),
+		auto read_u32 = [&](const char* key, uint32& value) {
+			auto it = body.find(key);
+			if (it == body.end() || !it->is_number_integer()) return false;
+			if (it->is_number_unsigned()) {
+				auto n = it->get<uint64>();
+				if (n > UINT32_MAX) return false;
+				value = static_cast<uint32>(n);
+				return true;
+			}
+			auto n = it->get<int64>();
+			if (n < 0 || static_cast<uint64>(n) > UINT32_MAX) return false;
+			value = static_cast<uint32>(n);
+			return true;
+		};
+		auto read_u64 = [&](const char* key, uint64& value) {
+			auto it = body.find(key);
+			if (it == body.end() || !it->is_number_integer()) return false;
+			if (it->is_number_unsigned()) { value = it->get<uint64>(); return true; }
+			auto n = it->get<int64>();
+			if (n < 0) return false;
+			value = static_cast<uint64>(n);
+			return true;
+		};
+		hs::live::Target t{};
+		uint32 serial = 0;
+		uint64 session = 0, deadline_ms = 0, world_epoch = 0;
+		const bool serial_valid = body.is_object() && read_u32("serial", serial) && serial != 0;
+		const bool epoch_valid = serial_valid && read_u64("world_epoch", world_epoch) && world_epoch != 0 &&
+			m_hello_epoch && *m_hello_epoch != 0 && world_epoch == *m_hello_epoch;
+		const auto now_ms = static_cast<uint64>(std::chrono::duration_cast<std::chrono::milliseconds>(
+			std::chrono::system_clock::now().time_since_epoch()).count());
+		const bool replayed = epoch_valid && m_recent_player_actions.Seen(world_epoch, serial, now_ms);
+		const bool parsed = serial_valid && epoch_valid && !replayed && read_u64("deadline_ms", deadline_ms) &&
+			read_u32("account_id", t.account_id) && read_u32("id", t.character) &&
+			read_u32("zone", t.zone) && read_u32("instance", t.instance) && read_u32("server", t.server) &&
+			read_u64("session", session);
+		const bool fresh = hs::live::FreshDeadline(deadline_ms, now_ms);
+		t.session = session;
+		auto action_it = body.find("action");
+		auto message_it = body.find("message");
+		const std::string action = action_it != body.end() && action_it->is_string() ? action_it->get<std::string>() : "";
+		const std::string message = message_it != body.end() && message_it->is_string() ? message_it->get<std::string>() : "";
+		float teleport_x = 0.0f, teleport_y = 0.0f, teleport_z = 0.0f;
+		bool teleport_position_valid = true;
+		if (action == "teleport" || action == "summon") {
+			auto position_it = body.find("position");
+			if (position_it != body.end() && position_it->is_object() && position_it->size() == 3) {
+				auto read_position = [&](const char* key, float& out) {
+					auto it = position_it->find(key);
+					if (it == position_it->end() || !it->is_number()) return false;
+					double value = it->get<double>();
+					if (!hs::live::FinitePositionComponent(value)) return false;
+					out = static_cast<float>(value);
+					return true;
+				};
+				if (!read_position("x", teleport_x) || !read_position("y", teleport_y) ||
+				    !read_position("z", teleport_z)) teleport_position_valid = false;
+			} else teleport_position_valid = false;
+		}
+		bool valid_message = true;
+		if (action == "message") {
+			std::string reason;
+			valid_message = message_it != body.end() && message_it->is_string() && hs::live::ValidPlayerMessage(message, reason);
+		}
+		const bool valid_ban_reason = action != "ban" ||
+			(message_it != body.end() && message_it->is_string() &&
+			 hs::live::ValidPlayerBanReason(message));
+		uint32_t from_slot = 0, to_slot = 0, expected_from_item_id = 0, expected_to_item_id = 0;
+		auto read_object_u32 = [](const nlohmann::json& object, const char* name, uint32 max, uint32& value) {
+			auto field = object.find(name);
+			if (field == object.end() || !field->is_number_integer()) return false;
+			if (field->is_number_unsigned()) {
+				const auto number = field->get<uint64>();
+				if (!hs::live::ValidPlayerUnsignedField(number, max)) return false;
+				value = static_cast<uint32>(number);
+				return true;
+			}
+			const auto number = field->get<int64>();
+			if (number < 0 || !hs::live::ValidPlayerUnsignedField(static_cast<uint64>(number), max)) return false;
+			value = static_cast<uint32>(number);
+			return true;
+		};
+		const auto move_it = body.find("inventory_move");
+		const bool move_shape = action == "move_item" && move_it != body.end() && move_it->is_object() && move_it->size() == 4 &&
+			read_object_u32(*move_it, "from_slot", INT16_MAX, from_slot) &&
+			read_object_u32(*move_it, "to_slot", INT16_MAX, to_slot) &&
+			read_object_u32(*move_it, "expected_from_item_id", UINT32_MAX, expected_from_item_id) && expected_from_item_id != 0 &&
+			read_object_u32(*move_it, "expected_to_item_id", UINT32_MAX, expected_to_item_id);
+		const auto remove_it = body.find("inventory_remove");
+		uint32_t remove_slot = 0, expected_item_id = 0;
+		bool force_empty = false;
+		const bool remove_shape = action == "remove_item" && remove_it != body.end() && remove_it->is_object() && remove_it->size() == 3 &&
+			read_object_u32(*remove_it, "slot", INT16_MAX, remove_slot) &&
+			read_object_u32(*remove_it, "expected_item_id", UINT32_MAX, expected_item_id) && expected_item_id != 0 &&
+			remove_it->contains("force_empty") && remove_it->at("force_empty").is_boolean();
+		const auto coin_it = body.find("inventory_coin");
+		uint32_t coin_platinum = 0, coin_gold = 0, coin_silver = 0, coin_copper = 0;
+		auto read_coin = [&](const char* key, uint32_t& value) {
+			auto it = coin_it->find(key);
+			if (it == coin_it->end() || !it->is_number_integer()) return false;
+			if (it->is_number_unsigned()) {
+				const auto number = it->get<uint64>();
+				if (number > hs::live::kPlayerCoinDenominationMax) return false;
+				value = static_cast<uint32_t>(number);
+				return true;
+			}
+			const auto number = it->get<int64>();
+			if (number < 0 || static_cast<uint64>(number) > hs::live::kPlayerCoinDenominationMax) return false;
+			value = static_cast<uint32_t>(number);
+			return true;
+		};
+		const bool coin_shape = action == "set_coin" && coin_it != body.end() && coin_it->is_object() && coin_it->size() == 4 &&
+			read_coin("platinum", coin_platinum) && read_coin("gold", coin_gold) &&
+			read_coin("silver", coin_silver) && read_coin("copper", coin_copper);
+		const auto item_it = body.find("inventory_item");
+		uint32_t item_slot = 0, item_expected_id = 0, item_id = 0, item_color = 0, item_augment_count = 0;
+		int32_t item_charges = 0;
+		bool item_charges_present = false;
+		bool item_shape = (action == "set_item" || action == "update_item") &&
+			item_it != body.end() && item_it->is_object() &&
+			read_object_u32(*item_it, "slot", INT16_MAX, item_slot) &&
+			read_object_u32(*item_it, "expected_item_id", UINT32_MAX, item_expected_id) &&
+			(action != "set_item" || read_object_u32(*item_it, "item_id", UINT32_MAX, item_id));
+		if (item_shape) {
+			for (auto field = item_it->begin(); field != item_it->end(); ++field) {
+				if (field.key() != "slot" && field.key() != "expected_item_id" && field.key() != "item_id" &&
+					field.key() != "charges" && field.key() != "attuned" && field.key() != "color" && field.key() != "augments") item_shape = false;
+			}
+			if (action == "update_item" && item_it->contains("item_id")) item_shape = false;
+			if (item_it->contains("charges")) {
+				const auto& value = item_it->at("charges");
+				if (!value.is_number_integer() || value.get<int64_t>() < INT32_MIN || value.get<int64_t>() > INT32_MAX) item_shape = false;
+				else { item_charges = static_cast<int32_t>(value.get<int64_t>()); item_charges_present = true; }
+			}
+			if (item_it->contains("attuned") && !item_it->at("attuned").is_boolean()) item_shape = false;
+			if (item_it->contains("color") && !read_object_u32(*item_it, "color", UINT32_MAX, item_color)) item_shape = false;
+			if (item_it->contains("augments")) {
+				const auto& augments = item_it->at("augments");
+				if (!augments.is_array() || augments.size() > hs::live::kPlayerInventoryAugmentSlots) item_shape = false;
+				else {
+					item_augment_count = static_cast<uint32_t>(augments.size());
+					for (const auto& augment : augments) {
+						if (!augment.is_number_integer() || augment.get<int64_t>() < 0 || augment.get<uint64_t>() > UINT32_MAX) item_shape = false;
+					}
+				}
+			}
+			item_shape = item_shape && (action == "set_item"
+				? hs::live::ValidPlayerInventorySet(item_slot, item_id, item_charges_present, item_charges, item_augment_count)
+				: hs::live::ValidPlayerInventoryUpdate(item_slot, item_expected_id, item_charges_present, item_charges, item_augment_count));
+		}
+		if (remove_shape) {
+			force_empty = remove_it->at("force_empty").get<bool>();
+		}
+		auto* c = parsed && zone ? entity_list.GetClientByCharID(t.character) : nullptr;
+		bool ok = parsed && fresh && c && c->Connected() && !c->Admin() && t.Complete() &&
+			t.Matches({c->AccountID(), c->CharacterID(), zone->GetZoneID(),
 			zone->GetInstanceID(), m_zone_server_id, c->HailstoneSession()});
-		if (ok && body.value("action", "") == "kick") c->Kick("Removed by a game administrator");
-		else if (ok && body.value("action", "") == "message")
-			c->Message(Chat::Yellow, "[GM] %s", body.value("message", "").c_str());
-		else ok = false;
-		SendCluster({{"op", "player.result"}, {"serial", body.value("serial", 0u)}, {"ok", ok}});
+		std::string result_message = ok ? "Applied" : "Player session unavailable or changed.";
+		bool result_outcome_unknown = false;
+		if ((action == "teleport" || action == "summon") && !teleport_position_valid) {
+			ok = false;
+			result_message = "Invalid teleport position.";
+		}
+		if (ok && (action == "heal" || action == "kill" || action == "teleport" || action == "summon" || action == "ban" ||
+			action == "move_item" || action == "remove_item" || action == "set_coin" || action == "set_item" || action == "update_item") &&
+			!RuleB(Zone, EnableHailstoneLiveActions)) {
+			ok = false;
+			result_message = "Live actions are disabled in this zone.";
+		}
+		if (ok && (action == "teleport" || action == "summon")) {
+			if (!zone->zonemap) {
+				ok = false;
+				result_message = "Zone map is unavailable.";
+			} else {
+				glm::vec3 requested(teleport_x, teleport_y, teleport_z), ground;
+				const float ground_z = zone->zonemap->FindGround(requested, &ground);
+				if (!std::isfinite(ground_z) || ground_z == BEST_Z_INVALID || std::abs(ground_z - teleport_z) > 20.0f) {
+					ok = false;
+					result_message = "Teleport destination is not safe.";
+				} else {
+					teleport_z = ground_z;
+				}
+			}
+		}
+		const bool supported_action = action == "kick" || action == "heal" || action == "kill" || action == "teleport" || action == "summon" ||
+			(action == "move_item" && move_shape &&
+			 hs::live::ValidPlayerInventoryMoveRequest(from_slot, to_slot, expected_from_item_id, expected_to_item_id) &&
+			 hs::live::PlayerInventorySlotEnabled(from_slot, c ? c->GetInv().GetLookup()->PossessionsBitmask : 0) &&
+			 hs::live::PlayerInventorySlotEnabled(to_slot, c ? c->GetInv().GetLookup()->PossessionsBitmask : 0)) ||
+			(action == "remove_item" && remove_shape && hs::live::ValidPlayerInventoryRemove(remove_slot, expected_item_id) &&
+			 hs::live::PlayerInventorySlotEnabled(remove_slot, c ? c->GetInv().GetLookup()->PossessionsBitmask : 0)) ||
+			(action == "set_coin" && coin_shape && hs::live::ValidPlayerCoin(coin_platinum, coin_gold, coin_silver, coin_copper)) ||
+			((action == "set_item" || action == "update_item") && item_shape &&
+			 hs::live::PlayerInventorySlotEnabled(item_slot, c ? c->GetInv().GetLookup()->PossessionsBitmask : 0)) ||
+			(action == "ban" && valid_ban_reason) ||
+			(action == "message" && valid_message);
+		if (ok && !supported_action) {
+			ok = false;
+			result_message = action == "ban" ? "Invalid ban reason." : action == "move_item" ? "Inventory move request is invalid." :
+				action == "remove_item" ? "Inventory removal request is invalid." :
+				(action == "set_item" || action == "update_item") ? "Inventory item request is invalid." : "Unsupported player action.";
+		}
+		if (ok && !m_recent_player_actions.Remember(world_epoch, serial, deadline_ms, now_ms)) {
+			ok = false;
+			result_message = "Action request expired or was already handled.";
+		}
+		if (ok) {
+			if (action == "kick") c->Kick("Removed by a game administrator");
+			else if (action == "heal") c->RestoreHealth();
+			else if (action == "kill") c->GMKill();
+			else if (action == "teleport" || action == "summon") c->GMMove(teleport_x, teleport_y, teleport_z, c->GetHeading(), false);
+			else if (action == "move_item") {
+				// Public slots (equipment, carried, cursor, 251-350 bag children) map to EQEmu's native slots.
+				const int16 native_from_slot = static_cast<int16>(hs::live::PlayerInventoryNativeSlot(from_slot));
+				const int16 native_to_slot = static_cast<int16>(hs::live::PlayerInventoryNativeSlot(to_slot));
+				auto item_id_at = [c](int16 native_slot) -> uint32_t {
+					const auto* item = c->GetInv().GetItem(native_slot);
+					return item && item->GetItem() ? item->GetItem()->ID : 0;
+				};
+				// The hands as they would be after the whole move.
+				auto item_after = [c, native_from_slot, native_to_slot](int16 native_slot) -> const EQ::ItemInstance* {
+					if (native_slot == native_from_slot) return c->GetInv().GetItem(native_to_slot);
+					if (native_slot == native_to_slot) return c->GetInv().GetItem(native_from_slot);
+					return c->GetInv().GetItem(native_slot);
+				};
+				auto hand_after = [&item_after](int16 native_slot) {
+					hs::live::PlayerInventoryHandItem hand;
+					const auto* item = item_after(native_slot);
+					if (item && item->GetItem()) {
+						hand.present = true;
+						hand.weapon = item->IsWeapon();
+						hand.two_hander = item->GetItem()->IsType2HWeapon();
+					}
+					return hand;
+				};
+				// May the instance in `inst` land in the public slot `dest`? Both sides of a swap are checked.
+				auto placeable = [c, &hand_after](uint32_t dest, int16 native_dest, const EQ::ItemInstance* inst) {
+					if (!inst || !inst->GetItem()) return true;
+					hs::live::PlayerInventoryMoveItem moved_item{inst->IsClassBag() || inst->GetItem()->BagSlots > 0, inst->GetItem()->Size};
+					hs::live::PlayerInventoryMoveParent parent;
+					const bool bag_child = hs::live::PlayerInventoryBagParentSlot(dest) != UINT32_MAX;
+					const EQ::ItemInstance* bag = bag_child ? c->GetInv().GetItem(EQ::InventoryProfile::CalcSlotId(native_dest)) : nullptr;
+					if (bag && bag->GetItem()) {
+						parent.present = true;
+						parent.is_container = bag->IsClassBag();
+						parent.slots = bag->GetItem()->BagSlots;
+						parent.capacity = bag->GetItem()->BagSize;
+					}
+					if (!hs::live::PlayerInventoryPlacementAllowed(dest, moved_item, parent)) return false;
+					// quivers, bandoliers and other restricted containers, as live set checks them
+					if (bag_child && !EQ::InventoryProfile::CanItemFitInContainer(inst->GetItem(), bag->GetItem())) return false;
+					if (native_dest > EQ::invslot::EQUIPMENT_END) return true;
+					// Checked before SwapItem, which attunes the item before it can refuse it.
+					const auto deity = inst->GetItem()->Deity;
+					return inst->IsEquipable(c->GetBaseRace(), c->GetBaseClass()) && inst->IsEquipable(native_dest) &&
+						inst->GetItemRequiredLevel(true) <= c->GetLevel() &&
+						(!deity || !c->GetDeity() || (Deity::GetBitmask(c->GetDeity()) & deity)) &&
+						hs::live::PlayerInventoryEquipmentAllowed(dest,
+							inst->GetItem()->ItemType == EQ::item::ItemTypeAugmentation,
+							hand_after(EQ::invslot::slotPrimary), hand_after(EQ::invslot::slotSecondary),
+							c->CanThisClassDualWield());
+				};
+				if (!hs::live::PlayerInventoryMoveMatches(
+					item_id_at(native_from_slot), item_id_at(native_to_slot), expected_from_item_id, expected_to_item_id) ||
+					!hs::live::PlayerInventoryMoveCursorQueueAllowed(from_slot, to_slot, static_cast<size_t>(c->GetInv().CursorSize())) ||
+					c->IsTrader() || (c->trade && c->trade->state != TradeNone)) {
+					ok = false;
+					result_message = "Inventory changed or stale; refresh before moving items.";
+				}
+				else if ((from_slot == EQ::invslot::slotCursor && c->GetInv().GetItem(native_from_slot) &&
+					c->GetInv().GetItem(native_from_slot)->IsClassBag()) || // cursor bags carry their own contents; refuse like removal
+					!placeable(to_slot, native_to_slot, c->GetInv().GetItem(native_from_slot)) ||
+					!placeable(from_slot, native_from_slot, c->GetInv().GetItem(native_to_slot))) {
+					ok = false;
+					result_message = "Inventory move is incompatible with the selected slots.";
+				}
+				else {
+					MoveItem_Struct move{};
+					move.from_slot = native_from_slot;
+					move.to_slot = native_to_slot;
+					move.number_in_stack = 0;
+					if (!database.TransactionBeginStrict().Success()) {
+						c->SwapItemResync(&move, false);
+						ok = false;
+						result_message = "Inventory move could not start; refresh before retrying.";
+					}
+					else {
+						c->BeginAchievementInventoryTransaction();
+						const bool moved = c->SwapItem(&move);
+						const bool failed = database.TransactionStrictFailed();
+						bool committed = false;
+						// SwapItem can delete items in memory and then refuse, so anything short of a clean commit is
+						// rolled back and the player reloads from the database.
+						if (moved && !failed) committed = database.TransactionCommitStrict().Success();
+						else database.TransactionRollbackStrict();
+						c->EndAchievementInventoryTransaction(committed);
+						if (committed) {
+							c->SwapItemResync(&move, false);
+							const auto material = EQ::InventoryProfile::CalcMaterialFromSlot(native_from_slot);
+							if (material != EQ::textures::materialInvalid) c->SendWearChange(material);
+						}
+						else {
+							LogError("Disconnecting [{}] after an unresolved operator inventory transaction", c->GetCleanName());
+							c->Disconnect();
+							ok = false;
+							result_outcome_unknown = true;
+							result_message = "Inventory move outcome unknown; inspect before retrying.";
+						}
+					}
+				}
+			}
+			else if (action == "remove_item") {
+				auto item_id_at = [c](uint32_t slot) -> uint32_t {
+					const auto* item = c->GetInv().GetItem(static_cast<int16>(hs::live::PlayerInventoryNativeSlot(slot)));
+					return item && item->GetItem() ? item->GetItem()->ID : 0;
+				};
+				const int16 native_remove_slot = static_cast<int16>(hs::live::PlayerInventoryNativeSlot(remove_slot));
+				bool bag_child_valid = true;
+				if (remove_slot >= hs::live::kPlayerInventoryGeneralBagSlotBegin && remove_slot <= hs::live::kPlayerInventoryGeneralBagSlotEnd) {
+					const auto* parent = c->GetInv().GetItem(EQ::InventoryProfile::CalcSlotId(native_remove_slot));
+					bag_child_valid = parent && parent->GetItem() && parent->IsClassBag() &&
+						hs::live::PlayerInventoryBagChildEnabled(remove_slot, parent->GetItem()->BagSlots);
+				}
+				if (!bag_child_valid || !hs::live::PlayerInventoryRemoveMatches(item_id_at(remove_slot), expected_item_id) ||
+					(remove_slot == EQ::invslot::slotCursor &&
+						(c->GetInv().CursorSize() > 1 || (c->GetInv().GetItem(EQ::invslot::slotCursor) &&
+						 c->GetInv().GetItem(EQ::invslot::slotCursor)->IsClassBag())))) {
+					ok = false;
+					result_message = "Inventory changed or stale; refresh before removing items.";
+				}
+				else if (auto* item = c->GetInv().GetItem(native_remove_slot); item && item->GetItem() && item->GetItem()->IsClassBag() && !force_empty && [&item]() {
+					for (uint8 bag_slot = EQ::invbag::SLOT_BEGIN; bag_slot < EQ::invbag::SLOT_COUNT; ++bag_slot) {
+						if (item->GetItem(bag_slot)) return true;
+					}
+					return false;
+				}()) {
+					ok = false;
+					result_message = "Bag contains items; confirm removal of contents.";
+				}
+				else {
+					MoveItem_Struct resync{};
+					resync.from_slot = native_remove_slot;
+					resync.to_slot = native_remove_slot;
+					if (!database.TransactionBeginStrict().Success()) {
+						c->SwapItemResync(&resync, false);
+						ok = false;
+						result_message = "Inventory removal could not start; refresh before retrying.";
+					}
+					else {
+						c->BeginAchievementInventoryTransaction();
+						c->DeleteItemInInventory(native_remove_slot, 0, false);
+						const bool removed = item_id_at(remove_slot) == 0;
+						const bool failed = database.TransactionStrictFailed();
+						bool committed = false;
+						bool commit_failed = false;
+						if (!failed && removed) {
+							committed = database.TransactionCommitStrict().Success();
+							commit_failed = !committed;
+						}
+						else database.TransactionRollbackStrict();
+						c->EndAchievementInventoryTransaction(committed);
+						if (committed) {
+							c->SwapItemResync(&resync, false);
+							result_message = "Inventory item removed.";
+						}
+						else if (failed || commit_failed) {
+							LogError("Disconnecting [{}] after an unresolved operator inventory removal", c->GetCleanName());
+							c->Disconnect();
+							ok = false;
+							result_outcome_unknown = true;
+							result_message = "Inventory removal outcome unknown; inspect before retrying.";
+						}
+						else {
+							c->SwapItemResync(&resync, false);
+							ok = false;
+							result_message = "Inventory removal was refused; inspect before retrying.";
+						}
+					}
+				}
+			}
+			else if (action == "set_item" || action == "update_item") {
+				const int16 slot = static_cast<int16>(hs::live::PlayerInventoryNativeSlot(item_slot));
+				auto* current = c->GetInv().GetItem(slot);
+				const uint32_t actual_item_id = current && current->GetItem() ? current->GetID() : 0;
+				const uint32_t expected_item_id = action == "set_item" ? item_expected_id : item_expected_id;
+				if (!hs::live::PlayerInventorySetMatches(actual_item_id, expected_item_id) ||
+					(action == "update_item" && actual_item_id == 0) ||
+					(slot == EQ::invslot::slotCursor && c->GetInv().CursorSize() > 1)) {
+					ok = false;
+					result_message = "Inventory changed or stale; refresh before editing items.";
+				}
+				else {
+					const bool bag_child = item_slot >= hs::live::kPlayerInventoryGeneralBagSlotBegin &&
+						item_slot <= hs::live::kPlayerInventoryGeneralBagSlotEnd;
+					const bool cursor_slot = slot == EQ::invslot::slotCursor;
+					const auto* item_data = action == "set_item" ? database.GetItem(item_id) : current->GetItem();
+					bool compatible = item_data != nullptr;
+					if (compatible && item_charges_present && !hs::live::ValidPlayerInventoryItemCharges(
+						item_data->Stackable, item_data->StackSize, item_data->MaxCharges, item_charges)) compatible = false;
+					if (compatible && cursor_slot && (item_data->BagSlots > 0 || (current && current->IsClassBag()))) compatible = false;
+					if (compatible && bag_child) {
+						const int16 parent_slot = EQ::InventoryProfile::CalcSlotId(slot);
+						const auto* bag = c->GetInv().GetItem(parent_slot);
+						compatible = bag && bag->GetItem() && bag->IsClassBag() && item_data->BagSlots == 0 &&
+							hs::live::PlayerInventoryBagChildEnabled(item_slot, bag->GetItem()->BagSlots) &&
+							item_data->Size <= bag->GetItem()->BagSize &&
+							(action != "set_item" || EQ::InventoryProfile::CanItemFitInContainer(item_data, bag->GetItem()));
+					}
+					else if (compatible && slot <= EQ::invslot::EQUIPMENT_END) {
+						EQ::ItemInstance slot_probe(item_data);
+						compatible = slot_probe.IsEquipable(c->GetBaseRace(), c->GetClass()) && slot_probe.IsEquipable(slot);
+					}
+					if (compatible && action == "set_item" && current && current->IsClassBag()) {
+						for (uint8 bag_slot = EQ::invbag::SLOT_BEGIN; bag_slot < EQ::invbag::SLOT_COUNT; ++bag_slot) {
+							if (current->GetItem(bag_slot)) { compatible = false; break; }
+						}
+					}
+					std::unique_ptr<EQ::ItemInstance> replacement;
+					if (compatible && action == "set_item") {
+						const int32 initial_charges = item_charges_present ? item_charges :
+							hs::live::DefaultPlayerInventoryItemCharges(item_data->Stackable, item_data->MaxCharges);
+						compatible = hs::live::ValidPlayerInventoryItemCharges(
+							item_data->Stackable, item_data->StackSize, item_data->MaxCharges, initial_charges);
+						if (compatible) {
+							replacement.reset(database.CreateItem(item_id, static_cast<int16>(initial_charges)));
+							compatible = replacement && replacement->GetItem();
+						}
+						if (compatible && item_it->contains("attuned")) replacement->SetAttuned(item_it->at("attuned").get<bool>());
+						if (compatible && item_it->contains("color")) replacement->SetColor(item_color);
+					}
+					else if (compatible) replacement.reset(current->Clone());
+					if (compatible && action == "update_item") {
+						if (item_charges_present) replacement->SetCharges(static_cast<int16>(item_charges));
+						if (item_it->contains("attuned")) replacement->SetAttuned(item_it->at("attuned").get<bool>());
+						if (item_it->contains("color")) replacement->SetColor(item_color);
+					}
+					if (compatible && item_it->contains("augments")) {
+						for (uint8 augment_slot = 0; augment_slot < EQ::invaug::SOCKET_COUNT; ++augment_slot) replacement->DeleteAugment(augment_slot);
+						const auto& augments = item_it->at("augments");
+						for (uint8 augment_slot = 0; augment_slot < augments.size(); ++augment_slot) {
+							const uint32_t augment_id = augments[augment_slot].get<uint32_t>();
+							if (!augment_id) continue;
+							std::unique_ptr<EQ::ItemInstance> augment(database.CreateItem(augment_id));
+							if (!augment || !augment->GetItem() ||
+								!replacement->IsAugmentSlotAvailable(augment->GetAugmentType(), augment_slot) ||
+								!replacement->AvailableWearSlot(augment->GetItem()->Slots)) {
+								compatible = false;
+								break;
+							}
+							replacement->PutAugment(augment_slot, *augment);
+						}
+					}
+					if (compatible && replacement && (action == "set_item" || item_it->contains("augments"))) {
+						std::vector<const EQ::ItemData*> candidate_items{replacement->GetItem()};
+						for (uint8 augment_slot = 0; augment_slot < EQ::invaug::SOCKET_COUNT; ++augment_slot) {
+							if (const auto* augment = replacement->GetAugment(augment_slot)) {
+								candidate_items.push_back(augment->GetItem());
+							}
+						}
+						for (size_t i = 0; compatible && i < candidate_items.size(); ++i) {
+							if (!candidate_items[i]) { compatible = false; break; }
+							if (action == "set_item" || i > 0) {
+								compatible = !c->CheckLoreConflict(candidate_items[i], slot);
+							}
+							for (size_t j = 0; compatible && j < i; ++j) {
+								compatible = !EQ::ItemData::CheckLoreConflict(candidate_items[i], candidate_items[j]);
+							}
+						}
+					}
+					if (compatible) replacement->UpdateOrnamentationInfo();
+					if (!compatible || !replacement) {
+						ok = false;
+						result_message = "Inventory item is incompatible with the destination slot.";
+					}
+					else {
+						std::unique_ptr<EQ::ItemInstance> restore(current ? current->Clone() : nullptr);
+						if (!database.TransactionBeginStrict().Success()) {
+							ok = false;
+							result_message = "Inventory item edit could not start; refresh before retrying.";
+						}
+						else {
+							c->BeginAchievementInventoryTransaction();
+							const int16 placed_slot = c->GetInv().PutItem(slot, *replacement);
+							bool saved = placed_slot == slot;
+							if (saved && cursor_slot) {
+								auto cursor_begin = c->GetInv().cursor_cbegin(), cursor_end = c->GetInv().cursor_cend();
+								saved = database.SaveCursor(c->CharacterID(), cursor_begin, cursor_end);
+							}
+							else if (saved) saved = database.SaveInventory(c->CharacterID(), c->GetInv().GetItem(slot), slot);
+							c->UpdateAchievementForOwnItem(item_id);
+							const bool failed = database.TransactionStrictFailed();
+							bool committed = false;
+							if (saved && !failed) committed = database.TransactionCommitStrict().Success();
+							else database.TransactionRollbackStrict();
+							c->EndAchievementInventoryTransaction(committed);
+							if (committed) {
+								c->CalcBonuses();
+								if (cursor_slot) c->SendCursorBuffer();
+								else c->SendItemPacket(slot, c->GetInv().GetItem(slot), ItemPacketTrade);
+								result_message = "Inventory item updated.";
+							}
+							else if (failed || (saved && !committed)) {
+								LogError("Disconnecting [{}] after an unresolved operator inventory item edit", c->GetCleanName());
+								c->Disconnect();
+								ok = false;
+								result_outcome_unknown = true;
+								result_message = "Inventory item edit outcome unknown; inspect before retrying.";
+							}
+							else {
+								if (restore) c->GetInv().PutItem(slot, *restore);
+								else c->GetInv().DeleteItem(slot);
+								ok = false;
+								result_message = "Inventory item edit was refused; inspect before retrying.";
+							}
+						}
+					}
+				}
+			}
+			else if (action == "set_coin") {
+				auto& profile = c->GetPP();
+				struct CurrencySnapshot {
+					int32 copper, silver, gold, platinum;
+					int32 copper_bank, silver_bank, gold_bank, platinum_bank;
+					int32 copper_cursor, silver_cursor, gold_cursor, platinum_cursor;
+				};
+				const CurrencySnapshot before{profile.copper, profile.silver, profile.gold, profile.platinum,
+					profile.copper_bank, profile.silver_bank, profile.gold_bank, profile.platinum_bank,
+					profile.copper_cursor, profile.silver_cursor, profile.gold_cursor, profile.platinum_cursor};
+				auto restore = [&profile, &before]() {
+					profile.copper = before.copper; profile.silver = before.silver; profile.gold = before.gold; profile.platinum = before.platinum;
+					profile.copper_bank = before.copper_bank; profile.silver_bank = before.silver_bank;
+					profile.gold_bank = before.gold_bank; profile.platinum_bank = before.platinum_bank;
+					profile.copper_cursor = before.copper_cursor; profile.silver_cursor = before.silver_cursor;
+					profile.gold_cursor = before.gold_cursor; profile.platinum_cursor = before.platinum_cursor;
+				};
+				if (!database.TransactionBeginStrict().Success()) {
+					ok = false;
+					result_message = "Player coin transaction could not start; refresh before retrying.";
+				}
+				else {
+					profile.platinum = coin_platinum;
+					profile.gold = coin_gold;
+					profile.silver = coin_silver;
+					profile.copper = coin_copper;
+					const bool saved = c->SaveCurrency();
+					const bool failed = database.TransactionStrictFailed();
+					bool committed = false;
+					if (saved && !failed) committed = database.TransactionCommitStrict().Success();
+					else database.TransactionRollbackStrict();
+					if (committed) {
+						c->SendMoneyUpdate();
+						result_message = "Player coin updated.";
+					}
+					else if (failed || (saved && !committed)) {
+						LogError("Disconnecting [{}] after an unresolved operator coin update", c->GetCleanName());
+						c->Disconnect();
+						ok = false;
+						result_outcome_unknown = true;
+						result_message = "Player coin update outcome unknown; inspect before retrying.";
+					}
+					else {
+						restore();
+						c->SendMoneyUpdate();
+						ok = false;
+						result_message = "Player coin was not changed; refresh before retrying.";
+					}
+				}
+			}
+			else if (action == "ban") {
+					auto ban_result = database.QueryDatabase(fmt::format(
+						"UPDATE account a SET status=-2, ban_reason='hs-control moderation: {}' "
+					"WHERE a.id={} AND a.status=0 AND NOT EXISTS "
+						"(SELECT 1 FROM hs_admin_accounts h WHERE h.game_account_id=a.id)",
+						Strings::Escape(message), c->AccountID()));
+				if (!ban_result.Success() || ban_result.RowsAffected() != 1) {
+					ok = false;
+					result_message = "Account changed or is protected.";
+				} else {
+					ServerPacket flag_update(ServerOP_FlagUpdate, sizeof(ServerFlagUpdate_Struct));
+					auto* update = reinterpret_cast<ServerFlagUpdate_Struct*>(flag_update.pBuffer);
+					update->account_id = c->AccountID();
+					update->admin = -2;
+					worldserver.SendPacket(&flag_update);
+					c->WorldKick();
+				}
+			}
+			else c->Message(Chat::Yellow, "[GM] %s", message.c_str());
+		}
+		if (epoch_valid && !replayed) {
+			SendCluster({{"op", "player.result"}, {"world_epoch", world_epoch}, {"serial", serial},
+				{"ok", ok}, {"outcome_unknown", result_outcome_unknown}, {"message", result_message}});
+		}
 		return;
 	}
 	if (op == cl::op::kWorldHello) {
@@ -5334,10 +6065,13 @@ void WorldServer::HandleCluster(const EQ::Net::Packet &p)
 			m_flush_hold = true; // sent from Process, after the who list
 		}
 		m_hello_epoch = hello.world_epoch;
+		m_recent_player_actions.Clear();
 		m_resync_sent = false;
 		m_world_takes_resume_metrics = hello.resume_metrics; // C5-8: a world before C5-8 does not take them
+		m_world_takes_logs_reload_receipts = hello.logs_reload_receipts; // a world before D5-8 does not take Logs receipts
 		m_resume_metrics_sent        = false; // C5-8: a new world keeps no report; send the counters again
 		m_resume_metrics_next_ms     = 0;
+		m_resume_metrics_ruleset_id  = -1;
 		if (is_zone_loaded) {
 			SendResync(hello.world_epoch, previous);
 		}
@@ -5538,6 +6272,8 @@ void WorldServer::SendResync(uint64_t world_epoch, uint32 previous_id)
 		r.raids.push_back(std::move(party));
 	}
 	r.takes.push_back(hs::warm::op::kClientIntent); // W5-4b: world sends this zone the login's intents
+	r.takes.push_back(cl::op::kPlayerActionEpoch); // player.action carries epoch/deadline and this zone enforces both
+	r.takes.push_back(cl::op::kPlayerInspect); // bounded player.inspect response is read on the owning zone thread
 	SendCluster(cl::ResyncJson(r));
 	m_resync_sent = true;
 	LogInfo(

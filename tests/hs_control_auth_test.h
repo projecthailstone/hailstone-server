@@ -305,15 +305,15 @@ private:
 			 "status.read quests.read content.read changes.read quests.test quests.reload changes.edit changes.submit "
 			 "changes.publish changes.approve quests.edit content.apply audit.read audit.verify admins.manage "
 			 "cluster.read cluster.manage deploy.read deploy.run deploy.rollback backups.read backups.run "
-			 "players.read players.manage rules.read logs.read accounts.read accounts.manage"},
+				 "players.read players.manage rules.read logs.read accounts.read accounts.manage live.positions.read live.actions.manage players.inspect live.inspect.read"},
 			{Role::Admin,
 			 "status.read quests.read content.read changes.read quests.test quests.reload changes.edit changes.submit "
 			 "changes.publish changes.approve quests.edit content.apply audit.read admins.manage "
 			 "cluster.read cluster.manage deploy.read deploy.run deploy.rollback backups.read backups.run "
-			 "players.read players.manage rules.read logs.read accounts.read accounts.manage"},
+				 "players.read players.manage rules.read logs.read accounts.read accounts.manage live.positions.read live.actions.manage players.inspect live.inspect.read"},
 			{Role::Gm,
 			 "status.read quests.read content.read changes.read quests.test quests.reload audit.read cluster.read "
-			 "deploy.read players.read"},
+				 "deploy.read players.read live.positions.read live.actions.manage players.inspect live.inspect.read"},
 			{Role::ContentDeveloper,
 			 "status.read quests.read content.read changes.read quests.test quests.reload changes.edit changes.submit "
 			 "deploy.read"},

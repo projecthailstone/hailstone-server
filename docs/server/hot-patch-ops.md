@@ -174,7 +174,7 @@ What this means for step 5:
 | `dev` | bool | `false` | `true` for a release built from a dirty tree; refused unless `deploy.allow_dev` is set (test server) |
 | `submodules` | map path → sha | `{"submodules/vcpkg": "…"}` | The submodule commits recorded in this commit (`git ls-tree`) |
 | `vcpkg` | `{manifest_hash, installed}` | | Hash of `vcpkg.json` plus the vcpkg submodule sha; the cache folder the packages came from (3.3) |
-| `servertalk` | `{version, min_peer}` | `{3, 2}` | This build's servertalk version and the oldest it talks to (4.2) |
+| `servertalk` | `{version, min_peer}` | `{4, 1}` | This build's servertalk version and the oldest it talks to (4.2) |
 | `zone_state` | map section → `{write, reads, droppable}` | `{"npcs": {"write": 2, "reads": [1, 2], "droppable": false}}` | Output of `zone --state-caps` (S 5.3) taken at build time, per section: the major it writes, the majors it reads (4.4, **R-S2**) |
 | `content_build_hash` | string | 16 hex | `BuildHash` with the default item rules, including the field layout hash (4.5) |
 | `segment_format` | int | `1` | `kSegmentFormat` (`common/content_registry.h:49`) |
@@ -351,7 +351,7 @@ Step 5 adds:
 
 1. **A hello on every servertalk connection.** Right after the shared-key handshake, both sides send
    `ServerOP_HsPeerHello` (JSON in the `THSC` envelope management.md already uses):
-   `{"servertalk": 3, "min_peer": 2, "build": "<sha40>", "role": "zonehost"}`.
+   `{"servertalk": 4, "min_peer": 1, "build": "<sha40>", "role": "zonehost"}`.
    A peer outside `[min_peer, servertalk]` on either side is refused with a logged reason and the connection closed.
    No other message is handled before the hello. World's leader epoch is not in this hello: it is in W's
    `world.hello` (W 3.4), sent right after it.
@@ -1436,11 +1436,20 @@ world's counter, the zone's `Tracker` and its catch-up plan), `zone/reload_gener
   negotiated servertalk 3 or later gets `ServerOP_HsReloadGeneration`: u8 format, u64 generation, u32 length, then
   format 1 the stock `ServerReload::Request` or format 2 the `ServerOP_HsContentInvalidate` packet (with the repop flag
   for the zones it repops); an older one gets the stock message. When the table cannot be read or written the reload
-  goes out unnumbered with a warning (as before D5-8). `SERVERTALK_VERSION` is 3.
+  goes out unnumbered with a warning (as before D5-8). Numbered reload packets remain available from servertalk 3;
+  Logs receipt tracking requires servertalk 4. A v4 World advertises `logs_reload_receipts` in `world.hello`, so a
+  v4 zone connected to an older World stays silent and an older zone connected to a v4 World is recorded as
+  untracked/unknown instead of remaining pending. `SERVERTALK_VERSION` is 4.
 - **Table.** `hs_reload_generations` (runtime, `kRuntime`, custom migration 37, expand): `generation` PK, `kind`
   (`ServerReload::Type`, 1000 for a content invalidation), `kind_name`, `opt_param`, `sent_at` (`NOW(3)`), `sent_by`
   (the GM's name, `world` or `hs-control`), `zone` and `instance_id` (a reload for one zone server; empty for every
   zone), `repop_zones` and `payload` (a content invalidation's repop list and bytes).
+- An idle host has no zone link to receive a global Logs reload. At zone boot,
+  the host checks the newest retained global Logs generation against the one
+  it loaded. A missed generation refreshes the host's log categories and
+  player event settings before the zone records its starting generation.
+  A zone-specific reload does not trigger this check on another host.
+  For unnumbered or pruned requests, reload again once a zone is running.
 - **Zone.** Each zone thread keeps a tracker: the generation its data was read at (`OnBoot`, the table's `MAX` read
   before the zone loads anything), the floor its entities have applied, the generations above the floor they also
   hold (done), the numbered reloads queued. A numbered reload at or below the floor, or already queued or done, is
@@ -1467,10 +1476,10 @@ world's counter, the zone's `Tracker` and its catch-up plan), `zone/reload_gener
   quests reload, the static data rebuild becomes the zone points, NPC emotes, alternate currencies, veteran rewards
   and content flags it also re-reads, a trap rebuild nothing; a content invalidation loses its repop, its timer reset
   becomes a quests reload and its static types become their data the same way. What the state does not hold runs
-  whole (a content invalidation repops the zone when its row's list names it). Host-level reloads (opcodes, log
-  settings) are not caught up: a zone thread does not own them (a multi-zone host refuses opcodes per zone), and the
-  host got them with its other zones. Generations with no row (pruned) are logged and skipped. A failed read tries
-  again after 5 s.
+  whole (a content invalidation repops the zone when its row's list names it). Log settings queue the shared host
+  reload handler, so the catch-up's floor does not pass a Logs generation before its delayed live packet; opcodes
+  remain excluded because a multi-zone host refuses them per zone. Generations with no row (pruned) are logged and
+  skipped. A failed read tries again after 5 s.
 - **Logs.** World: `Sending reload to all zones for type [Quest] as reload generation [N]`, `Sending reload to zone
   server [id] ([zone] instance [i]) for type [..] as reload generation [N]`. Zone: `ReloadGen: boot at reload
   generation [N]`, `ReloadGen: reload [..] generation [N] queued (..)` or `.. already in this zone ..: dropped`,
@@ -2157,8 +2166,9 @@ migrations 21-26 (the keyless tables, one per table); `EnsureDdl`'s fallback for
 
 1. Install the slice's world, hs-control (and zone, for `p99_us`) builds.
 2. `world database:updates` (custom 21-26; online, `LOCK=SHARED` for milliseconds per table).
-3. `utils/db/d5_9_grants.sh --dry-run`, then `WORLD_BIN=... utils/db/d5_9_grants.sh` (grants, `hs_sealer` and its
-   file); restart hs-control; `utils/db/d5_9_audit_grants.sh` in the server container; `hsctl audit verify` after 70 s.
+3. `utils/db/d5_9_grants.sh --dry-run`, then `WORLD_BIN=... utils/db/d5_9_grants.sh` (grants, `hs_sealer`, its
+   file and the repeatable audit result enum expansion); restart hs-control; `utils/db/d5_9_audit_grants.sh` in the
+   server container; `hsctl audit verify` after 70 s.
 4. The live fsync measurement: `utils/db/d5_9_fsync.sh compare` (sets `innodb_flush_log_at_trx_commit` 1 for the
    probe and puts it back) and a tick window at each setting (`set-flush`, `ticks`). Record the numbers below.
 5. `utils/db/d5_9_db_settings.sh install <test-server dir>`: copies the files only.

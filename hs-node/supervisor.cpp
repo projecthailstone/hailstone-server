@@ -20,8 +20,10 @@
 #include "common/eqemu_logsys.h"
 #include "common/event/event_loop.h"
 #include "common/hs_node_protocol.h"
+#include "common/hs_installation.h"
 #include "common/hs_release.h"
 #include "common/hs_tick_page.h"
+#include "common/hs_stack_key.h"
 
 #include "fmt/format.h"
 #include "uv.h"
@@ -49,6 +51,9 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#ifdef __linux__
+#include <sys/utsname.h>
+#endif
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -85,6 +90,52 @@ uint64_t NowMs()
 int64_t UnixNow()
 {
 	return static_cast<int64_t>(std::time(nullptr));
+}
+
+#ifdef __linux__
+static std::string OsReleaseField(const char* key)
+{
+	std::ifstream file("/etc/os-release");
+	std::string line;
+	const std::string prefix = std::string(key) + "=";
+	while (std::getline(file, line)) {
+		if (line.compare(0, prefix.size(), prefix) != 0) continue;
+		auto value = line.substr(prefix.size());
+		if (value.size() >= 2 && ((value.front() == '"' && value.back() == '"') ||
+		                          (value.front() == '\'' && value.back() == '\'')))
+			value = value.substr(1, value.size() - 2);
+		return value;
+	}
+	return {};
+}
+
+static long VisibleProcessCount()
+{
+	std::error_code ec;
+	long count = 0;
+	for (fs::directory_iterator it("/proc", ec), end; !ec && it != end; it.increment(ec)) {
+		const auto name = it->path().filename().string();
+		if (!name.empty() && std::all_of(name.begin(), name.end(), [](unsigned char c) { return c >= '0' && c <= '9'; })) {
+			if (++count > (1 << 20)) return -1;
+		}
+	}
+	return ec ? -1 : count;
+}
+#endif
+
+static void AddSystem(json& report)
+{
+#ifdef __linux__
+	struct utsname os{};
+	const bool have_os = ::uname(&os) == 0;
+	timespec boot{};
+	const int64_t uptime = ::clock_gettime(CLOCK_BOOTTIME, &boot) == 0 ? boot.tv_sec : -1;
+	report["system"] = LinuxSystem(have_os ? os.release : "", have_os ? os.machine : "",
+	                               uptime, ::sysconf(_SC_NPROCESSORS_ONLN), OsReleaseField("ID"),
+	                               OsReleaseField("VERSION_ID"), VisibleProcessCount());
+#else
+	(void) report;
+#endif
 }
 
 std::string Stamp()
@@ -244,6 +295,8 @@ struct Supervisor::Proc {
 	Watchdog          wd;
 	std::string       state = "stopped"; // stopped, waiting, running, stopping, backoff, failed
 	std::string       detail;
+	std::string       stack_path;
+	std::string       crash_id;
 	int               pid           = 0;
 	uint64_t          started_ms    = 0;
 	int64_t           started_unix  = 0;
@@ -266,6 +319,17 @@ struct Supervisor::Proc {
 	uint64_t          cpu_at_ms     = 0;
 	json              metrics;
 	Supervisor*       owner         = nullptr;
+};
+
+struct Supervisor::Installation {
+	json members;
+	Done done;
+	int phase = 0;
+	int pending = 0;
+	bool failed = false;
+	bool issuing = false;
+	uint64_t deadline = 0;
+	std::vector<std::string> stopped;
 };
 
 Supervisor::Supervisor(Options options) : m_options(std::move(options))
@@ -525,6 +589,13 @@ bool Supervisor::TryStart(Proc& p, std::string& error)
 	}
 	for (const auto& [k, v] : p.spec.env) {
 		env_set[k] = v;
+	}
+	p.stack_path = hs::crash::NewStackPath(m_options.state_dir);
+	p.crash_id = hs::crash::StackIdFromPath(p.stack_path);
+	env_set["HS_NODE_STACK_PATH"] = p.stack_path;
+	if (!p.crash_id.empty()) {
+		env_set["HS_NODE_CRASH_ID"] = p.crash_id;
+		env_set["HS_NODE_CRASH_DIR"] = (fs::path(m_options.server_dir) / "logs" / "crashes").string();
 	}
 #ifndef _WIN32
 	std::vector<std::string> envs;
@@ -962,6 +1033,12 @@ void Supervisor::HandleExit(Proc& p, int st)
 		{"core", core},
 		{"at", UnixNow()},
 	};
+	if (!p.crash_id.empty()) out["crash_id"] = p.crash_id;
+	const auto stack_key = hs::crash::TakeStackKey(p.stack_path);
+	p.stack_path.clear();
+	if (!stack_key.empty() && cls == ExitClass::Abnormal) {
+		out["stack_key"] = stack_key;
+	}
 	p.last_exit = out;
 
 	const auto how = e.exited ? fmt::format("exit {}", e.status) : SignalName(e.signal);
@@ -1098,6 +1175,7 @@ void Supervisor::Tick()
 			}
 		}
 	}
+	if (m_installation) AdvanceInstallation();
 	if (m_shutting_down && m_shutdown_done) {
 		const bool any = std::any_of(m_procs.begin(), m_procs.end(), [](const auto& p) { return p->pid != 0; });
 		if (!any) {
@@ -1149,12 +1227,17 @@ void Supervisor::Metrics()
 		p.metrics   = json{{"rss_kb", mem.rss_kb}, {"pss_kb", mem.pss_kb}, {"private_kb", mem.private_kb},
 		                   {"cpu_pct", std::round(pct * 10) / 10}};
 	}
-	m_metrics_at = now;
 	// the pool too: hs-control's deploy plan counts free blocks now, not at the node's hello (slice D5-6a); and the
 	// releases here now, so a release staged after the hello is seen by a rolling restart (H5-8, wave 15)
 	auto table = TableJson();
-	Emit(proto::op::kMetrics, json{{"node", m_options.config.id}, {"processes", table["processes"]},
-		{"port_pool", table["port_pool"]}, {"releases", ReleasesJson()}});
+	json report{{"node", m_options.config.id}, {"processes", table["processes"]},
+		{"port_pool", table["port_pool"]}, {"releases", ReleasesJson()}};
+	AddSystem(report);
+#ifdef __linux__
+	report["system"].update(m_host_metrics.Sample(NowMs(), ReadText("/proc/stat"), ReadText("/proc/meminfo"),
+	                                              ReadText("/proc/diskstats"), ReadText("/proc/net/dev")));
+#endif
+	Emit(proto::op::kMetrics, report);
 }
 
 void Supervisor::PruneLogsNow()
@@ -1219,7 +1302,7 @@ json Supervisor::HelloJson() const
 {
 	const json releases = ReleasesJson();
 	auto       table    = TableJson();
-	return json{
+	json hello{
 		{"node", m_options.config.id},
 		{"machine", m_options.config.machine},
 		{"node_protocol", proto::kNodeProtocol},
@@ -1229,6 +1312,8 @@ json Supervisor::HelloJson() const
 		{"processes", table["processes"]},
 		{"port_pool", table["port_pool"]},
 	};
+	AddSystem(hello);
+	return hello;
 }
 
 void Supervisor::Emit(const std::string& op, const json& body)
@@ -1240,6 +1325,9 @@ void Supervisor::Emit(const std::string& op, const json& body)
 
 Supervisor::Result Supervisor::StartProcess(const json& request)
 {
+	if (m_installation && !m_installation->issuing) {
+		return Result{false, true, "Installation restart in progress"};
+	}
 	Result r;
 	r.refused = true;
 	if (m_shutting_down) {
@@ -1309,6 +1397,10 @@ Supervisor::Result Supervisor::StartProcess(const json& request)
 
 void Supervisor::StopProcess(const json& request, Done done)
 {
+	if (m_installation && !m_installation->issuing) {
+		done(Result{false, true, "Installation restart in progress"});
+		return;
+	}
 	Result     r;
 	r.refused        = true;
 	const auto name  = request.value("name", std::string());
@@ -1397,8 +1489,143 @@ void Supervisor::StopProcess(const json& request, Done done)
 	p->stop_waiters.push_back(std::move(done));
 }
 
+// Check the selected run on the owning loop immediately before signalling it.
+// The normal restart command intentionally starts stopped entries too.
+void Supervisor::RestartZone(const json& request, Done done)
+{
+	const auto field = [&](const char* key) -> int64_t {
+		if (!request.contains(key) || !request[key].is_number_integer() || request[key] <= 0 || request[key] > INT64_MAX) return 0;
+		return request[key].get<int64_t>();
+	};
+	const auto name = request.contains("name") && request["name"].is_string() ? request["name"].get<std::string>() : "";
+	const auto* p = Find(name);
+	const auto now = UnixNow();
+	const auto due = field("restart_at");
+	if (!p || p->spec.kind != "zonehost" || p->state != "running" || !p->host_ready || p->stop_requested ||
+	    p->restart_at_ms || !p->pid || field("pid") != p->pid || field("started_at") != p->started_unix ||
+	    !due || now < due || now - due > 30) {
+		Result r;
+		r.refused = true;
+		r.message = "scheduled zone run changed, unavailable or outside the restart window";
+		done(std::move(r));
+		return;
+	}
+	// The zone signal handler saves players on their owning threads.
+	RestartProcess(json{{"name", name}, {"signal", "TERM"}, {"timeout_s", 120}}, std::move(done));
+}
+
+void Supervisor::RestartInstallation(const json& request, Done done)
+{
+	const auto now = UnixNow();
+	const auto members = InstallationMembers(TableJson().at("processes"));
+	if (m_installation || m_shutting_down || members.is_null() || !request.contains("name") ||
+	    request.at("name") != InstallationTarget || !request.contains("members") || request.at("members") != members ||
+	    !request.contains("restart_at") || !request.at("restart_at").is_number_integer() ||
+	    request.at("restart_at") > now || request.at("restart_at") < now - 30 ||
+	    std::any_of(m_procs.begin(), m_procs.end(), [](const auto& p) { return p->restart_at_ms || p->stop_requested; })) {
+		done(Result{false, true, "Installation changed, busy or outside restart window"});
+		return;
+	}
+	// A running image may have been moved or removed after startup.
+	// Avoid taking down the installation if a replacement is already missing.
+	for (const auto& m : members) {
+		const auto* p = Find(m.at("name").get<std::string>());
+		auto bin = BinPath(p->spec);
+#ifdef _WIN32
+		if (fs::path(bin).extension().empty()) bin += ".exe";
+		std::error_code ec;
+		const bool available = fs::is_regular_file(bin, ec);
+#else
+		const bool available = ::access(bin.c_str(), X_OK) == 0;
+#endif
+		if (!available) {
+			done(Result{false, true, "A game executable is unavailable"});
+			return;
+		}
+	}
+	m_installation = std::make_unique<Installation>();
+	m_installation->members = members;
+	m_installation->done = std::move(done);
+	AdvanceInstallation();
+}
+
+// Tick after reaping a complete wave. Keep world available until zones have
+// saved, then stop world and ancillary services. Restore in supervisor order
+// even on partial failure, using the original specs and their 'after' gates.
+void Supervisor::AdvanceInstallation()
+{
+	auto& run = *m_installation;
+	if (run.pending) return;
+	if (m_shutting_down) {
+		m_installation.reset();
+		return;
+	}
+	while (run.phase < 3 && !run.failed) {
+		const int wave = run.phase++;
+		for (const auto& m : run.members) {
+			const auto name = m.at("name").get<std::string>();
+			if (std::find(run.stopped.begin(), run.stopped.end(), name) != run.stopped.end()) continue;
+			const auto* p = Find(name);
+			if (!p || p->state != "running" || p->pid != m.at("pid") || p->started_unix != m.at("started_at")) {
+				run.failed = true;
+				break;
+			}
+		}
+		if (run.failed) break;
+		for (const auto& m : run.members) {
+			const int group = m.at("role") == "zonehost" ? 0 : m.at("role") == "world" ? 2 : 1;
+			if (group != wave) continue;
+			const auto name = m.at("name").get<std::string>();
+			++run.pending;
+			run.issuing = true;
+			StopProcess({{"name", name}, {"pid", m.at("pid")}, {"signal", "TERM"}, {"timeout_s", wave ? 30 : 120}},
+				[&run, name](Result r) {
+					--run.pending;
+					if (!r.ok || r.body.at("state") != "stopped") {
+						run.failed = true;
+						return;
+					}
+					run.stopped.push_back(name);
+					const auto& exit = r.body.at("exit");
+					if (exit.at("status") != 0 && exit.at("signal") != SIGTERM) run.failed = true;
+				});
+			run.issuing = false;
+		}
+		if (run.pending) return;
+	}
+	if (!run.deadline) {
+		run.deadline = NowMs() + 90000;
+		for (const auto& m : run.members) {
+			const auto name = m.at("name").get<std::string>();
+			if (std::find(run.stopped.begin(), run.stopped.end(), name) == run.stopped.end()) continue;
+			auto* p = Find(name);
+			if (!p || p->state != "stopped" || p->pid) {
+				run.failed = true;
+				continue;
+			}
+			// StartProcess queues dependencies that are not ready yet.
+			run.issuing = true;
+			if (!StartProcess({{"name", name}}).ok) run.failed = true;
+			run.issuing = false;
+		}
+	}
+	for (const auto& m : run.members) {
+		const auto* p = Find(m.at("name").get<std::string>());
+		if (p && p->state == "running" && p->ready && p->pid && p->pid != m.at("pid")) continue;
+		if (!run.failed && NowMs() < run.deadline && p && (p->state == "waiting" || p->state == "running")) return;
+		run.failed = true;
+	}
+	auto completed = std::move(m_installation);
+	if (completed->failed) completed->done(Result{false, false, "Incomplete restart. Verify all game processes."});
+	else completed->done(Result{true, false, {}, {{"state", "running"}}});
+}
+
 void Supervisor::RestartProcess(const json& request, Done done)
 {
+	if (m_installation && !m_installation->issuing) {
+		done(Result{false, true, "Installation restart in progress"});
+		return;
+	}
 	Result     r;
 	r.refused       = true;
 	const auto name = request.value("name", std::string());
@@ -1627,6 +1854,8 @@ void Supervisor::Persist() const
 			{"wd_armed", p.wd.Armed()},
 			{"restarts", p.restarts},
 			{"policy", p.policy.Json()},
+			{"stack_path", p.stack_path},
+			{"crash_id", p.crash_id},
 			{"ports_low", lease ? lease->low : 0},
 			{"last_exit", p.last_exit},
 		});
@@ -1678,6 +1907,15 @@ bool Supervisor::LoadTable(std::string& error)
 		p.ready          = e.value("ready", false);
 		p.host_ready     = e.value("host_ready", false);
 		p.restarts       = e.value("restarts", 0);
+		const auto saved_stack_path = e.value("stack_path", std::string());
+		const auto saved_crash_id = e.value("crash_id", std::string());
+		if (hs::crash::StackPathMatchesState(m_options.state_dir, saved_stack_path, saved_crash_id)) {
+			p.stack_path = saved_stack_path;
+			p.crash_id = saved_crash_id;
+		} else {
+			p.stack_path.clear();
+			p.crash_id.clear();
+		}
 		p.last_exit      = e.contains("last_exit") ? e["last_exit"] : json();
 		p.policy.Load(e.contains("policy") ? e["policy"] : json());
 		if (const int low = e.value("ports_low", 0); low && !m_pool.Restore(spec.name, low)) {
@@ -1718,6 +1956,10 @@ bool Supervisor::LoadTable(std::string& error)
 
 bool Supervisor::ReExec(const std::vector<std::string>& argv, std::string& error)
 {
+	if (m_installation && !m_installation->issuing) {
+		error = "Installation restart in progress";
+		return false;
+	}
 #ifdef _WIN32
 	error = "in-place supervisor re-exec is unavailable on Windows; stop and restart the node";
 	return false;

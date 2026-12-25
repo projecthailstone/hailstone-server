@@ -45,12 +45,18 @@
 #include "common/hs_host_protocol.h"
 #include "common/hs_zone_watch.h"
 #include "zone/zone_host.h"
+#include "zone/position.h"
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <map>
+#include <memory>
+#include <set>
 #include <string>
+#include <utility>
 
 namespace hs::zonehost {
 
@@ -89,6 +95,16 @@ public:
 	using StatsFn    = std::function<void(hs::hosts::HostMetrics &m)>;
 	// H5-7: a drain's warning to the players of one zone (an Exec on its thread); none: logged only
 	using WarnFn     = std::function<void(const ZoneSpec &zone, const std::string &text)>;
+	using LivePositionsFn = std::function<std::string(bool include_combat, bool include_health, std::optional<uint32_t> since)>;
+	using LiveMapGeometryFn = std::function<std::string(uint32_t first_triangle, uint32_t triangle_count)>;
+	using LiveMapPickFn = std::function<std::string(const glm::vec3 &from, const glm::vec3 &to)>;
+	using LiveInspectFn = std::function<std::string(uint32_t id, uint8_t kind, uint32_t token, const std::string &name)>;
+	using LiveActionFn = std::function<std::string(uint32_t id, uint8_t kind, uint32_t token, const std::string &name, const std::string &action, const glm::vec3 &position)>;
+	using LiveLootEditFn = std::function<std::string(uint32_t id, uint8_t kind, uint32_t token, const std::string &name,
+	                                                const std::string &edit_json)>;
+	using ZoneOccupiedFn = std::function<bool()>; // evaluated on the zone's owner thread
+	using ZoneRetentionKeepFn = std::function<bool(uint32_t)>; // renews the dynamic-base lease on its owner thread
+	using ZoneRetentionRemainingFn = std::function<uint32_t()>; // lease time left; zero means inactive
 
 	// `send`: world's link
 	ClusterOps(Driver &driver, ClusterIdentity identity, SendFn send, hs::cluster::EpochRecord &epochs);
@@ -102,6 +118,15 @@ public:
 	void SetShutdown(ShutdownFn fn) { m_shutdown_fn = std::move(fn); }
 	void SetStats(StatsFn fn) { m_stats = std::move(fn); }
 	void SetWarn(WarnFn fn) { m_warn = std::move(fn); }
+	void SetLivePositions(LivePositionsFn fn) { m_live_positions_fn = std::move(fn); }
+	void SetLiveMapGeometry(LiveMapGeometryFn fn) { m_live_map_geometry_fn = std::move(fn); }
+	void SetLiveMapPick(LiveMapPickFn fn) { m_live_map_pick_fn = std::move(fn); }
+	void SetLiveInspect(LiveInspectFn fn) { m_live_inspect_fn = std::move(fn); }
+	void SetLiveAction(LiveActionFn fn) { m_live_action_fn = std::move(fn); }
+	void SetLiveLootEdit(LiveLootEditFn fn) { m_live_loot_edit_fn = std::move(fn); }
+	void SetZoneOccupied(ZoneOccupiedFn fn) { m_zone_occupied_fn = std::move(fn); }
+	void SetZoneRetentionKeep(ZoneRetentionKeepFn fn) { m_zone_retention_keep_fn = std::move(fn); }
+	void SetZoneRetentionRemaining(ZoneRetentionRemainingFn fn) { m_zone_retention_remaining_fn = std::move(fn); }
 	// S5-19: more fields for the metrics op (the continuous copies' counters)
 	void SetExtraMetrics(std::function<void(nlohmann::json &)> fn) { m_extra_metrics = std::move(fn); }
 
@@ -136,7 +161,11 @@ public:
 	hs::hosts::HostMetrics Metrics() const;
 
 	// requests waiting for a zone thread's report (tests)
-	size_t Pending() const { return m_starts.size() + m_stops.size() + m_commands.size(); }
+	size_t Pending() const
+	{
+		return m_starts.size() + m_stops.size() + m_commands.size() + m_live_pending.size() + m_control_pending.size() +
+		       m_control_stop_execs.size() + m_control_stops.size();
+	}
 
 private:
 	struct Waiting {
@@ -144,6 +173,12 @@ private:
 		std::string op;
 		ZoneSpec    spec;
 		Peer        peer = Peer::World;
+	};
+	struct LiveWaiting {
+		Waiting                             waiting;
+		uint64_t                           deadline_ms = 0;
+		std::shared_ptr<std::atomic_bool> cancelled;
+		bool                               replied = false;
 	};
 	struct PeerState {
 		SendFn   send;
@@ -160,9 +195,9 @@ private:
 	          hs::hosts::Status status = hs::hosts::Status::Ok);
 	void Answer(Peer peer, const std::string &op, uint32_t request_id, hs::hosts::Status status,
 	            const std::string &reason, const std::string &message, const ZoneSpec *spec = nullptr,
-	            uint16_t port = 0);
+	            uint16_t port = 0, nlohmann::json data = nullptr);
 	void Answer(const Waiting &w, hs::hosts::Status status, const std::string &reason, const std::string &message,
-	            const ZoneSpec *spec = nullptr, uint16_t port = 0);
+	            const ZoneSpec *spec = nullptr, uint16_t port = 0, nlohmann::json data = nullptr);
 	void Event(const nlohmann::json &body);
 	void Note(bool warning, const std::string &line);
 
@@ -175,8 +210,18 @@ private:
 	void OnZoneStart(Peer peer, const nlohmann::json &body, uint32_t request_id);
 	void OnZoneStop(Peer peer, const nlohmann::json &body, uint32_t request_id);
 	void OnZoneFreeze(Peer peer, const std::string &op, const nlohmann::json &body, uint32_t request_id);
+	void OnZoneLivePositions(Peer peer, const nlohmann::json &body, uint32_t request_id);
+	void OnZoneLiveMapGeometry(Peer peer, const nlohmann::json &body, uint32_t request_id);
+	void OnZoneLiveMapPick(Peer peer, const nlohmann::json &body, uint32_t request_id);
+	void OnZoneLiveInspect(Peer peer, const nlohmann::json &body, uint32_t request_id);
+	void OnZoneLiveAction(Peer peer, const nlohmann::json &body, uint32_t request_id);
+	void OnZoneLiveLootEdit(Peer peer, const nlohmann::json &body, uint32_t request_id);
+	void OnZoneControlStatus(Peer peer, const nlohmann::json &body, uint32_t request_id);
+	void OnZoneControlKeep(Peer peer, const nlohmann::json &body, uint32_t request_id, bool play = false);
+	void OnZoneControlStop(Peer peer, const nlohmann::json &body, uint32_t request_id);
 	void OnHostCommand(Peer peer, const std::string &op, const nlohmann::json &body, uint32_t request_id);
 	void DrainTick(uint64_t now_ms);
+	void LivePositionsTick(uint64_t now_ms);
 
 	Driver                    &m_driver;
 	ClusterIdentity            m_id;
@@ -187,6 +232,15 @@ private:
 	ShutdownFn                 m_shutdown_fn;
 	StatsFn                    m_stats;
 	WarnFn                     m_warn;
+	LivePositionsFn            m_live_positions_fn;
+	LiveMapGeometryFn          m_live_map_geometry_fn;
+	LiveMapPickFn              m_live_map_pick_fn;
+	LiveInspectFn              m_live_inspect_fn;
+	LiveActionFn               m_live_action_fn;
+	LiveLootEditFn             m_live_loot_edit_fn;
+	ZoneOccupiedFn             m_zone_occupied_fn;
+	ZoneRetentionKeepFn        m_zone_retention_keep_fn;
+	ZoneRetentionRemainingFn   m_zone_retention_remaining_fn;
 	std::function<void(nlohmann::json &)> m_extra_metrics;
 
 	uint64_t m_world_epoch      = 0;
@@ -199,9 +253,18 @@ private:
 	bool     m_shutdown_asked   = false;
 
 	std::map<std::string, uint32_t> m_zone_ids; // by spec text: the zone id a zone.start gave
+	std::map<std::string, std::string> m_boot_tokens; // World-minted identity for this Runner lifetime
 	std::map<std::string, Waiting>  m_starts;   // by spec text: zone.start waiting for started or boot_failed
 	std::map<std::string, Waiting>  m_stops;    // by spec text: zone.stop waiting for stopped
 	std::map<uint64_t, Waiting>     m_commands; // by command id: a stop's or a freeze op's done report
+	std::map<std::pair<std::string, uint64_t>, LiveWaiting> m_live_pending; // by zone spec and Runner Exec id
+	std::map<std::string, std::pair<std::string, uint64_t>> m_live_by_zone; // at most one queued/running per zone
+	std::map<std::pair<std::string, uint64_t>, LiveWaiting> m_control_pending; // zone-control status Execs
+	std::map<std::string, std::pair<std::string, uint64_t>> m_control_by_zone; // one status request per zone
+	std::map<std::pair<std::string, uint64_t>, Waiting> m_control_stop_execs; // zone spec and owner-thread Exec id
+	std::map<std::string, Waiting> m_control_stops; // wait until the matching runner reports stopped
+	std::map<std::string, uint64_t> m_control_stop_deadlines; // bounded operator result wait
+	std::set<std::string> m_control_stop_uncertain; // timed-out stop may still run; clear on completion or zone end
 };
 
 } // namespace hs::zonehost

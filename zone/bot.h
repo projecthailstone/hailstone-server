@@ -430,6 +430,7 @@ public:
 	void DoItemClick(const EQ::ItemData* inst, uint16 slot_id);
 
 	bool AI_AddBotSpells(int32 bot_spell_id);
+	bool ReloadPublishedSpells();
 	void AddSpellToBotList(
 		int16 iPriority,
 		int32 iSpellID,
@@ -1132,6 +1133,8 @@ protected:
 
 private:
 	// Class Members
+	bool LoadBotSpells(int32 bot_spell_id, bool publishing);
+	bool m_published_spells_pending = false;
 	uint32 _botID;
 	uint32 _botOwnerCharacterID;
 	bool _spawnStatus;

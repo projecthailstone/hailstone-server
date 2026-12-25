@@ -175,6 +175,7 @@ void DeployHandover(Services& s, const std::string& release, const std::string& 
 void RegisterWorldHandover(http::Router& router, Services& s)
 {
 	router.AddSession("POST", "world/handover", auth::kClusterManage, [&s](Request& req, Reply reply) {
+		if (!BeginManual(s, reply)) return;
 		json body = json::object();
 		if (req.body.find_first_not_of(" \t\r\n") != std::string::npos) {
 			auto b = BodyObject(req, reply);

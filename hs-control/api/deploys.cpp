@@ -19,6 +19,10 @@
 //
 //   GET  releases                 deploy.read  the release folders here and on the nodes, with their state (current,
 //                                              rollback, present), the releases that run and world's caps mask
+//   GET  source/status            deploy.read  configured source checkout branch, commit and dirty state (read only)
+//   GET  source/branches          deploy.read  already-present local branches (read only; never fetches)
+//   POST source/branch            deploy.run   {branch}: switch a clean configured checkout to an existing local ref
+//   POST source/build             deploy.run   {sha}: build the verified clean HEAD commit via utils/release/hs-release
 //   GET  releases/{sha}           deploy.read  one release.json and its hs_releases row
 //   POST releases/{sha}/verify    deploy.run   release.fetch on every node: files and signature checked there
 //   POST deploys                  deploy.run   {sha, from?, zones_only, one_way, cold_ok, drop_caps, canary?, dry_run,
@@ -49,6 +53,8 @@
 #include "hs-control/host_roll.h"
 #include "hs-control/node_links.h"
 #include "hs-control/world_link.h"
+#include "hs-control/quests/git.h"
+#include "hs-control/source_builder.h"
 
 #include "common/eqemu_logsys.h"
 #include "common/hs_audit.h"
@@ -66,6 +72,7 @@
 #include <memory>
 #include <set>
 #include <sstream>
+#include <utility>
 
 namespace hs::control::api {
 
@@ -78,6 +85,15 @@ namespace nproto = hs::node::protocol;
 using http::Reply;
 using http::Request;
 using http::Response;
+
+bool IsLowerHex40(const std::string& s)
+{
+	if (s.size() != 40) return false;
+	for (char c : s) {
+		if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+	}
+	return true;
+}
 
 int64_t NowMs()
 {
@@ -212,6 +228,135 @@ struct PlanInputs {
 
 void RegisterReleases(http::Router& router, Services& s)
 {
+	router.AddSession("GET", "source/branches", auth::kDeployRead, [&s](Request&, Reply reply) {
+		if (!s.source_builder) {
+			reply(Response::Error(503, "builder_unavailable", "source checkout service is unavailable"));
+			return;
+		}
+		auto* builder = s.source_builder;
+		s.workers.Then<SourceBranchStatus>(s.loop, [builder](WorkerContext&) { return builder->Branches(); },
+			[reply](SourceBranchStatus status) mutable {
+				reply(Ok(json{{"configured", status.configured}, {"available", status.available},
+				              {"dirty", status.dirty}, {"detached", status.detached}, {"busy", status.busy},
+				              {"branch", status.branch}, {"branches", status.branches}}));
+			});
+	});
+
+	router.AddSession("POST", "source/branch", auth::kDeployRun, [&s](Request& req, Reply reply) {
+		if (!s.source_builder) {
+			auto audit = AuditOf(req, "source.branch.select", "branch", "");
+			audit.result = "failed";
+			audit.message = "source checkout service is unavailable";
+			Audit(s, std::move(audit));
+			reply(Response::Error(503, "builder_unavailable", "source checkout service is unavailable"));
+			return;
+		}
+		auto body = BodyObject(req, reply);
+		if (!body) return;
+		const auto branch = StringField(*body, "branch");
+		if (!branch || branch->empty() || branch->size() > 255) {
+			auto audit = AuditOf(req, "source.branch.select", "branch", branch ? branch->substr(0, 255) : std::string());
+			audit.result = "denied";
+			audit.message = "branch must be a nonempty local branch name";
+			Audit(s, std::move(audit));
+			reply(Response::Error(400, "invalid", "branch must be a nonempty local branch name"));
+			return;
+		}
+		struct BranchResult {
+			bool selected = false;
+			bool failed = false;
+			std::string previous;
+			std::string error;
+		};
+		auto* builder = s.source_builder;
+		auto audit = AuditOf(req, "source.branch.select", "branch", *branch);
+		s.workers.Then<BranchResult>(s.loop,
+			[builder, branch = *branch](WorkerContext&) {
+				BranchResult out;
+				out.selected = builder->SelectBranch(branch, out.error, &out.previous, &out.failed);
+				return out;
+			},
+			[&s, reply, audit = std::move(audit), branch = *branch](BranchResult result) mutable {
+				if (!result.previous.empty()) {
+					audit.before = Dump(json{{"branch", result.previous}});
+				}
+				if (!result.selected) {
+					audit.result = result.failed ? "failed" : "denied";
+					audit.message = result.error.substr(0, 1000);
+					Audit(s, std::move(audit));
+					reply(Response::Error(409, "branch_refused", result.error));
+					return;
+				}
+				audit.result = "ok";
+				audit.after = Dump(json{{"branch", branch}});
+				audit.message = result.previous.empty()
+					? fmt::format("selected {}", branch)
+					: fmt::format("{} -> {}", result.previous, branch);
+				Audit(s, std::move(audit));
+				reply(Ok(json{{"branch", branch}, {"selected", true}}));
+			});
+	});
+
+	router.AddSession("POST", "source/build", auth::kDeployRun, [&s](Request& req, Reply reply) {
+		if (!s.source_builder) {
+			reply(Response::Error(503, "builder_unavailable", "source build service is unavailable"));
+			return;
+		}
+		auto body = BodyObject(req, reply);
+		if (!body) return;
+		const auto sha = StringField(*body, "sha");
+		if (!sha || !IsLowerHex40(*sha)) {
+			reply(Response::Error(400, "invalid", "sha must be a 40-character lowercase hex commit SHA"));
+			return;
+		}
+		std::string error;
+		const auto id = s.source_builder->Start(req.caller->admin_id, req.caller->name, *sha, error);
+		if (!id) {
+			reply(Response::Error(409, "busy", error.empty() ? "source build could not be started" : error));
+			return;
+		}
+		auto audit = AuditOf(req, "source.build", "job", std::to_string(id));
+		audit.after = Dump(json{{"sha", *sha}});
+		audit.message = "sha " + *sha;
+		Audit(s, std::move(audit));
+		reply(Ok(json{{"job", id}, {"state", "queued"}}, 202));
+	});
+
+	router.AddSession("POST", "jobs/{id}/cancel", auth::kDeployRun, [&s](Request& req, Reply reply) {
+		const auto it = req.params.find("id");
+		if (it == req.params.end() || it->second.empty() || it->second.size() > 19 ||
+			it->second.find_first_not_of("0123456789") != std::string::npos) {
+			reply(Response::Error(400, "invalid", "the job id is a whole number"));
+			return;
+		}
+		const auto id = std::stoull(it->second);
+		if (!s.source_builder || !s.source_builder->Cancel(id, req.caller->admin_id)) {
+			reply(Response::Error(404, "not_found", "no cancellable source build owned by this operator"));
+			return;
+		}
+		Audit(s, AuditOf(req, "source.build.cancel", "job", std::to_string(id)));
+		reply(Ok(json{{"job", id}, {"cancel_requested", true}}));
+	});
+
+	router.AddSession("GET", "source/status", auth::kDeployRead, [&s](Request&, Reply reply) {
+		if (s.source_dir.empty()) {
+			reply(Ok(json{{"configured", false}, {"available", false}, {"detached", false}, {"dirty", false},
+			              {"branch", ""}, {"sha", ""}}));
+			return;
+		}
+		const auto dir = s.source_dir;
+		s.workers.Then<json>(s.loop, [dir](WorkerContext&) {
+			const hs::control::quests::git::Repo repo(dir);
+			const auto status = repo.WorkingTree();
+			if (!status.available) {
+				return json{{"configured", true}, {"available", false}, {"detached", false}, {"dirty", false},
+				            {"branch", ""}, {"sha", ""}};
+			}
+			return json{{"configured", true}, {"available", true}, {"detached", status.detached},
+			            {"dirty", status.dirty}, {"branch", status.branch}, {"sha", status.sha}};
+		}, [reply](json status) mutable { reply(Ok(std::move(status))); });
+	});
+
 	router.AddSession("GET", "releases", auth::kDeployRead, [&s](Request&, Reply reply) {
 		const auto server    = ServerDir(s);
 		const auto names     = dp::ReleaseNames(ReleasesDir(s));
@@ -746,6 +891,7 @@ void StartDeploy(Services& s, Request& req, Reply reply)
 void RegisterDeployRoutes(http::Router& router, Services& s)
 {
 	router.AddSession("POST", "deploys", auth::kDeployRun, [&s](Request& req, Reply reply) {
+		if (!BeginManual(s, reply)) return;
 		StartDeploy(s, req, std::move(reply));
 	});
 

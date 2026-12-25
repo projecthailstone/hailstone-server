@@ -87,7 +87,21 @@ void Zone::LoadLootTables(const std::vector<uint32> in_loottable_ids)
 	}
 
 	if (lootdrop_ids.empty()) {
-		LogLoot("No lootdrops to load for loottable(s) [{}]", Strings::Join(loottable_ids, ","));
+		// A table can award cash without any linked drops. GetWhere also
+		// returns an empty vector on a failed query, so confirm the absence
+		// of links before caching a cash-only result for the life of the zone.
+		if (loottables.empty()) {
+			return;
+		}
+		const auto links = content_db.QueryDatabase(fmt::format(
+			"SELECT 1 FROM loottable_entries WHERE loottable_id IN ({}) LIMIT 1",
+			Strings::Join(loottable_ids, ",")
+		));
+		if (!links.Success() || links.RowCount()) {
+			return;
+		}
+		// Already cached IDs were removed before querying loottable.
+		m_loottables.insert(m_loottables.end(), loottables.begin(), loottables.end());
 		return;
 	}
 

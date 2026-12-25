@@ -7,6 +7,8 @@ set(hs_control_sources
 	api/backups.cpp
 	api/changesets.cpp
 	api/cluster.cpp
+	api/live_positions.cpp
+	api/live_inspect.cpp
 	api/zone_move.cpp
 	api/host_roll.cpp
 	api/deploys.cpp
@@ -15,15 +17,38 @@ set(hs_control_sources
 	api/placement.cpp
 	api/resume.cpp
 	api/operations.cpp
+	api/definitions.cpp
+	api/flag_references.cpp
+	api/rules.cpp
+	api/player_events.cpp
+	api/crashes.cpp
+	api/support.cpp
+	api/chat.cpp
+	api/storage.cpp
+	api/mercenary.cpp
+	api/currency.cpp
+	api/quest_state.cpp
+	api/configuration.cpp
+	crash_webhook_destination.cpp
+	api/webhooks.cpp
+	api/client_files.cpp
+	api/item_icons.cpp
+	api/zone_map.cpp
+	api/titles.cpp
+	api/restarts.cpp
+	restart_calendar.cpp
+	restarts.cpp
 	api/routes.cpp
 	api/world.cpp
 	api/world_handover.cpp
 	api/ws.cpp
 	audit_sealer.cpp
 	backups.cpp
+	backup_export.cpp
 	changesets.cpp
 	cold_start.cpp
 	cluster.cpp
+	crash_alert_watcher.cpp
 	takeover.cpp
 	host_roll.cpp
 	content.cpp
@@ -49,7 +74,9 @@ set(hs_control_sources
 	process_events.cpp
 	quest_data.cpp
 	quests/git.cpp
+	quests/source.cpp
 	quests/lua_check.cpp
+	source_builder.cpp
 	quests/test_runner.cpp
 	workers.cpp
 	world_link.cpp
@@ -62,9 +89,11 @@ set(hs_control_headers
 	api/common.h
 	audit_sealer.h
 	backups.h
+	backup_export.h
 	changesets.h
 	cold_start.h
 	cluster.h
+	crash_alert_watcher.h
 	takeover.h
 	host_roll.h
 	content.h
@@ -75,6 +104,7 @@ set(hs_control_headers
 	auth/store.h
 	auth/totp.h
 	control_config.h
+	crash_webhook_destination.h
 	delivery.h
 	deploy_plan.h
 	deploy_run.h
@@ -90,7 +120,9 @@ set(hs_control_headers
 	process_events.h
 	quest_data.h
 	quests/git.h
+	quests/source.h
 	quests/lua_check.h
+	source_builder.h
 	quests/test_runner.h
 	workers.h
 	world_link.h
@@ -106,8 +138,14 @@ set_property(TARGET hs_control_lib PROPERTY FOLDER libraries)
 add_executable(hs-control main.cpp)
 # the quest test runner hs-control's test jobs run (slice M5): quest_runner_lua and tools/quest-runner
 add_dependencies(hs-control quest_runner_lua)
+target_compile_definitions(hs-control PRIVATE
+	HS_CONTROL_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+	HS_CONTROL_INSTALL_PREFIX="${CMAKE_INSTALL_PREFIX}"
+)
 
 install(TARGETS hs-control RUNTIME DESTINATION ${CMAKE_INSTALL_PREFIX}/bin)
+install(FILES "${PROJECT_SOURCE_DIR}/utils/control/crash_alerts.py"
+	DESTINATION "${CMAKE_INSTALL_PREFIX}/utils/control")
 
 target_link_libraries(hs-control hs_control_lib common lua)
 
@@ -136,7 +174,9 @@ if(HAILSTORM_BUILD_ADMIN_GUI)
 		file(GLOB HS_WEB_TOP CONFIGURE_DEPENDS
 			"${HS_WEB_SRC}/index.html" "${HS_WEB_SRC}/*.json" "${HS_WEB_SRC}/*.ts" "${HS_WEB_SRC}/*.js"
 			"${HS_WEB_SRC}/.npmrc" "${HS_WEB_SRC}/tools/*" "${HS_WEB_SRC}/vendor/*.tgz")
-		set(HS_WEB_INPUTS ${HS_WEB_SOURCES} ${HS_WEB_TOP})
+		file(GLOB HS_LUA_BINDINGS CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/zone/*.cpp"
+			"${PROJECT_SOURCE_DIR}/zone/event_codes.h" "${PROJECT_SOURCE_DIR}/common/ruletypes.h")
+		set(HS_WEB_INPUTS ${HS_WEB_SOURCES} ${HS_WEB_TOP} ${HS_LUA_BINDINGS} "${PROJECT_SOURCE_DIR}/docs/server/management.md" "${PROJECT_SOURCE_DIR}/docs/server/control-reference.md")
 		add_custom_command(
 			OUTPUT "${HS_WEB_WORK}/built.stamp"
 			COMMAND ${CMAKE_COMMAND} -DSRC=${HS_WEB_SRC} -DWORK=${HS_WEB_WORK} -DOUT=${HS_WEB_OUT} -DNPM=${HS_NPM}

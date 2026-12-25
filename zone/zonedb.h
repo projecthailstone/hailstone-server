@@ -599,8 +599,7 @@ public:
 	/* Mercs   */
 	const NPCType* GetMercenaryType(uint32 id, uint16 race_id, uint32 owner_level);
 	void LoadMercenaryEquipment(Merc* m);
-	void SaveMercenaryBuffs(Merc* m);
-	void LoadMercenaryBuffs(Merc* m);
+	bool LoadMercenaryBuffs(Merc* m);
 	bool LoadMercenaryInfo(Client* c);
 	bool LoadCurrentMercenary(Client* c);
 	bool SaveMercenary(Merc* m);

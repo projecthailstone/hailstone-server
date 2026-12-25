@@ -20,6 +20,8 @@
 #include "common/eqemu_logsys.h"
 #include "common/shared_tasks.h"
 #include "common/tasks.h"
+#include "common/task_activity_order.h"
+#include "zone/task_reload.h"
 #include "cppunit/cpptest.h"
 
 #include <cstring>
@@ -37,6 +39,8 @@ public:
 		TEST_ADD(TaskStateTest::TestOptionalLastSteps);
 		TEST_ADD(TaskStateTest::TestOptionalSequence);
 		TEST_ADD(TaskStateTest::TestWorldTemplateSupport);
+		TEST_ADD(TaskStateTest::TestActivityOrder);
+		TEST_ADD(TaskStateTest::TestActiveReload);
 		TEST_ADD(TaskStateTest::TestReqActivityID);
 		TEST_ADD(TaskStateTest::TestReqActivityIDOverrideStep);
 		TEST_ADD(TaskStateTest::TestReqActivityIDSteps);
@@ -57,6 +61,8 @@ private:
 	void TestOptionalLastSteps();
 	void TestOptionalSequence();
 	void TestWorldTemplateSupport();
+	void TestActivityOrder();
+	void TestActiveReload();
 	void TestReqActivityID();
 	void TestReqActivityIDOverrideStep();
 	void TestReqActivityIDSteps();
@@ -714,6 +720,65 @@ void TaskStateTest::TestOptionalSequence()
 		TEST_ASSERT(res.is_task_complete == true);
 		TEST_ASSERT(res.active.empty());
 	}
+}
+
+void TaskStateTest::TestActiveReload()
+{
+	TaskInformation current{};
+	current.activity_count = 2;
+	current.activity_information[1].goal_count = 3;
+	current.activity_information[1].zone_ids = {10};
+	auto next = current;
+	next.title = "Updated title";
+	next.description = "Updated instructions";
+	next.reward = "Updated reward display";
+	TEST_ASSERT(Tasks::CanRefreshActive(&current, &next));
+	TEST_ASSERT(!Tasks::CanRefreshActive(&current, nullptr));
+	TEST_ASSERT(!Tasks::CanRefreshActive(nullptr, &next));
+
+	const auto rejects = [&](auto edit) {
+		auto changed = current;
+		edit(changed);
+		return !Tasks::CanRefreshActive(&current, &changed);
+	};
+	TEST_ASSERT(rejects([](auto& t) { t.type = TaskType::Shared; }));
+	TEST_ASSERT(rejects([](auto& t) { t.min_level = 10; }));
+	TEST_ASSERT(rejects([](auto& t) { t.replay_timer_seconds = 60; }));
+	TEST_ASSERT(rejects([](auto& t) { t.cash_reward = 1; }));
+	TEST_ASSERT(rejects([](auto& t) { t.faction_amount = -2; }));
+	TEST_ASSERT(rejects([](auto& t) { t.activity_count = 1; }));
+	TEST_ASSERT(rejects([](auto& t) { t.activity_information[1].req_activity_id = -1; }));
+	TEST_ASSERT(rejects([](auto& t) { t.activity_information[1].goal_count = 1; }));
+	TEST_ASSERT(rejects([](auto& t) { t.activity_information[1].zone_ids.clear(); }));
+	TEST_ASSERT(rejects([](auto& t) { std::swap(t.activity_information[0], t.activity_information[1]); }));
+
+	EQ::RewardSelection::Set set;
+	set.options.emplace_back().rewards.emplace_back().amount = 3;
+	auto other = set;
+	other.title = "Updated title";
+	TEST_ASSERT(Tasks::SameRewards(&set, &other));
+	TEST_ASSERT(!Tasks::SameRewards(&set, nullptr));
+	other.options.front().rewards.front().amount = 4;
+	TEST_ASSERT(!Tasks::SameRewards(&set, &other));
+}
+
+void TaskStateTest::TestActivityOrder()
+{
+	const auto id = [](const auto& a) { return a.activity_id; };
+	auto rows = GetMockWorldState(MAXACTIVITIESPERTASK);
+	rows[0].done_count = 12;
+	std::reverse(rows.begin(), rows.end());
+	TEST_ASSERT(Tasks::OrderActivities(rows, id));
+	TEST_ASSERT(rows.front().done_count == 12);
+	rows.push_back({});
+	TEST_ASSERT(!Tasks::OrderActivities(rows, id));
+	rows.pop_back();
+	rows[1].activity_id = 0;
+	TEST_ASSERT(!Tasks::OrderActivities(rows, id));
+	rows.erase(rows.begin());
+	TEST_ASSERT(!Tasks::OrderActivities(rows, id));
+	rows.clear();
+	TEST_ASSERT(!Tasks::OrderActivities(rows, id));
 }
 
 void TaskStateTest::TestWorldTemplateSupport()

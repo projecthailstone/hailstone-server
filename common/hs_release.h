@@ -30,7 +30,7 @@ namespace hs::release {
 constexpr int kReleaseFormat = 1; // release.json "format" (step5-plan.md 1.5)
 // The servertalk version window (step5-plan.md 1.5): copies of SERVERTALK_VERSION and SERVERTALK_MIN_PEER in
 // common/servertalk.h, which the hello enforces (D5-2a); hs_release.cpp asserts they are equal.
-constexpr int kServertalkVersion = 3;
+constexpr int kServertalkVersion = 4;
 constexpr int kServertalkMinPeer = 1;
 constexpr int kControlApi        = 1; // hs-control's /api/v1/ (hs-control/http/router.h kApiPrefix)
 constexpr int kNodeProtocol      = 1; // the hs-node link (hot-patch-ops.md 6.3, D5-4a)

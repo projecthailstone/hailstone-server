@@ -4,6 +4,7 @@
 #include "common/eqemu_logsys.h"
 #include "common/hs_reload_generation.h"
 #include "common/strings.h"
+#include "zone/host_shared.h"
 #include "zone/worldserver.h"
 #include "zone/zone.h"
 #include "zone/zone_globals.h"
@@ -51,6 +52,9 @@ void OnBoot()
 	uint64 newest = 0;
 	next_try_ms   = 0;
 	if (ReadMax(newest)) {
+		// An idle host had no zone link when world fanned out the reload.
+		// The per-zone tracker treats generations up to newest as applied.
+		if (newest) hs::host_shared::CatchUpLogSettings();
 		t.Boot(newest);
 		LogInfo("ReloadGen: boot at reload generation [{}]", newest);
 	}
@@ -102,9 +106,9 @@ bool OnNumbered(const void *data, size_t size, ServerReload::Request &out,
 	return true;
 }
 
-void OnProcessed(int kind)
+std::vector<uint64> OnProcessed(int kind, bool succeeded)
 {
-	t.Processed(kind);
+	return t.Processed(kind, succeeded);
 }
 
 void OnStateLoaded(const std::optional<uint64> &generation, const std::vector<uint64> &done)

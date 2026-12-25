@@ -49,6 +49,7 @@
 #include <set>
 #include <vector>
 
+class Database;
 namespace hs { class AddonHost; class BootPhaseTimer; }
 #include "zone/global_loot_manager.h"
 #include "zone/pathfinder_interface.h"
@@ -150,6 +151,8 @@ public:
 	// EntityList::MobProcess; zone state, zone-state.md 2.5).
 	Timer  m_mob_settle_timer;
 	uint32 m_settle_old_client_count = 0;
+	Timer  m_control_retention_timer;
+	bool   m_control_retention_expired = false;
 	// The zone tick a saved state is at (zone-state.md 5.1 seq): one per Zone::Process.
 	uint64 GetStateSeq() const { return m_state_seq; }
 	// S5-12 (zone-state.md 10.1): the seq an hs_zone_effects row is written with. A snapshot (CurrentHeader) notes its
@@ -164,6 +167,10 @@ public:
 	void SetIdleWhenEmpty(bool idle_when_empty);
 	uint32 GetSecondsBeforeIdle() const;
 	void SetSecondsBeforeIdle(uint32 seconds_before_idle);
+	bool KeepActiveForControl(uint32 duration_ms = 20'000);
+	bool ControlRetentionActive();
+	uint32 ControlRetentionRemainingMs();
+	bool ConsumeControlRetentionExpiry();
 	bool AggroLimitReached() { return (aggroedmobs > 10) ? true : false; }
 	bool AllowMercs() const { return (allow_mercs); }
 	bool CanBind() const { return (can_bind); }
@@ -193,6 +200,8 @@ public:
 	bool HasGraveyard();
 	bool HasWeather();
 	bool Init(bool is_static, hs::BootPhaseTimer* boot_timer = nullptr);
+	// Reload the process RuleSet followed by this zone's zone.ruleset overlay. Hailstorm:UnitMode stays global.
+	bool ReloadRules(Database& db);
 	bool IsCity() const { return (is_city); }
 	bool IsHotzone() const { return (is_hotzone); }
 	bool IsLoaded();

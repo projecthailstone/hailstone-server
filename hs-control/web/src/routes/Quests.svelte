@@ -55,6 +55,7 @@
 </script>
 
 <h1>Quests</h1>
+{#if can('quests.read')}<p><a href="#/quest-api">Browse Lua quest API</a></p>{/if}
 <div class="row">
 	<input class="grow" placeholder="Search paths and script text" bind:value={q} aria-label="search" />
 	<span class="muted">{items.length}{next ? '+' : ''} scripts</span>

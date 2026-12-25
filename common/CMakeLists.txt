@@ -56,6 +56,9 @@ set(common_sources
 	hs_node_watchdog.cpp
 	hs_tick_page.cpp
 	hs_crash_record.cpp
+	hs_crash_report.cpp
+	hs_stack_key.cpp
+	hs_stack_transport.cpp
 	hs_signals.cpp
 	hs_zone_watch.cpp
 	hs_content_invalidate.cpp
@@ -75,6 +78,8 @@ set(common_sources
 	hs_zone_takeover.cpp
 	hs_zone_routing.cpp
 	hs_lease.cpp
+	hs_currency.cpp
+	hs_currency.h
 	hs_world_warm.cpp
 	hs_ground_items.cpp
 	hs_zone_effects.cpp
@@ -811,10 +816,12 @@ set(common_headers
 	hs_peer_hello.h
 	hs_release.h
 	hs_node_protocol.h
+	hs_node_system.h
 	hs_node_watchdog.h
 	hs_inbox.h
 	hs_tick_page.h
 	hs_crash_record.h
+	hs_stack_key.h
 	hs_signals.h
 	hs_zone_watch.h
 	hs_content_invalidate.h
@@ -822,6 +829,7 @@ set(common_headers
 	hs_cluster.h
 	hs_ucs.h
 	hs_host_protocol.h
+	hs_live_positions.h
 	hs_zone_owner.h
 	hs_process_events.h
 	hs_placement.h
@@ -1022,6 +1030,7 @@ endfunction()
 target_compile_definitions(common PUBLIC BOOST_BIND_GLOBAL_PLACEHOLDERS GLM_FORCE_RADIANS GLM_FORCE_CTOR_INIT GLM_ENABLE_EXPERIMENTAL ENABLE_SECURITY)
 target_include_directories(common PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../submodules/websocketpp")
 target_link_libraries(common PUBLIC monocypher cereal::cereal fmt::fmt unofficial::libmariadb $<IF:$<TARGET_EXISTS:libuv::uv_a>,libuv::uv_a,libuv::uv> OpenSSL::SSL OpenSSL::Crypto ZLIB::ZLIB unofficial-sodium::sodium)
+target_link_libraries(common PUBLIC ICU::uc)
 
 # Requires libgoogle-perftools-dev google-perftools packages for linux (debian)
 if(EQEMU_ADD_PROFILER)

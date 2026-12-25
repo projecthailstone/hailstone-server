@@ -1,5 +1,6 @@
 .env*
 runtime/
+control-runtime/
 backup/
 cluster/
 cutover/

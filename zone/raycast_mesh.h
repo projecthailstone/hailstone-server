@@ -48,6 +48,8 @@
 typedef float RmReal;
 typedef unsigned int RmUint32;
 
+#include <vector>
+
 class RaycastMesh
 {
 public:
@@ -56,6 +58,8 @@ public:
 
 	virtual const RmReal * getBoundMin(void) const = 0; // return the minimum bounding box
 	virtual const RmReal * getBoundMax(void) const = 0; // return the maximum bounding box.
+	virtual RmUint32 triangleCount(void) const = 0;
+	virtual bool copyTriangleChunk(RmUint32 first, RmUint32 count, std::vector<RmReal> &vertices) const = 0;
 	virtual void release(void) = 0;
 protected:
 	virtual ~RaycastMesh(void) { };

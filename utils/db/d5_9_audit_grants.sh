@@ -50,6 +50,8 @@ refused() {
 comment=$(game "SELECT TABLE_COMMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA = '$logs' AND TABLE_NAME = 'hs_audit_log'")
 
 allowed game "insert" "INSERT INTO hs_audit_log (at, source, action, result, target_type, message) VALUES (NOW(6), 'system', 'd5_9.grant_test', 'ok', 'db', 'D5-9 live grant check: the game user may add a row')"
+allowed game "insert requested audit result" "INSERT INTO hs_audit_log (at, source, action, result, target_type, message) VALUES (NOW(6), 'system', 'd5_9.requested_result_test', 'requested', 'db', 'D5-9 live grant check: request intent result')"
+allowed game "insert unknown audit result" "INSERT INTO hs_audit_log (at, source, action, result, target_type, message) VALUES (NOW(6), 'system', 'd5_9.unknown_result_test', 'unknown', 'db', 'D5-9 live grant check: uncertain operation result')"
 allowed game "select" "SELECT COUNT(*) FROM hs_audit_log"
 # a row with its own seal: a forged entry, or a seal_seq the sealer could never take (the privilege check comes first)
 refused game "insert seal_seq" "INSERT INTO hs_audit_log (at, source, action, result, message, seal_seq) SELECT at, source, action, result, message, seal_seq FROM hs_audit_log WHERE 1 = 0"

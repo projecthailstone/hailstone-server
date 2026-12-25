@@ -158,8 +158,6 @@ bool UCSDatabase::VerifyMailKey(const std::string& characterName, int IPAddress,
 		sprintf(combinedKey, "%s", MailKey.c_str());
 	}
 
-	LogInfo("DB key is [[{}]], Client key is [[{}]]", (row[0] ? row[0] : ""), combinedKey);
-
 	return !strcmp(row[0], combinedKey);
 }
 
@@ -333,7 +331,7 @@ int UCSDatabase::CurrentPlayerChannelCount(const std::string& player_name)
 
 void UCSDatabase::SetChannelPassword(const std::string& channel_name, const std::string& password)
 {
-	LogInfo("UCSDatabase::SetChannelPassword([{}], [{}])", channel_name.c_str(), password.c_str());
+	LogInfo("Changing password for channel [{}]", channel_name);
 
 	std::string query = fmt::format(
 		"UPDATE `chatchannels` SET `password` = '{}' WHERE `name` = '{}'",

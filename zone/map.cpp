@@ -25,6 +25,7 @@
 #include "zone/zone.h"
 
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <memory>
 #include <tuple>
@@ -88,8 +89,8 @@ float Map::FindBestZ(glm::vec3 &start, glm::vec3 *result) const {
 float Map::FindClosestZ(glm::vec3 &start, glm::vec3 *result) const {
 	// Unlike FindBestZ, this method finds the closest Z value above or below the specified point.
 	//
-	if (!imp)
-		return false;
+	if (!imp || !imp->rm)
+		return BEST_Z_INVALID;
 
 	float ClosestZ = BEST_Z_INVALID;
 
@@ -123,8 +124,8 @@ float Map::FindClosestZ(glm::vec3 &start, glm::vec3 *result) const {
 float Map::FindCeiling(glm::vec3 &start, glm::vec3 *result) const {
 	// Unlike FindBestZ, this method finds the closest Z above point.
 
-	if (!imp) {
-		return false;
+	if (!imp || !imp->rm) {
+		return BEST_Z_INVALID;
 	}
 
 	glm::vec3 tmp;
@@ -146,11 +147,32 @@ float Map::FindCeiling(glm::vec3 &start, glm::vec3 *result) const {
 	return BEST_Z_INVALID;
 }
 
+bool Map::CopyCollisionTriangles(uint32_t first, uint32_t count, std::vector<float> &vertices, uint32_t &total) const
+{
+	vertices.clear();
+	total = 0;
+	if (!imp || !imp->rm || count == 0 || count > 8192) return false;
+	total = imp->rm->triangleCount();
+	if (first >= total) return false;
+	const uint32_t available = std::min(count, total - first);
+	return imp->rm->copyTriangleChunk(first, available, vertices);
+}
+
+bool Map::RaycastCollision(glm::vec3 from, glm::vec3 to, glm::vec3 &hit) const
+{
+	if (!imp || !imp->rm) return false;
+	float distance = 0.0f;
+	if (!imp->rm->raycast(reinterpret_cast<const RmReal *>(&from), reinterpret_cast<const RmReal *>(&to),
+	                      reinterpret_cast<RmReal *>(&hit), nullptr, &distance)) return false;
+	return std::isfinite(hit.x) && std::isfinite(hit.y) && std::isfinite(hit.z) &&
+	       std::isfinite(distance) && distance >= 0.0f;
+}
+
 float Map::FindGround(glm::vec3 &start, glm::vec3 *result) const {
 	// Unlike FindBestZ, this method finds the closest Z below point.
 
-	if (!imp) {
-		return false;
+	if (!imp || !imp->rm) {
+		return BEST_Z_INVALID;
 	}
 
 	glm::vec3 tmp;

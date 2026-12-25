@@ -20,10 +20,22 @@
 #include "common/linked_list.h"
 #include "common/timer.h"
 
+#include <algorithm>
+#include <cctype>
 #include <string>
 #include <vector>
 
 class Client;
+
+// Joins and reservations must compare the same spelling, including after a UCS restart.
+inline std::string CapitaliseName(std::string name)
+{
+	for (size_t i = 0; i < name.size(); ++i) {
+		const auto c = static_cast<unsigned char>(name[i]);
+		name[i] = static_cast<char>(i == 0 ? std::toupper(c) : std::tolower(c));
+	}
+	return name;
+}
 
 #define SYSTEM_OWNER std::string("*System*")
 
@@ -103,11 +115,17 @@ public:
 	static inline std::vector<std::string> GetFilteredNames() { return m_filtered_names; }
 	static inline void ClearChannelBlockList() { m_blocked_channel_names.clear(); };
 	static inline void ClearFilteredNameList() { m_filtered_names.clear(); };
-	static void AddToChannelBlockList(const std::string& channel_name);
+	static void AddToChannelBlockList(const std::string& name)
+	{
+		if (!name.empty() && !IsOnChannelBlockList(name)) m_blocked_channel_names.push_back(CapitaliseName(name));
+	}
 	static void AddToFilteredNames(const std::string& name);
-	static bool IsOnChannelBlockList(const std::string& channel_name);
+	static bool IsOnChannelBlockList(const std::string& name)
+	{
+		const auto& names = m_blocked_channel_names;
+		return std::find(names.begin(), names.end(), CapitaliseName(name)) != names.end();
+	}
 	static bool IsOnFilteredNameList(const std::string& channel_name);
-	static inline void SetChannelBlockList(const std::vector<std::string>& new_list) { m_blocked_channel_names = new_list; }
 	static inline void SetFilteredNameList(const std::vector<std::string>& new_list) { m_filtered_names = new_list; }
 private:
 
@@ -116,5 +134,3 @@ private:
 	static inline std::vector<std::string> m_filtered_names;
 
 };
-
-std::string CapitaliseName(const std::string& inString);

@@ -48,6 +48,7 @@
 #include "common/event/event_loop.h"
 #include "common/event/timer.h"
 #include "common/hs_build_id.h"
+#include "common/hs_stack_key.h"
 #include "common/hs_node_protocol.h"
 #include "common/hs_tick_page.h"
 #include "common/path_manager.h"
@@ -246,7 +247,9 @@ hs::node::ProcessSpec ReexecChild()
 	hs::node::ProcessSpec s;
 	s.name    = "child";
 	s.bin     = "/bin/sh";
-	s.args    = {"-c", "sleep 1; exit 7"};
+	s.args    = {"-c", "printf '%s' \"$HS_NODE_CRASH_ID\" > \"$HS_NODE_STATE/crash-id\"; "
+	            "printf '%s' 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' > \"$HS_NODE_STACK_PATH\"; "
+	            "sleep 1; exit 7"};
 	s.restart = hs::node::RestartMode::Never;
 	return s;
 }
@@ -299,7 +302,10 @@ int SelftestReexecAfter(const std::string& dir, int child_pid, int node_pid)
 	EQ::Timer t(100, true, [&](EQ::Timer*) {
 		const auto last = sup.LastExit("child");
 		if (last.is_object() && last.contains("pid")) {
-			const bool ok = last["pid"] == child_pid && last["status"] == 7 && node_pid == uv_os_getpid();
+			const auto report_id = ReadText(fs::path(dir) / "state" / "crash-id");
+			const bool ok = last["pid"] == child_pid && last["status"] == 7 && node_pid == uv_os_getpid() &&
+				last.value("crash_id", std::string()) == report_id && report_id.size() == 32 &&
+				last.value("stack_key", std::string()) == std::string(64, 'b');
 			WriteResult(dir, json{
 				{"ok", ok}, {"child_pid", child_pid}, {"node_pid_before", node_pid}, {"node_pid_after", uv_os_getpid()},
 				{"pid_after_resume", pid_after_resume}, {"exit", last},
@@ -443,7 +449,7 @@ int SelftestHostEntry(const std::string& dir)
 	plain.autostart = false;
 	o.config.processes.push_back(plain);
 	o.config.processes.push_back(host("termed", "sleep 30", false));
-	o.config.processes.push_back(host("crasher", "exit 3", false));
+	o.config.processes.push_back(host("crasher", fmt::format("printf '%s' \"$HS_NODE_CRASH_ID\" > {0}/crash-id; exit 3", dir), false));
 	// exits 3 on its first run, then runs: a start by hand catches it in its back-off
 	o.config.processes.push_back(host("backoffer", fmt::format("[ -e {0}/backoffer.ran ] && exec sleep 30; touch {0}/backoffer.ran; exit 3", dir), false));
 	hs::node::Supervisor sup(o);
@@ -540,6 +546,10 @@ int SelftestHostEntry(const std::string& dir)
 			check(count("proc.started", "crasher", "restart", true) == 2, "crasher's restarts not marked restart");
 			check(count("proc.exit", "crasher", "crash_loop", true) == 1, "no crash-loop exit for crasher");
 			result["crasher"] = sup.LastExit("crasher");
+			const auto crash_id = result["crasher"].value("crash_id", std::string());
+			const auto written_id = ReadText(fs::path(dir) / "crash-id");
+			check(crash_id.size() == 32 && crash_id.find_first_not_of("0123456789abcdef") == std::string::npos &&
+				crash_id == written_id, "crash report ID was not stable across child environment and exit event");
 			sup.StartProcess(json{{"name", "backoffer"}});
 			step   = 3;
 			waited = 0;

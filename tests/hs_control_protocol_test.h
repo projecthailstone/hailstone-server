@@ -26,6 +26,7 @@ public:
 		TEST_ADD(HsControlProtocolTest::NotObjectTest);
 		TEST_ADD(HsControlProtocolTest::LimitTest);
 		TEST_ADD(HsControlProtocolTest::QuestReloadTest);
+		TEST_ADD(HsControlProtocolTest::ZoneStartRequestTest);
 		TEST_ADD(HsControlProtocolTest::ActorTest);
 		TEST_ADD(HsControlProtocolTest::PendingTest);
 		TEST_ADD(HsControlProtocolTest::PendingExpireTest);
@@ -187,6 +188,67 @@ private:
 		TEST_ASSERT(!ParseQuestReload(many, r, error));
 		TEST_ASSERT(hs::control::protocol::ValidShortName("tutorialb_2"));
 		TEST_ASSERT(!hs::control::protocol::ValidShortName(""));
+	}
+
+	void ZoneStartRequestTest()
+	{
+		using hs::control::protocol::ParseZoneStartRequest;
+		hs::control::protocol::ZoneStartRequest request;
+		std::string error;
+		TEST_ASSERT(ParseZoneStartRequest(
+			json{{"op", hs::control::protocol::op::kZoneStart}, {"zone", "qcat"}, {"instance", 0}, {"confirm", true}},
+			request, error));
+		TEST_ASSERT_EQUALS(request.zone, std::string("qcat"));
+		TEST_ASSERT(ParseZoneStartRequest(
+			json{{"op", hs::control::protocol::op::kZoneStart}, {"zone", "qcat"},
+			     {"instance", uint32_t{0}}, {"confirm", true}}, request, error));
+		hs::control::protocol::Actor actor;
+		actor.name = "parity-owner";
+		actor.role = "owner";
+		actor.source = "web";
+		actor.request_id = "0123456789abcdef";
+		auto attributed = json{{"op", hs::control::protocol::op::kZoneStart}, {"zone", "qcat"},
+			{"instance", 0}, {"confirm", true}};
+		attributed.update(hs::control::protocol::ActorJson(actor));
+		TEST_ASSERT(ParseZoneStartRequest(attributed, request, error));
+		TEST_ASSERT_EQUALS(request.actor.name, std::string("parity-owner"));
+		auto bad_actor = attributed;
+		bad_actor["source"] = "unknown";
+		TEST_ASSERT(!ParseZoneStartRequest(bad_actor, request, error));
+		bad_actor = attributed;
+		bad_actor["role"] = "";
+		TEST_ASSERT(!ParseZoneStartRequest(bad_actor, request, error));
+		TEST_ASSERT(!ParseZoneStartRequest(json{{"zone", "qcat"}, {"instance", 0}, {"confirm", true}}, request, error));
+		TEST_ASSERT(!ParseZoneStartRequest(
+			json{{"op", "zones.list"}, {"zone", "qcat"}, {"instance", 0}, {"confirm", true}}, request, error));
+		TEST_ASSERT(!ParseZoneStartRequest(
+			json{{"op", hs::control::protocol::op::kZoneStart}, {"zone", "qcat"}, {"instance", -1}, {"confirm", true}},
+			request, error));
+		TEST_ASSERT(!ParseZoneStartRequest(
+			json{{"op", hs::control::protocol::op::kZoneStart}, {"zone", "qcat"}, {"instance", 1}, {"confirm", true}},
+			request, error));
+		TEST_ASSERT(!ParseZoneStartRequest(
+			json{{"op", hs::control::protocol::op::kZoneStart}, {"zone", "qcat"}, {"instance", 0.0}, {"confirm", true}},
+			request, error));
+		TEST_ASSERT(!ParseZoneStartRequest(
+			json{{"op", hs::control::protocol::op::kZoneStart}, {"zone", "qcat"}, {"instance", "0"}, {"confirm", true}},
+			request, error));
+		TEST_ASSERT(!ParseZoneStartRequest(
+			json{{"op", hs::control::protocol::op::kZoneStart}, {"zone", "qcat"}, {"instance", false}, {"confirm", true}},
+			request, error));
+		TEST_ASSERT(!ParseZoneStartRequest(
+			json{{"op", hs::control::protocol::op::kZoneStart}, {"zone", "Qcat"}, {"instance", 0}, {"confirm", true}},
+			request, error));
+		TEST_ASSERT(!ParseZoneStartRequest(
+			json{{"op", hs::control::protocol::op::kZoneStart}, {"zone", "qcat"}, {"instance", 0}, {"confirm", false}},
+			request, error));
+		TEST_ASSERT(!ParseZoneStartRequest(
+			json{{"op", hs::control::protocol::op::kZoneStart}, {"zone", "qcat"}, {"instance", 0}, {"confirm", 1}},
+			request, error));
+		TEST_ASSERT(!ParseZoneStartRequest(
+			json{{"op", hs::control::protocol::op::kZoneStart}, {"zone", "qcat"}, {"instance", 0}, {"confirm", true},
+			     {"extra", true}}, request, error));
+		TEST_ASSERT(request.zone.empty());
 	}
 
 	void ActorTest()

@@ -62,8 +62,10 @@ PreparedStmt::PreparedStmt(MYSQL& mysql, std::string query, DBcore::Mutex& mutex
 
 void PreparedStmt::ThrowError(const std::string& error)
 {
-	LogMySQLError("{}", error);
-	throw std::runtime_error(error);
+	if (!m_options.sensitive)
+		LogMySQLError("{}", error);
+	throw std::runtime_error(
+		m_options.sensitive ? "database operation failed" : error);
 }
 
 std::string PreparedStmt::GetStmtError()
@@ -234,13 +236,12 @@ StmtResult PreparedStmt::DoExecute()
 
 	StmtResult res(m_stmt.get(), m_results.size());
 
-	if (m_results.empty())
+	if (!m_options.sensitive)
 	{
-		LogMySQLQuery("{} -- ({} row(s) affected) ({:.6f}s)", m_query, res.RowsAffected(), timer.elapsed());
-	}
-	else
-	{
-		LogMySQLQuery("{} -- ({} row(s) returned) ({:.6f}s)", m_query, res.RowCount(), timer.elapsed());
+		if (m_results.empty())
+			LogMySQLQuery("{} -- ({} row(s) affected) ({:.6f}s)", m_query, res.RowsAffected(), timer.elapsed());
+		else
+			LogMySQLQuery("{} -- ({} row(s) returned) ({:.6f}s)", m_query, res.RowCount(), timer.elapsed());
 	}
 
 	return res;

@@ -188,6 +188,11 @@ std::string CleanText(const std::string& s, size_t max_bytes)
 	return out;
 }
 
+bool ValidResult(std::string_view result)
+{
+	return result == "ok" || result == "denied" || result == "failed" || result == "requested" || result == "unknown";
+}
+
 std::string CanonicalJson(const Row& row)
 {
 	std::string out = "{";
@@ -298,10 +303,10 @@ bool EnsureTable(DBcore& db, std::string* error)
 
 bool Write(DBcore& db, const Entry& in, std::string* error)
 {
-	// result is ENUM('ok','denied','failed'): another word (a refusal, "refused") is written as failed with the word
+	// result is ENUM('ok','denied','failed','requested','unknown'): another word (a refusal, "refused") is written as failed with the word
 	// kept at the head of the message, else the insert fails and the row is lost (wave 14 live run)
 	Entry e = in;
-	if (e.result != "ok" && e.result != "denied" && e.result != "failed") {
+	if (!ValidResult(e.result)) {
 		e.message = e.result + (e.message.empty() ? std::string() : ": " + e.message);
 		e.result  = "failed";
 	}

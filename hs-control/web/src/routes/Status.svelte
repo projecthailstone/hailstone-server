@@ -2,14 +2,20 @@
 	import { onMount } from 'svelte';
 	import { api, can, socket } from '../lib/state.svelte';
 	import { errorText, when } from '../lib/format';
-	import type { BackupRun, BackupsAnswer, ClusterResume, Status } from '../lib/api-types';
+	import type { BackupRun, BackupsAnswer, ClusterAnswer, ClusterResume, Status } from '../lib/api-types';
 	import { latest, type Run } from '../lib/deploy';
 	let deployment = $state<Run | undefined>();
 	let deployIssue = $state('');
+	import WorldLock from '../components/WorldLock.svelte';
+	import ZoneDashboard from '../components/ZoneDashboard.svelte';
 	import { clusterTile } from '../lib/cluster';
+	import { sameZones, statusSummary } from '../lib/statusSummary';
 
 	let status = $state<Status | null>(null);
 	let error = $state('');
+	let disconnected = $state(false);
+	let worldRevision = 0;
+	const summary = $derived(statusSummary(status, !!error || disconnected));
 	let events = $state<string[]>([]);
 	let reloading = $state(false);
 	let reloadNote = $state('');
@@ -18,26 +24,59 @@
 	let backups = $state<BackupsAnswer['summary'] | null>(null);
 	let backupsError = $state('');
 	let backupNote = $state('');
+	let exportBusy = $state(false);
+	let exportProgress = $state('');
+	let exportJobId = $state<number | undefined>();
+	let exportOptions = $state({ all_tables: true, content: false, player: false, bots: false, state: false, system: false, login: false, compress: true });
 
 	// the resume metrics (slice C5-8): the zones' counters and their sum
 	let resume = $state<ClusterResume | null>(null);
 	let resumeError = $state('');
 	// the zone hosts' tile (slice H5-7)
-	let hosts = $state<ReturnType<typeof clusterTile> | null>(null);
+	let cluster = $state.raw<ClusterAnswer | null>(null);
+	const hosts = $derived(cluster ? clusterTile(cluster) : null);
 
-	async function load() {
-		if (can('deploy.read')) {
+	// Socket notifications may arrive while a manual refresh is still in flight.
+	let refreshing = false;
+	let queued = false;
+	async function load(statusOnly = false) {
+		if (refreshing) {
+			if (!statusOnly) queued = true;
+			return;
+		}
+		refreshing = true;
+		try {
+			do {
+				queued = false;
+				await refresh(statusOnly);
+				statusOnly = false;
+			} while (queued);
+		} finally {
+			refreshing = false;
+		}
+	}
+
+	async function refresh(statusOnly: boolean) {
+		if (!statusOnly && can('deploy.read')) {
 			try {
 				deployment = latest((await api.call<{deploys: Run[]}>('GET deploys')).deploys);
 				deployIssue = '';
 			} catch (e) { deployIssue = errorText(e); }
 		}
+		const revision = worldRevision;
 		try {
-			status = await api.status();
+			const next = await api.status();
+			if (revision !== worldRevision) return;
+			if (statusOnly && status && sameZones(status, next)) next.zones = status.zones;
+			status = next;
+			disconnected = false;
+			if (!statusOnly) cluster = null;
 			error = '';
 		} catch (e) {
+			if (revision !== worldRevision) return;
 			error = errorText(e);
 		}
+		if (statusOnly) return;
 		if (can('cluster.read')) {
 			try {
 				resume = await api.clusterResume();
@@ -47,9 +86,9 @@
 				resumeError = errorText(e);
 			}
 			try {
-				hosts = clusterTile(await api.cluster());
+				cluster = await api.cluster();
 			} catch {
-				hosts = null;
+				cluster = null;
 			}
 		}
 		if (can('backups.read')) {
@@ -73,6 +112,81 @@
 		}
 	}
 
+	async function exportDatabase(source: 'database' | 'quests' | 'maps') {
+		type Writable = { write(data: Blob): Promise<void>; close(): Promise<void>; abort(): Promise<void> };
+		type Picker = (options: { suggestedName: string }) => Promise<{ name: string; createWritable(): Promise<Writable> }>;
+		const picker = (window as unknown as { showSaveFilePicker?: Picker }).showSaveFilePicker;
+		let writable: Writable | undefined;
+		let finishedWriting = false;
+		let savedName = '';
+		exportBusy = true;
+		exportProgress = picker ? 'Choose where to save the export…' : 'Starting database export…';
+		try {
+			if (picker) {
+				const suffix = source === 'database' && !exportOptions.compress ? '.sql' : '.tar.gz';
+				const handle = await picker({ suggestedName: `hailstone-${source}-export${suffix}` });
+				savedName = handle.name;
+				writable = await handle.createWritable();
+			}
+			exportProgress = 'Starting database export…';
+			const started = await api.backupExport(source === 'database' ? { ...exportOptions, source } : { source });
+			exportJobId = started.id;
+			let job;
+			for (;;) {
+				job = await api.call<import('../lib/api-types').Job>('GET jobs/{id}', { params: { id: started.id } });
+				if (job.finished) break;
+				exportProgress = `Export ${job.state}…`;
+				await new Promise((resolve) => setTimeout(resolve, 1000));
+			}
+			if (job.state !== 'passed') throw new Error('Database export failed.');
+			const parts: Blob[] = [];
+			let offset = 0;
+				let filename = `hailstone-${source}-export-${started.id}.tar.gz`;
+			let total = 0;
+			do {
+				const chunk = await api.backupExportChunk(started.id, offset);
+				if (writable) await writable.write(chunk.blob);
+				else parts.push(chunk.blob);
+				offset = chunk.next;
+				total = chunk.size;
+				filename = chunk.filename;
+				if (!writable && total > 128 * 1024 * 1024) {
+					throw new Error('This archive is too large for a buffered download. Use a browser that can save directly to a file.');
+				}
+				exportProgress = `Downloading ${Math.min(offset, total)} / ${total} bytes…`;
+			} while (offset < total);
+			if (writable) {
+				await writable.close();
+				finishedWriting = true;
+			} else {
+				const url = URL.createObjectURL(new Blob(parts, { type: 'application/octet-stream' }));
+				const link = document.createElement('a');
+				link.href = url;
+				link.download = filename;
+				link.click();
+				URL.revokeObjectURL(url);
+			}
+			exportProgress = `Downloaded ${savedName || filename}.`;
+		} catch (e) {
+			if (writable && !finishedWriting) await writable.abort().catch(() => {});
+			if (exportJobId !== undefined) await api.backupExportCancel(exportJobId).catch(() => {});
+			exportProgress = errorText(e);
+		} finally {
+			exportBusy = false;
+			exportJobId = undefined;
+		}
+	}
+
+	async function cancelDatabaseExport() {
+		if (exportJobId === undefined) return;
+		try {
+			await api.backupExportCancel(exportJobId);
+			exportProgress = 'Cancellation requested.';
+		} catch (e) {
+			exportProgress = errorText(e);
+		}
+	}
+
 	function runText(r: BackupRun | null): string {
 		if (!r) return 'never';
 		const at = when(r.ended_at ?? r.started_at ?? r.requested_at);
@@ -86,8 +200,13 @@
 
 	onMount(() => {
 		void load();
+		const timer = setInterval(() => {
+			if (!document.hidden) void load(true);
+		}, 10000);
 		const offWorld = socket.subscribe('world', (d) => {
 			const w = d as { connected: boolean; zones?: number };
+			worldRevision++;
+			if (!w.connected) disconnected = true;
 			note(w.connected ? `world connected, ${w.zones ?? 0} zone servers` : 'world disconnected');
 			void load();
 		});
@@ -97,6 +216,9 @@
 			void load();
 		});
 		return () => {
+			clearInterval(timer);
+			worldRevision++;
+			queued = false;
 			offWorld();
 			offVersion();
 		};
@@ -115,8 +237,6 @@
 		}
 	}
 
-	const zones = $derived(status?.zones ?? []);
-	const players = $derived(zones.reduce((n, z) => n + (z.players ?? 0), 0));
 </script>
 
 <h1>Status</h1>
@@ -128,7 +248,7 @@
 		{:else} No deployments recorded{/if}
 	</div>
 {/if}
-{#if error}<p class="error">{error}</p>{/if}
+{#if error}<p class="error">{error} {#if !status}<button onclick={() => load()}>Refresh</button>{/if}</p>{/if}
 {#if status}
 	<div class="panel">
 		<table>
@@ -137,14 +257,19 @@
 				<tr>
 					<th>World</th>
 					<td>
-						{#if status.world.connected}
-							<span class="ok">connected</span> since {when(status.world.since ?? null)}, build
-							<span class="mono">{status.world.build}</span>
+						{#if error}
+							<span class="warn">Status unavailable</span>
+						{:else if summary.connected}
+							<span class="ok">connected</span>
+							{#if status.world.since} since {when(status.world.since)}{/if}
+							{#if status.world.build} · build <span class="mono">{status.world.build}</span>{/if}
 						{:else}
 							<span class="bad">not connected</span>
 						{/if}
 					</td>
 				</tr>
+				<tr><th>World uptime</th><td>{summary.uptime}</td></tr>
+				<tr><th>Online clients</th><td>{summary.online ?? '—'}</td></tr>
 				{#if status.feed}
 					<tr>
 						<th>Content</th>
@@ -159,13 +284,14 @@
 					</tr>
 				{/if}
 				<tr><th>Spire</th><td>{status.spire_running ? 'running' : 'not running'}</td></tr>
-				<tr><th>Zones</th><td>{zones.length} zone servers, {players} players</td></tr>
+				<tr><th>Zones</th><td>{#if summary.zones}{summary.zones.length} zone servers, {summary.players ?? '—'} players in zones{:else}—{/if}</td></tr>
 			</tbody>
 		</table>
+		<p class="muted">World status refreshes every 10 seconds while visible. Online clients include character selection and zoning. A dash means unavailable.</p>
 		<div class="row">
-			<button onclick={load}>Refresh</button>
+			<button onclick={() => load()}>Refresh</button>
 			{#if can('quests.reload')}
-				<button onclick={reloadQuests} disabled={reloading || !status.world.connected}>Reload quests everywhere</button>
+				<button onclick={reloadQuests} disabled={reloading || !summary.connected}>Reload quests everywhere</button>
 			{/if}
 			<span class="muted">{reloadNote}</span>
 		</div>
@@ -192,9 +318,19 @@
 				{/each}
 				{#if can('backups.run')}
 					<div class="row">
+						<label><input type="checkbox" bind:checked={exportOptions.all_tables} disabled={exportBusy}/> All tables</label>
+						{#each ['content', 'player', 'bots', 'state', 'system', 'login'] as category}
+							<label><input type="checkbox" bind:checked={exportOptions[category as keyof typeof exportOptions]} disabled={exportBusy || exportOptions.all_tables}/> {category}</label>
+						{/each}
+						<label><input type="checkbox" bind:checked={exportOptions.compress} disabled={exportBusy}/> Compress</label>
+						<button onclick={() => exportDatabase('database')} disabled={exportBusy}>Export database selection</button>
+						<button onclick={() => exportDatabase('quests')} disabled={exportBusy}>Download quest archive</button>
+						<button onclick={() => exportDatabase('maps')} disabled={exportBusy}>Download map archive</button>
+						{#if exportBusy}<button onclick={cancelDatabaseExport}>Cancel export</button>{/if}
 						<button onclick={() => runRestoreTest('disk')}>Restore test now</button>
 						<button onclick={() => runRestoreTest('lan')}>Restore test from the LAN copy</button>
 						<span class="muted">{backupNote}</span>
+						<span class="muted">{exportProgress}</span>
 					</div>
 				{/if}
 			</div>
@@ -243,24 +379,8 @@
 		{/if}
 	{/if}
 
-	<h2>Zone servers</h2>
-	<table>
-		<thead><tr><th>Id</th><th>Zone</th><th>Instance</th><th>Players</th><th>Port</th><th></th></tr></thead>
-		<tbody>
-			{#each zones as z (z.id)}
-				<tr>
-					<td>{z.id}</td>
-					<td>{z.short_name || '(idle)'}</td>
-					<td>{z.instance || ''}</td>
-					<td>{z.players}</td>
-					<td>{z.port}</td>
-					<td>{z.booting ? 'booting' : ''}</td>
-				</tr>
-			{:else}
-				<tr><td colspan="6" class="muted">none</td></tr>
-			{/each}
-		</tbody>
-	</table>
+	<WorldLock connected={summary.connected} />
+	<ZoneDashboard zones={summary.zones ?? []} {cluster} connected={summary.connected} />
 
 	{#if events.length}
 		<h2>Live events</h2>

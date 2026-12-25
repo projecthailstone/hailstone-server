@@ -2197,24 +2197,50 @@ uint8 Bot::GetChanceToCastBySpellType(uint16 spell_type)
 }
 
 bool Bot::AI_AddBotSpells(int32 bot_spell_id) {
-	// ok, this function should load the list, and the parent list then shove them into the struct and sort
+	return LoadBotSpells(bot_spell_id, false);
+}
+
+bool Bot::ReloadPublishedSpells()
+{
+	// An active cast and its zone snapshot refer to the original list index.
+	// Coalesce publications until Process finishes the current cast.
+	m_published_spells_pending = IsCasting();
+	if (m_published_spells_pending) {
+		return true;
+	}
+	return AIautocastspell_timer && LoadBotSpells(GetBotSpellID(), true);
+}
+
+bool Bot::LoadBotSpells(int32 bot_spell_id, bool publishing)
+{
+	auto* spell_list = content_db.GetBotSpells(bot_spell_id);
+	auto* parentlist = spell_list ? content_db.GetBotSpells(spell_list->parent_list) : nullptr;
+	if (publishing && (!spell_list || (spell_list->parent_list && !parentlist))) {
+		return false;
+	}
+
+	// Entries can move or change type. Carry over the longest unexpired
+	// deadline for each spell, including when it moves to the parent list.
+	const uint32 now = Timer::GetCurrentTime();
+	std::unordered_map<int32, int32> remaining;
+	if (publishing) {
+		for (const auto& spell : AIBot_spells) {
+			const auto left = static_cast<int32>(spell.time_cancast - now);
+			if (spell.time_cancast && left > 0) {
+				auto& longest = remaining[spell.spellid];
+				longest = std::max(longest, left);
+			}
+		}
+	}
 	npc_spells_id = bot_spell_id;
 	AIBot_spells.clear();
 	AIBot_spells_enforced.clear();
 	AIBot_spells_by_type.clear();
-
-	if (!bot_spell_id) {
-		AIautocastspell_timer->Disable();
-		return false;
-	}
-
-	auto* spell_list = content_db.GetBotSpells(bot_spell_id);
+	HasAISpell = false;
 	if (!spell_list) {
 		AIautocastspell_timer->Disable();
 		return false;
 	}
-
-	auto* parentlist = content_db.GetBotSpells(spell_list->parent_list);
 
 	auto debug_msg = fmt::format(
 		"Loading Bot spells onto {}: dbspellsid={}, level={}",
@@ -2232,7 +2258,10 @@ bool Bot::AI_AddBotSpells(int32 bot_spell_id) {
 
 	LogAI("[{}]", debug_msg);
 	for (const auto &iter: spell_list->entries) {
-		LogAIDetail("([{}]) [{}]", iter.spellid, spells[iter.spellid].name);
+		// A published list can precede adoption of its spells on this host. Check at use, not cache fill.
+		if (IsValidSpell(iter.spellid)) {
+			LogAIDetail("([{}]) [{}]", iter.spellid, spells[iter.spellid].name);
+		}
 	}
 
 	LogAI("fin (spell list)");
@@ -2278,7 +2307,7 @@ bool Bot::AI_AddBotSpells(int32 bot_spell_id) {
 		for (auto &e : parentlist->entries) {
 			if (
 				EQ::ValueWithin(GetLevel(), e.minlevel, e.maxlevel) &&
-				e.spellid &&
+				IsValidSpell(e.spellid) &&
 				!IsSpellInBotList(spell_list, e.spellid)
 			) {
 				if (!e.bucket_name.empty() && !e.bucket_value.empty()) {
@@ -2387,7 +2416,7 @@ bool Bot::AI_AddBotSpells(int32 bot_spell_id) {
 	}
 
 	for (auto &e : spell_list->entries) {
-		if (EQ::ValueWithin(GetLevel(), e.minlevel, e.maxlevel) && e.spellid) {
+		if (EQ::ValueWithin(GetLevel(), e.minlevel, e.maxlevel) && IsValidSpell(e.spellid)) {
 			if (!e.bucket_name.empty() && !e.bucket_value.empty()) {
 				if (!CheckDataBucket(e.bucket_name, e.bucket_value, e.bucket_comparison)) {
 					continue;
@@ -2458,7 +2487,18 @@ bool Bot::AI_AddBotSpells(int32 bot_spell_id) {
 		return a.priority > b.priority;
 	});
 
-	if (IsValidSpell(attack_proc_spell)) {
+	if (publishing) {
+		casting_spell_AIindex = static_cast<uint8>(AIBot_spells.size());
+	}
+	for (auto& spell : AIBot_spells) {
+		if (auto it = remaining.find(spell.spellid); it != remaining.end()) {
+			spell.time_cancast = now + it->second;
+		}
+	}
+
+	// Permanent procs share slots with other sources and have no owner
+	// tag. Apply header proc changes at respawn to avoid duplicating them.
+	if (!publishing && IsValidSpell(attack_proc_spell)) {
 		AddProcToWeapon(attack_proc_spell, true, proc_chance);
 
 		if (RuleB(Spells, NPCInnateProcOverride)) {
@@ -2466,11 +2506,11 @@ bool Bot::AI_AddBotSpells(int32 bot_spell_id) {
 		}
 	}
 
-	if (IsValidSpell(range_proc_spell)) {
+	if (!publishing && IsValidSpell(range_proc_spell)) {
 		AddRangedProc(range_proc_spell, (rproc_chance + 100));
 	}
 
-	if (IsValidSpell(defensive_proc_spell)) {
+	if (!publishing && IsValidSpell(defensive_proc_spell)) {
 		AddDefensiveProc(defensive_proc_spell, (dproc_chance + 100));
 	}
 
@@ -2489,10 +2529,13 @@ bool Bot::AI_AddBotSpells(int32 bot_spell_id) {
 	AISpellVar.idle_no_sp_recast_max = (_idle_no_sp_recast_max) ? _idle_no_sp_recast_max : RuleI(Spells, AI_IdleNoSpellMaxRecast);
 	AISpellVar.idle_beneficial_chance = (_idle_beneficial_chance) ? _idle_beneficial_chance : RuleI(Spells, AI_IdleBeneficialChance);
 
+	HasAISpell = !AIBot_spells.empty();
 	if (AIBot_spells.empty()) {
 		AIautocastspell_timer->Disable();
 	} else {
-		AIautocastspell_timer->Trigger();
+		if (!publishing || !AIautocastspell_timer->Enabled()) {
+			AIautocastspell_timer->Trigger();
+		}
 		AssignBotSpellsToTypes(AIBot_spells, AIBot_spells_by_type); // Assign AIBot_spells to AIBot_spells_by_type with an index
 	}
 	return true;
@@ -2521,11 +2564,30 @@ DBbotspells_Struct* ZoneDatabase::GetBotSpells(int32 bot_spell_id)
 		return &c->second;
 	}
 
-	if (!bot_spells_loadtried.count(bot_spell_id)) { // no reason to ask the DB again if we have failed once already
-		bot_spells_loadtried.insert(bot_spell_id);
-
+	if (!bot_spells_loadtried.count(bot_spell_id)) {
+		// The generated repositories return empty results on SQL errors.
+		// A strict read distinguishes those errors from a genuinely empty
+		// list. Pin a lazy zone unit to one session before reading.
+		if (!content_db.TransactionBeginStrict().Success()) {
+			return nullptr;
+		}
+		if (content_db.UnitActiveHere() && !content_db.QueryDatabase("SELECT 1 FOR UPDATE").Success()) {
+			content_db.TransactionRollbackStrict();
+			return nullptr;
+		}
 		auto n = NpcSpellsRepository::FindOne(content_db, bot_spell_id);
 		if (!n.id) {
+			// Only cache a confirmed miss. A transient parent read failure
+			// must remain retryable by the next bot or publication.
+			if (content_db.TransactionCommitStrict().Success()) {
+				bot_spells_loadtried.insert(bot_spell_id);
+			}
+			return nullptr;
+		}
+		auto bse = BotSpellsEntriesRepository::GetWhere(
+			content_db, fmt::format("npc_spells_id = {}", bot_spell_id)
+		);
+		if (!content_db.TransactionCommitStrict().Success()) {
 			return nullptr;
 		}
 
@@ -2550,14 +2612,6 @@ DBbotspells_Struct* ZoneDatabase::GetBotSpells(int32 bot_spell_id)
 		spell_set.idle_no_sp_recast_min = n.idle_no_sp_recast_min;
 		spell_set.idle_no_sp_recast_max = n.idle_no_sp_recast_max;
 		spell_set.idle_beneficial_chance = n.idle_b_chance;
-
-		auto bse = BotSpellsEntriesRepository::GetWhere(
-			content_db,
-			fmt::format(
-				"npc_spells_id = {}",
-				bot_spell_id
-			)
-		);
 
 		if (!bse.empty()) {
 			for (const auto& e : bse) {

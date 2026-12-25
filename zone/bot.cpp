@@ -1679,6 +1679,9 @@ bool Bot::Process()
 	}
 
 	SpellProcess();
+	if (m_published_spells_pending && !IsCasting() && !ReloadPublishedSpells()) {
+		LogError("Deferred bot spell list [{}] reload failed, keeping current spells", GetBotSpellID());
+	}
 
 	if (tic_timer.Check()) {
 

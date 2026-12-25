@@ -105,7 +105,10 @@ void command_rules(Client *c, const Seperator *sep)
 			).c_str()
 		);
 	} else if (is_reload) {
-		RuleManager::Instance()->LoadRules(&database, RuleManager::Instance()->GetActiveRuleset(), true);
+		if (!zone || !zone->ReloadRules(database)) {
+			c->Message(Chat::White, "Failed to reload process and zone rules.");
+			return;
+		}
 		c->Message(
 			Chat::White,
 			fmt::format(
@@ -133,7 +136,10 @@ void command_rules(Client *c, const Seperator *sep)
 			return;
 		}
 
-		RuleManager::Instance()->LoadRules(&database, sep->arg[2], true);
+		if (!zone || !zone->ReloadRules(database)) {
+			c->Message(Chat::White, "Rule Set was selected, but process and zone rules could not be reloaded.");
+			return;
+		}
 
 		c->Message(
 			Chat::White,

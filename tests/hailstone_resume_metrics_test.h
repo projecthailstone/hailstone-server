@@ -350,6 +350,8 @@ private:
 		r.zone        = "qrg";
 		r.zone_id     = 3;
 		r.instance_id = 0;
+		r.has_ruleset_id = true;
+		r.ruleset_id = 21;
 		r.since       = 1765800000;
 		r.at          = 1765800100;
 		r.counters    = Sample();
@@ -363,6 +365,8 @@ private:
 		TEST_ASSERT(ParseZoneReport(j, back, error));
 		TEST_ASSERT_EQUALS(back.zone, std::string("qrg"));
 		TEST_ASSERT_EQUALS(back.zone_id, (uint32) 3);
+		TEST_ASSERT(back.has_ruleset_id);
+		TEST_ASSERT_EQUALS(back.ruleset_id, 21);
 		TEST_ASSERT_EQUALS(back.since, (int64) 1765800000);
 		TEST_ASSERT_EQUALS(back.at, (int64) 1765800100);
 		TEST_ASSERT(back.counters.SameCounts(r.counters));
@@ -378,6 +382,17 @@ private:
 		bad                 = j;
 		bad["counters"]     = json::array();
 		TEST_ASSERT(!ParseZoneReport(bad, back, error));
+		bad = j;
+		bad["ruleset_id"] = -1;
+		TEST_ASSERT(!ParseZoneReport(bad, back, error));
+		bad = j;
+		bad["ruleset_id"] = "21";
+		TEST_ASSERT(!ParseZoneReport(bad, back, error));
+		// Older reports omit the optional field and remain valid.
+		bad = j;
+		bad.erase("ruleset_id");
+		TEST_ASSERT(ParseZoneReport(bad, back, error));
+		TEST_ASSERT(!back.has_ruleset_id);
 	}
 
 	void ClusterTest()
@@ -392,6 +407,8 @@ private:
 		ZoneReport b = a;
 		b.zone       = "qeynos2";
 		b.zone_id    = 2;
+		b.has_ruleset_id = true;
+		b.ruleset_id = 22;
 		b.at         = 2000;
 		b.counters.CountOffer(static_cast<uint8>(OfferWhy::Refresh));
 
@@ -410,6 +427,8 @@ private:
 		// the age is world's "at" less "received" (world's clock), not hs-control's now less the zone's own "at"
 		TEST_ASSERT_EQUALS(all["zones"][0]["age_s"].get<int>(), 14);
 		TEST_ASSERT_EQUALS(all["zones"][1]["age_s"].get<int>(), 4);
+		TEST_ASSERT_EQUALS(all["zones"][0]["ruleset_id"], json(nullptr));
+		TEST_ASSERT_EQUALS(all["zones"][1]["ruleset_id"].get<int>(), 22);
 		TEST_ASSERT_EQUALS(all["zones"][0]["received"].get<int>(), 1991);
 		TEST_ASSERT_EQUALS(all["total"]["offers"]["total"].get<int>(), 5);
 		TEST_ASSERT_EQUALS(all["total"]["offers"]["refresh"].get<int>(), 1);

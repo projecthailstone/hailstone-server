@@ -272,6 +272,7 @@ private:
 		s.is_static = true;
 		s.admin     = "gm";
 		s.reason    = hs::hosts::StartReason::GmBoot;
+		s.boot_token = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 		const auto& b   = l.StartBoot(*l.Find("a"), s, 1000);
 		const auto  id  = b.id;
 		const auto  req = b.request_id;
@@ -298,6 +299,7 @@ private:
 		TEST_ASSERT(start.is_static);
 		TEST_ASSERT_EQUALS(start.admin, std::string("gm"));
 		TEST_ASSERT(start.reason == hs::hosts::StartReason::GmBoot);
+		TEST_ASSERT_EQUALS(start.boot_token, s.boot_token);
 		// its keep time starts again; zone-ins still find the same boot
 		TEST_ASSERT(l.Booting(1, 0, 20000 + hs::hosts::kBootKeepMs - 1) != nullptr);
 		TEST_ASSERT_EQUALS(l.Booting(1, 0, 20001)->id, id);

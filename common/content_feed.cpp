@@ -211,6 +211,7 @@ std::string FileLine(const std::vector<const char*>& fields)
 bool SkillCapRows(const std::vector<SkillCap>& caps, Rows& out, std::string& error)
 {
 	std::map<std::pair<int64, int64>, std::vector<uint16>> by_key; // (class, skill) -> cap per level
+	std::set<std::string> seen_levels;
 	for (const auto& c : caps) {
 		if (c.class_id < 0 || c.skill_id < 0) {
 			error = fmt::format("skill cap class [{}] skill [{}]: a negative class or skill", c.class_id, c.skill_id);
@@ -228,6 +229,10 @@ bool SkillCapRows(const std::vector<SkillCap>& caps, Rows& out, std::string& err
 				c.level,
 				c.cap
 			);
+			return false;
+		}
+		if (!seen_levels.insert(fmt::format("{}:{}:{}", c.class_id, c.skill_id, c.level)).second) {
+			error = fmt::format("skill cap [{}:{}] level [{}]: duplicate", c.class_id, c.skill_id, c.level);
 			return false;
 		}
 		auto& levels = by_key[{c.class_id, c.skill_id}];

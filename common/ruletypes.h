@@ -431,6 +431,8 @@ RULE_INT(Zone, ResumeSilenceMS, 2000, "Client resume: silence after which a clie
 RULE_INT(Zone, ResumeTokenLifetimeS, 120, "Client resume: how long a resume token is good for (seconds)")
 RULE_INT(Zone, ResumeRefreshS, 30, "Client resume: a client with resume gets a fresh token this often (seconds)")
 RULE_INT(Zone, ResumeRequestMinIntervalS, 30, "Client resume: the least time between two client-asked resyncs; more are dropped (seconds)")
+RULE_BOOL(Zone, EnableHailstoneLivePositions, false, "Allow HS Control to read bounded live actor positions from this zone")
+RULE_BOOL(Zone, EnableHailstoneLiveActions, false, "Allow HS Control to perform audited live actions on players and NPCs in this zone")
 RULE_CATEGORY_END()
 
 RULE_CATEGORY(Map)
@@ -1125,7 +1127,7 @@ RULE_INT(Faction, ThreateninglyFactionMinimum, -750, "Minimum faction for threat
 RULE_CATEGORY_END()
 
 RULE_CATEGORY(Analytics)
-RULE_BOOL(Analytics, CrashReporting, true, "Automatic crash reporting analytics for EQEmu Server developers")
+RULE_BOOL(Analytics, CrashReporting, false, "Deprecated compatibility setting; crash records are kept locally and are not uploaded")
 RULE_CATEGORY_END()
 
 RULE_CATEGORY(Logging)

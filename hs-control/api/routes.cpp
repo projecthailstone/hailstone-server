@@ -19,12 +19,27 @@
 // test, tests/hs_control_routes_test.h).
 
 #include "hs-control/api/common.h"
+#include "hs-control/api/definitions.h"
+#include "hs-control/api/live_inspect.h"
+#include "hs-control/api/support.h"
+#include "hs-control/api/crashes.h"
+#include "hs-control/api/chat.h"
+#include "hs-control/api/storage.h"
+#include "hs-control/api/currency.h"
+#include "hs-control/api/quest_state.h"
+#include "hs-control/api/webhooks.h"
+#include "hs-control/api/client_files.h"
+#include "hs-control/api/item_icons.h"
+#include "hs-control/api/zone_map.h"
+#include "hs-control/api/configuration.h"
 #include "hs-control/auth/crypto.h"
 #include "hs-control/auth/roles.h"
 
 namespace hs::control::api {
+void RegisterMercenary(http::Router&, Services&);
 
-void RegisterAll(http::Router& router, Services& services)
+
+void RegisterAll(http::Router& router, Services& services, const EQEmuConfig* config)
 {
 	RegisterHealth(router, services.build);
 	RegisterAuth(router, services);
@@ -38,8 +53,26 @@ void RegisterAll(http::Router& router, Services& services)
 	RegisterContent(router, services);
 	RegisterResume(router, services);
 	RegisterOperations(router, services);
+	RegisterDefinitions(router, services);
+	RegisterRuleWrites(router, services);
+	RegisterPlayerEvents(router, services);
+	RegisterSupport(router, services);
+	RegisterCrashes(router, services);
+	RegisterChat(router, services);
+	RegisterStorage(router, services);
+	RegisterMercenary(router, services);
+	RegisterCurrency(router, services);
+	RegisterQuestState(router, services);
+	RegisterConfiguration(router, services, config);
+	RegisterWebhooks(router, services);
+	RegisterClientFiles(router, services);
+	RegisterItemIcons(router, services);
+	RegisterZoneMap(router, services);
 	RegisterProcesses(router, services);
 	RegisterCluster(router, services);
+	RegisterLivePositions(router, services);
+	RegisterLiveInspect(router, services);
+	RegisterRestarts(router, services);
 	RegisterPlacement(router, services);
 	RegisterZoneMove(router, services);
 	RegisterHostRoll(router, services);

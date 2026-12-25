@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ClusterAnswer, ClusterHost } from './api-types';
-import { clusterTile, drainText, hostSummary, zoneText } from './cluster';
+import { canRestartDynamicZone, clusterPollIntervalMs, clusterTile, drainText, hostSummary, zoneText } from './cluster';
 
 function host(over: Partial<ClusterHost>): ClusterHost {
 	return {
@@ -12,6 +12,14 @@ function host(over: Partial<ClusterHost>): ClusterHost {
 }
 
 describe('cluster.ts', () => {
+	it('offers dynamic restart only for a confirmed empty active base with a token', () => {
+		const eligible = { instance_id: 0, token: 'boot-token', status: 'ok', active: true, occupied: false, static: false };
+		expect(canRestartDynamicZone(eligible)).toBe(true);
+		for (const change of [
+			{ instance_id: 2 }, { token: '' }, { token: '   ' }, { status: 'stale' },
+			{ active: false }, { occupied: true }, { occupied: undefined }, { static: true }, { static: undefined },
+		]) expect(canRestartDynamicZone({ ...eligible, ...change })).toBe(false);
+	});
 	it('names zones and instances', () => {
 		expect(zoneText({ zone: 'qeynos2', zone_id: 2, instance_id: 0 })).toBe('qeynos2');
 		expect(zoneText({ zone: 'qeynos2', zone_id: 2, instance_id: 5 })).toBe('qeynos2@5');
@@ -37,5 +45,9 @@ describe('cluster.ts', () => {
 			],
 		};
 		expect(clusterTile(c)).toEqual({ hosts: 3, up: 1, draining: 1, down: 1, zones: 2, isolated: 1 });
+	});
+	it('backs polling off using the beta zone-count thresholds', () => {
+		expect([0, 100, 101, 500, 501, 1000, 1001].map(clusterPollIntervalMs))
+			.toEqual([1000, 1000, 5000, 5000, 10000, 10000, 30000]);
 	});
 });

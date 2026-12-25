@@ -23,6 +23,7 @@
 // wait and clock vote; the guild online re-mark; the handover's decision and the order of its steps.
 
 #include "common/hs_cluster.h"
+#include "common/server_reload_types.h"
 #include "common/servertalk.h"
 #include "cppunit/cpptest.h"
 
@@ -38,6 +39,8 @@ public:
 		TEST_ADD(HsClusterProtocolTest::EnvelopeTest);
 		TEST_ADD(HsClusterProtocolTest::EnvelopeSizeTest);
 		TEST_ADD(HsClusterProtocolTest::HelloTest);
+		TEST_ADD(HsClusterProtocolTest::ReloadResultTest);
+		TEST_ADD(HsClusterProtocolTest::ReloadBookTest);
 		TEST_ADD(HsClusterProtocolTest::EpochRecordTest);
 		TEST_ADD(HsClusterProtocolTest::EpochRecordThreadsTest);
 		TEST_ADD(HsClusterProtocolTest::HoldTest);
@@ -147,6 +150,7 @@ private:
 		h.holder_id      = "world-a";
 		h.build          = "0123456789ab";
 		h.zone_server_id = 9;
+		h.logs_reload_receipts = true;
 		json        body;
 		std::string op, error;
 		TEST_ASSERT(RoundTrip(hs::cluster::HelloJson(h), body, op, error));
@@ -158,14 +162,95 @@ private:
 		TEST_ASSERT_EQUALS(out.build, std::string("0123456789ab"));
 		TEST_ASSERT_EQUALS(out.zone_server_id, 9u);
 		TEST_ASSERT(!out.warm);
+		TEST_ASSERT(out.logs_reload_receipts);
 
 		TEST_ASSERT(!hs::cluster::ParseHello(json{{"op", "world.hello"}}, out, error)); // no epoch
 		TEST_ASSERT(!hs::cluster::ParseHello(json{{"op", "world.hello"}, {"world_epoch", -1}}, out, error));
 		TEST_ASSERT(!hs::cluster::ParseHello(json{{"op", "world.hello"}, {"world_epoch", "7"}}, out, error));
 		TEST_ASSERT(!hs::cluster::ParseHello(
 			json{{"op", "world.hello"}, {"world_epoch", 1}, {"zone_server_id", 5000000000ull}}, out, error));
+		TEST_ASSERT(!hs::cluster::ParseHello(
+			json{{"op", "world.hello"}, {"world_epoch", 1}, {"logs_reload_receipts", "true"}}, out, error));
 		TEST_ASSERT(hs::cluster::ParseHello(json{{"op", "world.hello"}, {"world_epoch", 1}}, out, error));
 		TEST_ASSERT_EQUALS(out.zone_server_id, 0u);
+		TEST_ASSERT(!out.logs_reload_receipts); // older World omits this capability
+	}
+
+	void ReloadResultTest()
+	{
+		hs::cluster::ReloadResult result;
+		result.world_epoch = 42;
+		result.zone_server_id = 9;
+		result.type = static_cast<uint32_t>(ServerReload::Type::Rules);
+		result.succeeded = false;
+		result.generations = {101, 104};
+		const auto body = hs::cluster::ReloadResultJson(result);
+		hs::cluster::ReloadResult parsed;
+		std::string error;
+		TEST_ASSERT(hs::cluster::ParseReloadResult(body, 42, 9, parsed, error));
+		TEST_ASSERT(!parsed.succeeded);
+		TEST_ASSERT(parsed.generations == std::vector<uint64_t>({101, 104}));
+		TEST_ASSERT(!hs::cluster::ParseReloadResult(body, 43, 9, parsed, error));
+		TEST_ASSERT(!hs::cluster::ParseReloadResult(body, 42, 10, parsed, error));
+		auto duplicate = body;
+		duplicate["generations"] = json::array({uint64_t{101}, uint64_t{101}});
+		TEST_ASSERT(!hs::cluster::ParseReloadResult(duplicate, 42, 9, parsed, error));
+		auto descending = body;
+		descending["generations"] = json::array({uint64_t{104}, uint64_t{101}});
+		TEST_ASSERT(!hs::cluster::ParseReloadResult(descending, 42, 9, parsed, error));
+		auto missing = body;
+		missing.erase("succeeded");
+		TEST_ASSERT(!hs::cluster::ParseReloadResult(missing, 42, 9, parsed, error));
+	}
+
+	void ReloadBookTest()
+	{
+		hs::cluster::ReloadBook book;
+		using S = hs::cluster::ReloadState;
+		TEST_ASSERT(book.Begin(42, 101, static_cast<uint32_t>(ServerReload::Type::Rules), true, {7, 8}, {9}, 1000));
+		TEST_ASSERT(!book.Report(43, 7, static_cast<uint32_t>(ServerReload::Type::Rules), 101, true));
+		TEST_ASSERT(!book.Report(42, 7, static_cast<uint32_t>(ServerReload::Type::Loot), 101, true));
+		TEST_ASSERT(book.Report(42, 7, static_cast<uint32_t>(ServerReload::Type::Rules), 101, true));
+		TEST_ASSERT(!book.Report(42, 7, static_cast<uint32_t>(ServerReload::Type::Rules), 101, false));
+		book.Gone(8);
+		auto status = book.Status(101, 2000);
+		TEST_ASSERT(status.has_value());
+		TEST_ASSERT(status->zones.at(7).state == S::Succeeded);
+		TEST_ASSERT(status->zones.at(8).state == S::Unknown);
+		TEST_ASSERT(status->zones.at(9).state == S::Unknown);
+		auto json = book.StatusJson(101, 2000);
+		TEST_ASSERT(json["found"] == true && json["outcome"] == "unknown" && json["settled"] == true);
+		TEST_ASSERT(!book.Begin(42, 101, static_cast<uint32_t>(ServerReload::Type::Rules), true, {10}, {}, 3000));
+		TEST_ASSERT(book.Begin(42, 103, static_cast<uint32_t>(ServerReload::Type::Rules), false, {10}, {}, 3000));
+		status = book.Status(103, 35001);
+		TEST_ASSERT(status.has_value());
+		TEST_ASSERT(!status->world_succeeded);
+		TEST_ASSERT(status->zones.at(10).state == S::Unknown);
+		TEST_ASSERT(book.Report(42, 10, static_cast<uint32_t>(ServerReload::Type::Rules), 103, true));
+		json = book.StatusJson(103, 35001);
+		TEST_ASSERT(json["world_outcome"] == "failed" && json["outcome"] == "failed");
+		TEST_ASSERT(!book.StatusJson(999, 40000)["found"]);
+		TEST_ASSERT(book.Begin(42, 104, static_cast<uint32_t>(ServerReload::Type::Rules), true, {11, 12}, {}, 50000));
+		TEST_ASSERT(book.StatusJson(104, 51000)["outcome"] == "pending");
+		TEST_ASSERT(!book.StatusJson(104, 51000)["settled"]);
+		TEST_ASSERT(book.Report(42, 11, static_cast<uint32_t>(ServerReload::Type::Rules), 104, true));
+		TEST_ASSERT(book.Report(42, 12, static_cast<uint32_t>(ServerReload::Type::Rules), 104, true));
+		TEST_ASSERT(book.StatusJson(104, 52000)["outcome"] == "succeeded" && book.StatusJson(104, 52000)["settled"]);
+
+		// Logs receipts settle only Logs generations. Completion does not prove that void loaders succeeded.
+		const uint32_t logs = static_cast<uint32_t>(ServerReload::Type::Logs);
+		const uint32_t rules = static_cast<uint32_t>(ServerReload::Type::Rules);
+		TEST_ASSERT(book.Begin(42, 105, logs, true, {13}, {}, 60000));
+		TEST_ASSERT(!book.Report(42, 13, rules, 105, true));
+		auto logs_pending = book.StatusJson(105, 61000);
+		TEST_ASSERT(logs_pending["outcome"] == "pending" && !logs_pending["settled"]);
+		// the caveat is stated while the generation is still pending, not only once it has settled
+		TEST_ASSERT(logs_pending["verification"] == "handler_returned");
+		TEST_ASSERT(book.Report(42, 13, logs, 105, true));
+		auto logs_json = book.StatusJson(105, 62000);
+		TEST_ASSERT(logs_json["type"] == logs && logs_json["outcome"] == "succeeded" && logs_json["settled"]);
+		// and it stays: a succeeded Logs generation still only proves the handler returned
+		TEST_ASSERT(logs_json["verification"] == "handler_returned");
 	}
 
 	void EpochRecordTest()

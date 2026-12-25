@@ -115,7 +115,8 @@ void WorldServer::ProcessMessage(uint16 opcode, EQ::Net::Packet &p)
 
 		std::string Message = Buffer;
 
-		LogInfo("Player: [{}], Sent Message: [{}]", From, Message.c_str());
+		// Chat and commands can carry join passwords, so log only a fixed string here.
+		LogDebug("Received UCS message from world");
 
 		Client *c = g_Clientlist->FindCharacter(From);
 

@@ -73,6 +73,9 @@ struct StmtOptions
 
 	// Enable MySQL to update max_length of fields in execute result set (requires buffering)
 	bool use_max_length = true;
+
+	// Suppress logging of query text and error details for sensitive statements
+	bool sensitive = false;
 };
 
 // ---------------------------------------------------------------------------

@@ -1038,8 +1038,9 @@ uint64 ZSList::NumberReload(hs::reload_gen::Row row)
 	return 0;
 }
 
-void ZSList::SendServerReload(ServerReload::Type type, uchar *packet)
+uint64 ZSList::SendServerReload(ServerReload::Type type, uchar *packet, bool *receipt_tracked)
 {
+	if (receipt_tracked) *receipt_tracked = false;
 	static auto pack = ServerPacket(ServerOP_ServerReloadRequest, sizeof(ServerReload::Request));
 	auto        r    = (ServerReload::Request *) pack.pBuffer;
 
@@ -1108,11 +1109,12 @@ void ZSList::SendServerReload(ServerReload::Type type, uchar *packet)
 		}
 	}
 
+	bool world_reload_succeeded = true;
 	// reload at the world level
 	if (type == ServerReload::Type::Opcodes) {
 		ReloadAllPatches();
 	} else if (type == ServerReload::Type::Rules) {
-		RuleManager::Instance()->LoadRules(&database, RuleManager::Instance()->GetActiveRuleset(), true);
+		world_reload_succeeded = RuleManager::Instance()->LoadRules(&database, RuleManager::Instance()->GetActiveRuleset(), true);
 	} else if (type == ServerReload::Type::SkillCaps) {
 		SkillCaps::Instance()->ReloadSkillCaps();
 	} else if (type == ServerReload::Type::ContentFlags) {
@@ -1134,6 +1136,22 @@ void ZSList::SendServerReload(ServerReload::Type type, uchar *packet)
 	// This is especially important for large servers
 	// with many zones
 	// we reload 10 zones every second
+	if (generation && (type == ServerReload::Type::Rules || type == ServerReload::Type::Logs)) {
+		std::vector<uint32> reporting_peers;
+		std::vector<uint32> untracked_peers;
+		for (const auto& z : zone_server_list) {
+			if (r->zone_server_id != 0 && r->zone_server_id != z->GetID()) continue;
+			(hs::reload_gen::ReportsReceipt(type, z->PeerServertalk()) ? reporting_peers : untracked_peers)
+				.push_back(z->GetID());
+		}
+		if (receipt_tracked) {
+			*receipt_tracked = WorldCluster::TrackReloadDispatch(generation, static_cast<uint32>(type),
+				world_reload_succeeded, reporting_peers, untracked_peers);
+		} else {
+			WorldCluster::TrackReloadDispatch(generation, static_cast<uint32>(type), world_reload_succeeded,
+				reporting_peers, untracked_peers);
+		}
+	}
 	int counter = 0;
 
 	for (auto &z: zone_server_list) {
@@ -1157,6 +1175,7 @@ void ZSList::SendServerReload(ServerReload::Type type, uchar *packet)
 		}
 		++counter;
 	}
+	return generation;
 }
 
 void ZSList::QueueServerReload(ServerReload::Type &type)

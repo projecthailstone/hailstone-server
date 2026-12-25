@@ -28,10 +28,18 @@
 #include "common/termcolor/rang.hpp"
 
 #include <ctime>
+#include <filesystem>
 #include <iterator>
 #include <map>
 #include <set>
 #include <string>
+
+#ifndef _WINDOWS
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 
 #define DATABASE_DUMP_PATH "backups/"
@@ -43,7 +51,11 @@ bool DatabaseDumpService::IsMySQLInstalled()
 {
 	std::string version_output = GetMySQLVersion();
 
-	return version_output.find("mysql") != std::string::npos && (version_output.find("Ver") != std::string::npos || version_output.find("from") != std::string::npos);
+	// MariaDB can print its native executable name through the mysql alias.
+	const bool client = version_output.find("mysql") != std::string::npos ||
+	                    version_output.find("mariadb") != std::string::npos;
+	return client && (version_output.find(" Ver ") != std::string::npos ||
+	                  version_output.find(" from ") != std::string::npos);
 }
 
 /**
@@ -86,7 +98,23 @@ std::string DatabaseDumpService::GetMySQLVersion()
 	return Strings::Trim(version_output);
 }
 
-const std::string CREDENTIALS_FILE = "login.my.cnf";
+std::string GetCredentialsFilePath(const std::string& dump_path)
+{
+	return (std::filesystem::path(dump_path) / "login.my.cnf").string();
+}
+
+// Process::execute runs through a shell. Every value that can come from configuration or a caller-provided dump path
+// must be one quoted shell word before it is interpolated into a command.
+std::string ShellQuote(const std::string& value)
+{
+	std::string out = "'";
+	for (const char c : value) {
+		if (c == '\'') out += "'\\''";
+		else out += c;
+	}
+	out += "'";
+	return out;
+}
 
 /**
  * @return
@@ -97,15 +125,15 @@ std::string DatabaseDumpService::GetBaseMySQLDumpCommand()
 	if (IsDumpContentTables() && !config->ContentDbHost.empty()) {
 		return fmt::format(
 			"mysqldump --defaults-extra-file={} {}",
-			CREDENTIALS_FILE,
-			config->ContentDbName
+			ShellQuote(GetCredentialsFilePath(GetSetDumpPath())),
+			ShellQuote(config->ContentDbName)
 		);
 	};
 
 	return fmt::format(
 		"mysqldump --defaults-extra-file={} {}",
-		CREDENTIALS_FILE,
-		config->DatabaseDB
+		ShellQuote(GetCredentialsFilePath(GetSetDumpPath())),
+		ShellQuote(config->DatabaseDB)
 	);
 }
 
@@ -283,10 +311,10 @@ void DatabaseDumpService::DatabaseDump()
 	 */
 	std::string pipe_file;
 	if (!IsDumpOutputToConsole()) {
-		pipe_file = fmt::format(" > {}.sql", GetDumpFileNameWithPath());
+		pipe_file = fmt::format(" > {}", ShellQuote(GetDumpFileNameWithPath() + ".sql"));
 	}
 
-	if (!File::Exists(GetSetDumpPath()) && !IsDumpOutputToConsole()) {
+	if (!File::Exists(GetSetDumpPath())) {
 		File::Makedir(GetSetDumpPath());
 	}
 
@@ -328,16 +356,19 @@ void DatabaseDumpService::DatabaseDump()
 			if (!everything && kept.empty()) main_tables = "-"; // nothing left for the player schema
 		}
 
-		BuildCredentialsFile();
+		if (!BuildCredentialsFile()) {
+			LogError("Could not create a private database dump credentials file");
+			return;
+		}
 		// A role table may not exist yet (hs_admin_sessions and hs_audit_log are made by hs-control when it first
 		// starts): mysqldump stops at a named table it cannot find, so only the schema's existing tables are named.
 		// When the list cannot be read, the names stay and mysqldump reports the problem.
 		for (auto it = by_schema.begin(); it != by_schema.end();) {
+			const auto query = fmt::format(
+				"SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = '{}'", Strings::Escape(it->first));
 			const auto listing = Process::execute(fmt::format(
-				"mysql --defaults-extra-file={} -N -B -e \"SELECT TABLE_NAME FROM information_schema.TABLES WHERE "
-				"TABLE_SCHEMA = '{}'\"",
-				CREDENTIALS_FILE, Strings::Escape(it->first)
-			));
+				"mysql --defaults-extra-file={} -N -B -e {}",
+				ShellQuote(GetCredentialsFilePath(GetSetDumpPath())), ShellQuote(query)));
 			std::set<std::string> present;
 			for (auto line : Strings::Split(listing, '\n')) {
 				const auto name = Strings::Trim(line);
@@ -378,12 +409,13 @@ void DatabaseDumpService::DatabaseDump()
 			if (IsDumpOutputToConsole()) {
 				std::cout << use_line << std::endl;
 			} else {
-				Process::execute(fmt::format("echo '{}' {}", use_line, out));
+				Process::execute(fmt::format("printf '%s\\n' {} {}", ShellQuote(use_line), out));
 				written = true;
 			}
 			const auto execute_command = fmt::format(
 				"mysqldump --defaults-extra-file={} {} {} {} {}",
-				CREDENTIALS_FILE, options, schema, Strings::Join(tables, " "), written ? append : out);
+				ShellQuote(GetCredentialsFilePath(GetSetDumpPath())), options, schema,
+				Strings::Join(tables, " "), written ? append : out);
 			LogInfo("Backing up schema [{}] [{}]", schema, execute_command);
 			std::string execution_result = Process::execute(execute_command);
 			if (!execution_result.empty() && IsDumpOutputToConsole()) {
@@ -425,10 +457,10 @@ void DatabaseDumpService::DatabaseDump()
 			if (IsTarAvailable()) {
 				Process::execute(
 					fmt::format(
-						"tar -zcvf {}.tar.gz -C {} {}.sql",
-						GetDumpFileNameWithPath(),
-						GetSetDumpPath(),
-						GetDumpFileName()
+						"tar -zcvf {} -C {} {}",
+						ShellQuote(GetDumpFileNameWithPath() + ".tar.gz"),
+						ShellQuote(GetSetDumpPath()),
+						ShellQuote(GetDumpFileName() + ".sql")
 					)
 				);
 				LogInfo("Compressed dump created at [{}.tar.gz]", GetDumpFileNameWithPath());
@@ -437,9 +469,9 @@ void DatabaseDumpService::DatabaseDump()
 			else if (Is7ZipAvailable()) {
 				Process::execute(
 					fmt::format(
-						"7z a -t7z {}.zip {}.sql",
-						GetDumpFileNameWithPath(),
-						GetDumpFileNameWithPath()
+						"7z a -t7z {} {}",
+						ShellQuote(GetDumpFileNameWithPath() + ".zip"),
+						ShellQuote(GetDumpFileNameWithPath() + ".sql")
 					)
 				);
 				LogInfo("Compressed dump created at [{}.zip]", GetDumpFileNameWithPath());
@@ -633,42 +665,67 @@ void DatabaseDumpService::RemoveSqlBackup()
 	RemoveCredentialsFile();
 }
 
-void DatabaseDumpService::BuildCredentialsFile()
+bool DatabaseDumpService::BuildCredentialsFile()
 {
-	auto          config = EQEmuConfig::get();
-	std::ofstream out(CREDENTIALS_FILE);
+	auto config = EQEmuConfig::get();
+	const bool content = IsDumpContentTables() && !config->ContentDbHost.empty();
+	const auto& user = content ? config->ContentDbUsername : config->DatabaseUsername;
+	const auto& password = content ? config->ContentDbPassword : config->DatabasePassword;
+	const auto& host = content ? config->ContentDbHost : config->DatabaseHost;
+	const auto port = content ? config->ContentDbPort : config->DatabasePort;
+	const auto invalid_field = [](const std::string& value) {
+		return value.find_first_of("\r\n") != std::string::npos || value.find('\0') != std::string::npos;
+	};
+	if (invalid_field(user) || invalid_field(password) || invalid_field(host)) return false;
+	std::string credentials;
 	// [client], not [mysqldump]: the mysql client reads the file too (the role-table listing before a split dump), and
 	// it ignores a [mysqldump] group, so it could not connect and every listed table was named whether it existed or
 	// not (a table a migration is about to make stopped the dump before the migration ran).
-	if (out.is_open()) {
-		if (IsDumpContentTables() && !config->ContentDbHost.empty()) {
-			out << "[client]" << std::endl;
-			out << "user=" << config->ContentDbUsername << std::endl;
-			out << "password=" << config->ContentDbPassword << std::endl;
-			out << "host=" << config->ContentDbHost << std::endl;
-			out << "port=" << config->ContentDbPort << std::endl;
-			out << "default-character-set=utf8" << std::endl;
-		}
-		else {
-			out << "[client]" << std::endl;
-			out << "user=" << config->DatabaseUsername << std::endl;
-			out << "password=" << config->DatabasePassword << std::endl;
-			out << "host=" << config->DatabaseHost << std::endl;
-			out << "port=" << config->DatabasePort << std::endl;
-			out << "default-character-set=utf8" << std::endl;
-		}
-		out.close();
+	credentials = fmt::format("[client]\nuser={}\npassword={}\nhost={}\nport={}\ndefault-character-set=utf8\n",
+		user, password, host, port);
+
+#ifndef _WINDOWS
+	// Never follow or truncate an existing path: a stale credentials file after a crash must be handled explicitly.
+	const auto credentials_file = GetCredentialsFilePath(GetSetDumpPath());
+	const int fd = ::open(credentials_file.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
+	if (fd < 0) return false;
+	struct stat info{};
+	bool ok = ::fstat(fd, &info) == 0 && S_ISREG(info.st_mode) && info.st_nlink == 1 && ::fchmod(fd, 0600) == 0;
+	size_t offset = 0;
+	while (ok && offset < credentials.size()) {
+		const auto n = ::write(fd, credentials.data() + offset, credentials.size() - offset);
+		if (n > 0) offset += static_cast<size_t>(n);
+		else if (n < 0 && errno == EINTR) continue;
+		else ok = false;
 	}
-	else {
-		LogError("Failed to open credentials file for writing");
+	if (::close(fd) != 0) ok = false;
+	if (!ok) std::filesystem::remove(credentials_file);
+	return ok;
+#else
+	const auto credentials_file = GetCredentialsFilePath(GetSetDumpPath());
+	if (std::filesystem::exists(credentials_file)) return false;
+	std::ofstream out(credentials_file, std::ios::binary | std::ios::trunc);
+	if (!out) return false;
+	out.write(credentials.data(), static_cast<std::streamsize>(credentials.size()));
+	out.close();
+	if (!out) {
+		std::filesystem::remove(credentials_file);
+		return false;
 	}
+	std::error_code ec;
+	std::filesystem::permissions(credentials_file,
+		std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
+		std::filesystem::perm_options::replace, ec);
+	return !ec;
+#endif
 }
 
 void DatabaseDumpService::RemoveCredentialsFile()
 {
-	if (File::Exists(CREDENTIALS_FILE)) {
+	const auto credentials_file = GetCredentialsFilePath(GetSetDumpPath());
+	if (File::Exists(credentials_file)) {
 		try {
-			std::filesystem::remove(CREDENTIALS_FILE);
+			std::filesystem::remove(credentials_file);
 		}
 		catch (std::exception &e) {
 			LogError("std::filesystem::remove err [{}]", e.what());

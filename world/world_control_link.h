@@ -17,6 +17,8 @@
 */
 #pragma once
 
+#include "common/json/json.hpp"
+
 // World's side of the hs-control link (docs/server/management.md, "Talking to world", slice M3). hs-control
 // connects as a servertalk client with the identity "HsControl"; world keeps at most one such connection (a second
 // replaces the first, logged). Envelopes and ops: common/hs_control_protocol.h.
@@ -64,6 +66,7 @@ uint32 ReleaseCapsMask();
 
 // From world's main loop: sends zones.changed when the zone servers changed since the last one (checked every 2 s).
 void Process();
-void PlayerResult(uint32 server, uint32 serial, bool ok);
+void PlayerResult(uint32 server, uint64 epoch, uint32 serial, bool ok, bool outcome_unknown, const std::string& message);
+void PlayerInspectResult(uint32 server, uint64 epoch, uint32 serial, const nlohmann::json& result);
 
 } // namespace WorldControlLink

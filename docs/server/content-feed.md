@@ -36,7 +36,7 @@ label is 1 to 64 bytes with no NUL and no line end.
 
 A spell or base data line is built from the row's column values in column order, joined by `^`, with a NULL column as an empty field. `client_files/export` builds its lines the same way, so a fed line and an exported line are the same bytes.
 
-For skill caps, a level the table has no row for has cap 0. Rows for a level above 100 are left out, as the client leaves them out of `SkillCaps.txt`; a class and skill with no row at level 100 or below is not fed. A domain number a reader does not know is skipped, so domains can be added later.
+For skill caps, a level the table has no row for has cap 0. Rows for a level above 100 are left out, as the client leaves them out of `SkillCaps.txt`; a class and skill with no row at level 100 or below is not fed. A duplicate `(class_id, skill_id, level)` cell is invalid because it would make the cap ambiguous, so the feed rejects it. A domain number a reader does not know is skipped, so domains can be added later.
 
 A client applies domains in ascending number order, so strings are in place before the spells that refer to them.
 

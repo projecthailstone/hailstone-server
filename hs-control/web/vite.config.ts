@@ -1,10 +1,12 @@
+import operatorGuide from './tools/operator-guide.mjs';
+import questApi from './tools/quest-api.mjs';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig } from 'vitest/config';
 
 // hs-control serves index.html and assets/ (management.md, "Web GUI"); the build output directory is given by the
 // CMake build (tools/build.cmake). Everything is bundled: the GUI works through a tunnel with no internet.
 export default defineConfig({
-	plugins: [svelte()],
+	plugins: [operatorGuide(), questApi(), svelte()],
 	base: '/',
 	build: {
 		assetsDir: 'assets',

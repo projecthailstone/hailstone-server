@@ -26,6 +26,9 @@
 #include "hs-control/jobs.h"
 #include "hs-control/quest_data.h"
 #include "hs-control/quests/git.h"
+#include "hs-control/quests/source.h"
+#include <charconv>
+#include <chrono>
 #include "hs-control/quests/test_runner.h"
 #include "hs-control/ws_hub.h"
 
@@ -35,6 +38,7 @@
 
 #include <memory>
 #include <optional>
+#include <string_view>
 
 namespace hs::control::api {
 
@@ -78,8 +82,9 @@ Response ToResponse(const cs::Answer& a)
 	return r;
 }
 
-// Runs `work` on a worker's content connection and answers with its result.
-void OnWorker(Services& s, Reply reply, std::function<cs::Answer(Database&)> work, std::function<void(const cs::Answer&)> after = nullptr)
+// Faction ID retirement also requires a read from the worker's Player connection.
+// Keep both references within the worker callback.
+void OnChangeWorker(Services& s, Reply reply, std::function<cs::Answer(Database&, Database&)> work, std::function<void(const cs::Answer&)> after = nullptr)
 {
 	s.workers.Then<cs::Answer>(
 		s.loop,
@@ -87,7 +92,7 @@ void OnWorker(Services& s, Reply reply, std::function<cs::Answer(Database&)> wor
 			if (!ctx.ContentReady()) {
 				return cs::Answer::Error(503, "db_unavailable", "hs-control has no content database connection");
 			}
-			return work(ctx.Content());
+			return work(ctx.Content(), ctx.db);
 		},
 		[reply, after = std::move(after)](cs::Answer a) {
 			if (after) {
@@ -96,6 +101,13 @@ void OnWorker(Services& s, Reply reply, std::function<cs::Answer(Database&)> wor
 			reply(ToResponse(a));
 		}
 	);
+}
+
+void OnWorker(Services& s, Reply reply, std::function<cs::Answer(Database&)> work, std::function<void(const cs::Answer&)> after = nullptr)
+{
+	OnChangeWorker(s, std::move(reply), [work = std::move(work)](Database& content, Database&) {
+		return work(content);
+	}, std::move(after));
 }
 
 // The "changesets" topic's event for a change made: {"action", "id", "state"} (slice M7).
@@ -159,8 +171,8 @@ void AddTransition(http::Router& router, Services& s, const char* name, auth::Pe
 			reply(Response::Error(400, "invalid", "note is text"));
 			return;
 		}
-		OnWorker(s, reply, [id = *id, a = ActorOf(req), action, note = *note](Database& db) {
-			return cs::Transition(db, id, a, action, note);
+		OnChangeWorker(s, reply, [id = *id, a = ActorOf(req), action, note = *note](Database& db, Database& player) {
+			return cs::Transition(db, id, a, action, note, &player);
 		}, Notify(s, cc::ActionName(action), *id));
 	});
 }
@@ -256,8 +268,8 @@ void RegisterChangeSets(http::Router& router, Services& s)
 			reply(Response::Error(400, "invalid", error));
 			return;
 		}
-		OnWorker(s, reply, [id = *id, a = ActorOf(req), put = std::move(put)](Database& db) {
-			return cs::PutRow(db, id, a, put);
+		OnChangeWorker(s, reply, [id = *id, a = ActorOf(req), put = std::move(put)](Database& db, Database& player) {
+			return cs::PutRow(db, id, a, put, &player);
 		}, Notify(s, "row", *id));
 	});
 
@@ -289,7 +301,7 @@ void RegisterChangeSets(http::Router& router, Services& s)
 		}
 		cs::PublishOptions o;
 		o.validate_only = true;
-		OnWorker(s, reply, [id = *id, a = ActorOf(req), o](Database& db) { return cs::Publish(db, id, a, o); });
+		OnChangeWorker(s, reply, [id = *id, a = ActorOf(req), o](Database& db, Database& player) { return cs::Publish(db, id, a, o, &player); });
 	});
 
 	router.AddSession("POST", "changesets/{id}/publish", auth::kChangesSubmit, [&s](Request& req, Reply reply) {
@@ -307,6 +319,7 @@ void RegisterChangeSets(http::Router& router, Services& s)
 			reply(Response::Error(400, "invalid", "spawns is next_boot or repop"));
 			return;
 		}
+		o.offline_maintenance = s.offline_maintenance;
 		o.repop = *spawns == "repop"; // the publish refuses it when the change set has no spawn rows
 		if (body->contains("reset_quest_timers")) {
 			if (!(*body)["reset_quest_timers"].is_boolean()) {
@@ -315,8 +328,8 @@ void RegisterChangeSets(http::Router& router, Services& s)
 			}
 			o.reset_quest_timers = (*body)["reset_quest_timers"].get<bool>();
 		}
-		OnWorker(
-			s, reply, [id = *id, a = ActorOf(req), o](Database& db) { return cs::Publish(db, id, a, o); },
+		OnChangeWorker(
+			s, reply, [id = *id, a = ActorOf(req), o](Database& db, Database& player) { return cs::Publish(db, id, a, o, &player); },
 			[&s, id = *id](const cs::Answer& a) {
 				Notify(s, a.status == 202 ? "submit" : "publish", id)(a);
 				if (a.status == 200) {
@@ -355,6 +368,66 @@ void RegisterChangeSets(http::Router& router, Services& s)
 void RegisterContent(http::Router& router, Services& s)
 {
 	namespace hc = hs::control::content;
+	const auto npc_query = [&s](auto work) {
+		return [&s, work](Request& req, Reply reply) {
+			json input = json::object();
+			std::string_view query = req.query;
+			while (!query.empty()) {
+				const auto split = query.find('&');
+				const auto param = query.substr(0, split);
+				const auto eq = param.find('=');
+				const auto key = http::PercentDecode(param.substr(0, eq), true);
+				const auto value = http::PercentDecode(eq == param.npos ? "" : param.substr(eq + 1), true);
+				if (!key || !value || key->empty() || input.contains(*key))
+					return reply(Response::Error(400, "invalid", "Invalid or repeated search parameter."));
+				input[*key] = *value;
+				if (split == query.npos) break;
+				query.remove_prefix(split + 1);
+			}
+			OnWorker(s, reply, [input = std::move(input), work](Database& db) { return work(db, input); });
+		};
+	};
+	router.AddSession("GET", "npc-search", auth::kContentRead, npc_query(hc::NpcSearch));
+	router.AddSession("GET", "npc-loot", auth::kContentRead, npc_query(hc::NpcLoot));
+	router.AddSession("GET", "recipes", auth::kContentRead, npc_query(hc::Recipes));
+	router.AddSession("GET", "recipe", auth::kContentRead, npc_query(hc::Recipe));
+	router.AddSession("GET", "tasks", auth::kContentRead, npc_query(hc::TaskList));
+	router.AddSession("GET", "task", auth::kContentRead, npc_query(hc::TaskDetail));
+	router.AddSession("GET", "task-choices", auth::kContentRead, npc_query(hc::TaskChoices));
+	router.AddSession("GET", "factions", auth::kContentRead, npc_query(hc::Factions));
+	router.AddSession("GET", "faction", auth::kContentRead, npc_query(hc::Faction));
+	router.AddSession("GET", "loot-tables", auth::kContentRead, npc_query(hc::LootTables));
+	router.AddSession("GET", "loot-table", auth::kContentRead, npc_query(hc::LootTable));
+	router.AddSession("GET", "loot-choices", auth::kContentRead, npc_query(hc::LootChoices));
+	router.AddSession("GET", "npc-choices", auth::kContentRead, npc_query(hc::NpcChoices));
+	router.AddSession("GET", "merchants", auth::kContentRead, npc_query(hc::Merchants));
+	router.AddSession("GET", "merchant", auth::kContentRead, npc_query(hc::Merchant));
+	router.AddSession("GET", "spawn-npcs", auth::kContentRead, npc_query(hc::SpawnNpcs));
+	router.AddSession("GET", "spawn-groups", auth::kContentRead, npc_query(hc::SpawnGroups));
+	router.AddSession("GET", "aura-directory", auth::kContentRead, npc_query(hc::AuraDirectory));
+	router.AddSession("GET", "bot-spell-lists", auth::kContentRead, npc_query(hc::BotSpellLists));
+	router.AddSession("GET", "npc-spell-lists", auth::kContentRead, npc_query(hc::NpcSpellLists));
+	router.AddSession("GET", "npc-spell-users", auth::kContentRead, npc_query(hc::NpcSpellUsers));
+	router.AddSession("GET", "emote-ids", auth::kContentRead, [&s](Request&, Reply reply) {
+		OnWorker(s, reply, hc::EmoteIds);
+	});
+	router.AddSession("GET", "emote-groups", auth::kContentRead, [&s](Request& req, Reply reply) {
+		OnWorker(s, reply, [group = req.QueryParam("group").value_or(""),
+		                     offset = req.QueryParam("offset").value_or("")](Database& db) {
+			return hc::EmoteGroups(db, group, offset);
+		});
+	});
+	router.AddSession("GET", "evolution-options", auth::kContentRead, [&s](Request& req, Reply reply) {
+		const auto kind = req.QueryParam("kind").value_or("");
+		OnWorker(s, reply, [kind](Database& db) { return hc::EvolutionOptions(db, kind); });
+	});
+	router.AddSession("GET", "next-string-id", auth::kContentRead, [&s](Request& req, Reply reply) {
+		const auto type = req.QueryParam("type").value_or("");
+		OnWorker(s, reply, [type](Database& db) { return hc::NextStringId(db, type); });
+	});
+	router.AddSession("GET", "expansion-stats", auth::kContentRead, [&s](Request&, Reply reply) {
+		OnWorker(s, reply, hc::ExpansionStats);
+	});
 	// before content/{table}: the first route that matches answers
 	router.AddSession("GET", "content/tables", auth::kContentRead, [&s](Request&, Reply reply) {
 		OnWorker(s, reply, [](Database&) { return hc::TablesJson(); });
@@ -410,8 +483,141 @@ void RegisterContent(http::Router& router, Services& s)
 	});
 }
 
+struct QuestSourceState {
+	uint64_t last_ticket = 0;
+	uint64_t ticket = 0;  // 0: slot is free
+	bool running = false;
+	std::string owner;
+	std::string payload;  // empty after completion means failure
+	std::chrono::steady_clock::time_point completed_at{};
+
+	static bool SafeText(const std::string& v, size_t max) {
+		if (v.empty() || v.size() > max || v.front() == '/' || v.front() == '-' ||
+			v.find("..") != std::string::npos) {
+			return false;
+		}
+		for (const char c : v) {
+			if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+				  c == '/' || c == '_' || c == '.' || c == '-')) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	static bool ValidRepo(const std::string& v) {
+		if (!SafeText(v, 200)) {
+			return false;
+		}
+		const auto slash = v.find('/');
+		return slash != std::string::npos && slash + 1 < v.size() && v.find('/', slash + 1) == std::string::npos;
+	}
+
+	static bool ValidRef(const std::string& v) {
+		return SafeText(v, 256) && ((v.starts_with("refs/heads/") && v.size() > 11) ||
+									(v.starts_with("refs/tags/") && v.size() > 10));
+	}
+
+	void Clear() {
+		ticket = 0;
+		running = false;
+		owner.clear();
+		payload.clear();
+	}
+
+	void Expire() {
+		if (ticket != 0 && !running && std::chrono::steady_clock::now() - completed_at >= std::chrono::seconds(45)) {
+			Clear();
+		}
+	}
+};
+
 void RegisterQuests(http::Router& router, Services& s)
 {
+	auto source = std::make_shared<QuestSourceState>();
+
+	router.AddSession("POST", "quests/source", auth::kQuestsRead, [&s, source](Request& req, Reply reply) {
+		if (s.quest_source_helper.empty()) {
+			reply(Response::Error(503, "unavailable", "quest source is not configured"));
+			return;
+		}
+		auto body = BodyObject(req, reply);
+		if (!body) {
+			return;
+		}
+		const auto kind = StringField(*body, "kind");
+		const auto repo = StringField(*body, "repo");
+		const auto ref = StringField(*body, "ref");
+		const auto legacy_it = body->find("legacy");
+		if (!kind || (*kind != "definitions" && *kind != "examples") || !repo ||
+			!QuestSourceState::ValidRepo(*repo) || !ref || !QuestSourceState::ValidRef(*ref) ||
+			legacy_it == body->end() || !legacy_it->is_boolean() ||
+			(legacy_it->get<bool>() && *kind != "examples")) {
+			reply(Response::Error(400, "invalid", "invalid kind, repo, ref or legacy"));
+			return;
+		}
+		source->Expire();
+		if (source->ticket != 0) {
+			reply(Response::Error(409, "conflict", "a source job is running or uncollected"));
+			return;
+		}
+		const uint64_t ticket = ++source->last_ticket;
+		source->ticket = ticket;
+		source->running = true;
+		source->owner = req.caller->Key();
+
+		s.workers.Then<std::string>(
+			s.loop,
+			[helper = s.quest_source_helper, kind = *kind, repo = *repo, ref = *ref,
+			 legacy = legacy_it->get<bool>()](WorkerContext&) -> std::string {
+				try {
+					return quests::RunSource(helper, kind, repo, ref, legacy);
+				} catch (...) {
+					return {};
+				}
+			},
+			[source](std::string result) {
+				source->payload = std::move(result);
+				source->running = false;
+				source->completed_at = std::chrono::steady_clock::now();
+			}
+		);
+		reply(Ok(json{{"ticket", ticket}}, 202));
+	});
+
+	router.AddSession("GET", "quests/source", auth::kQuestsRead, [source](Request& req, Reply reply) {
+		const auto text = req.QueryParam("ticket");
+		uint64_t ticket = 0;
+		if (text) {
+			const char* end = text->data() + text->size();
+			const auto [ptr, error] = std::from_chars(text->data(), end, ticket);
+			if (error != std::errc{} || ptr != end) {
+				ticket = 0;
+			}
+		}
+		if (ticket == 0) {
+			reply(Response::Error(400, "invalid", "a numeric ticket is needed (?ticket=)"));
+			return;
+		}
+		source->Expire();
+		if (source->ticket != ticket || source->owner != req.caller->Key()) {
+			reply(Response::Error(404, "not_found", "unknown ticket"));
+			return;
+		}
+		if (source->running) {
+			reply(Ok(json{{"ticket", ticket}}, 202));
+			return;
+		}
+		if (source->payload.empty()) {
+			source->Clear();
+			reply(Response::Error(502, "bad_gateway", "quest source failed"));
+			return;
+		}
+		auto response = Response::Json(200, std::move(source->payload));
+		source->Clear();
+		reply(std::move(response));
+	});
+
 	router.AddSession("GET", "quests", auth::kQuestsRead, [&s](Request& req, Reply reply) {
 		OnWorker(
 			s, reply,

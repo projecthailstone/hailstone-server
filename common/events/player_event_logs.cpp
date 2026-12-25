@@ -17,6 +17,12 @@
 */
 #include "player_event_logs.h"
 
+#include <charconv>
+#include <limits>
+#include "common/events/etl_storage.h"
+#include <type_traits>
+#include "common/json/json.hpp"
+
 #include "common/events/player_event_discord_formatter.h"
 #include "common/platform.h"
 #include "common/repositories/player_event_loot_items_repository.h"
@@ -186,14 +192,10 @@ void PlayerEventLogs::PublishSettings()
 // this processes any current player events on the queue
 void PlayerEventLogs::ProcessBatchQueue()
 {
-	m_batch_queue_lock.lock();
-	if (m_record_batch_queue.empty()) {
-		m_batch_queue_lock.unlock();
-		return;
-	}
+	std::lock_guard batch_lock(m_batch_queue_lock);
+	if (m_record_batch_queue.empty()) return;
 
-	static std::map<uint32, uint32> counter{};
-	counter.clear();
+	std::map<uint32, uint32> counter{};
 	for (auto const &e: m_record_batch_queue) {
 		counter[e.event_type_id]++;
 	}
@@ -240,31 +242,72 @@ void PlayerEventLogs::ProcessBatchQueue()
 		}
 	}
 
-	// Helper to deserialize event data
+	// Keep the base event for malformed or incomplete payloads. No
+	// partially decoded row should consume an ETL sequence number.
 	auto Deserialize = [](const std::string &data, auto &out) {
-		if (!Strings::IsValidJson(data)) {
-			return;
-		}
-
-		// cpp exceptions are terrible, don't ever use them
+		if (!Strings::IsValidJson(data)) return false;
 		try {
-			std::stringstream        ss(data);
+			// The wire format omits empty augments and a false in_bag.
+			// Cereal's input archive expects every named field. Restore just
+			// these defaults on a private copy without changing stored JSON.
+			using Payload = std::remove_cvref_t<decltype(out)>;
+			std::stringstream ss;
+			if constexpr (std::is_same_v<Payload, PlayerEvent::TradeEvent> ||
+			              std::is_same_v<Payload, PlayerEvent::LootItemEvent>) {
+				constexpr bool trade = std::is_same_v<Payload, PlayerEvent::TradeEvent>;
+				auto payload = nlohmann::json::parse(data);
+				auto complete = [&](nlohmann::json& item) {
+					for (int i = 1; i <= 6; ++i) {
+						const auto prefix = "augment_" + std::to_string(i);
+						if (!item.contains(prefix + "_id")) item[prefix + "_id"] = 0;
+						if (trade && !item.contains(prefix + "_name")) item[prefix + "_name"] = "";
+					}
+					if (trade && !item.contains("in_bag")) item["in_bag"] = false;
+				};
+				if constexpr (trade) {
+					for (const char* side : {"character_1_give_items", "character_2_give_items"}) {
+						auto& items = payload.at(side);
+						if (!items.is_array()) return false;
+						for (auto& item : items) complete(item);
+					}
+				} else {
+					complete(payload);
+				}
+				ss << payload.dump();
+			} else {
+				ss.str(data);
+			}
 			cereal::JSONInputArchive ar(ss);
 			out.serialize(ar);
+			return true;
 		}
-		catch (const std::exception &e) {}
+		catch (const std::exception &) {
+			return false;
+		}
 	};
 
-	// Helper to assign ETL table ID
+	// Hold one-based batch positions only in memory. Never use a sequence
+	// sampled at startup as the identity of a future insert.
+	std::map<PlayerEvent::EventType, std::vector<size_t>> positions;
+	auto stage = [&](auto& record, PlayerEvent::EventType type) {
+		const auto index = static_cast<size_t>(&record - m_record_batch_queue.data());
+		positions[type].push_back(index);
+		return index + 1;
+	};
 
-	auto AssignEtlId = [&](
-		PlayerEventLogsRepository::PlayerEventLogs& r,
-		PlayerEvent::EventType                      type
-	)
-	{
-		if (m_etl_settings.contains(type)) {
-			r.etl_table_id = m_etl_settings.at(type).next_id++;
-		}
+	// RecordKilledNPCEvent uses the same payload for regular, named and
+	// raid kills, but each destination has its own sequence and queue.
+	auto killed = [&](PlayerEventLogsRepository::PlayerEventLogs& r, PlayerEvent::EventType type, auto& queue) {
+		PlayerEvent::KilledNPCEvent in{};
+		if (!Deserialize(r.event_data, in)) return;
+		auto& out = queue.emplace_back();
+		out.npc_id                        = in.npc_id;
+		out.npc_name                      = in.npc_name;
+		out.combat_time_seconds           = in.combat_time_seconds;
+		out.total_damage_per_second_taken = in.total_damage_per_second_taken;
+		out.total_heal_per_second_taken   = in.total_heal_per_second_taken;
+		out.created_at                    = r.created_at;
+		stage(r, type);
 	};
 
 	// Define event processors
@@ -273,7 +316,7 @@ void PlayerEventLogs::ProcessBatchQueue()
 			PlayerEvent::EventType::LOOT_ITEM,         [&](PlayerEventLogsRepository::PlayerEventLogs &r) {
 			PlayerEvent::LootItemEvent                           in{};
 			PlayerEventLootItemsRepository::PlayerEventLootItems out{};
-			Deserialize(r.event_data, in);
+			if (!Deserialize(r.event_data, in)) return;
 
 			out.charges      = in.charges;
 			out.corpse_name  = in.corpse_name;
@@ -288,7 +331,7 @@ void PlayerEventLogs::ProcessBatchQueue()
 			out.npc_id       = in.npc_id;
 			out.created_at   = r.created_at;
 
-			AssignEtlId(r, PlayerEvent::EventType::LOOT_ITEM);
+			stage(r, PlayerEvent::EventType::LOOT_ITEM);
 			etl_queues.loot_items.push_back(out);
 		}
 		},
@@ -296,7 +339,7 @@ void PlayerEventLogs::ProcessBatchQueue()
 			PlayerEvent::EventType::MERCHANT_SELL,     [&](PlayerEventLogsRepository::PlayerEventLogs &r) {
 			PlayerEvent::MerchantSellEvent                             in{};
 			PlayerEventMerchantSellRepository::PlayerEventMerchantSell out{};
-			Deserialize(r.event_data, in);
+			if (!Deserialize(r.event_data, in)) return;
 
 			out.npc_id                  = in.npc_id;
 			out.merchant_name           = in.merchant_name;
@@ -310,14 +353,14 @@ void PlayerEventLogs::ProcessBatchQueue()
 			out.player_currency_balance = in.player_currency_balance;
 			out.created_at              = r.created_at;
 
-			AssignEtlId(r, PlayerEvent::EventType::MERCHANT_SELL);
+			stage(r, PlayerEvent::EventType::MERCHANT_SELL);
 			etl_queues.merchant_sell.push_back(out);
 		}},
 		{
 			PlayerEvent::EventType::MERCHANT_PURCHASE, [&](PlayerEventLogsRepository::PlayerEventLogs &r) {
 			PlayerEvent::MerchantPurchaseEvent                                 in{};
 			PlayerEventMerchantPurchaseRepository::PlayerEventMerchantPurchase out{};
-			Deserialize(r.event_data, in);
+			if (!Deserialize(r.event_data, in)) return;
 
 			out.npc_id                  = in.npc_id;
 			out.merchant_name           = in.merchant_name;
@@ -331,14 +374,14 @@ void PlayerEventLogs::ProcessBatchQueue()
 			out.player_currency_balance = in.player_currency_balance;
 			out.created_at              = r.created_at;
 
-			AssignEtlId(r, PlayerEvent::EventType::MERCHANT_PURCHASE);
+			stage(r, PlayerEvent::EventType::MERCHANT_PURCHASE);
 			etl_queues.merchant_purchase.push_back(out);
 		}},
 		{
 			PlayerEvent::EventType::NPC_HANDIN,        [&](PlayerEventLogsRepository::PlayerEventLogs &r) {
 			PlayerEvent::HandinEvent                             in{};
 			PlayerEventNpcHandinRepository::PlayerEventNpcHandin out{};
-			Deserialize(r.event_data, in);
+			if (!Deserialize(r.event_data, in)) return;
 
 			out.npc_id          = in.npc_id;
 			out.npc_name        = in.npc_name;
@@ -353,23 +396,25 @@ void PlayerEventLogs::ProcessBatchQueue()
 			out.is_quest_handin = in.is_quest_handin;
 			out.created_at      = r.created_at;
 
-			AssignEtlId(r, PlayerEvent::EventType::NPC_HANDIN);
+			const auto parent = stage(r, PlayerEvent::NPC_HANDIN);
 			etl_queues.npc_handin.push_back(out);
 
 			for (const auto &i: in.handin_items) {
 				PlayerEventNpcHandinEntriesRepository::PlayerEventNpcHandinEntries entry{};
-				entry.player_event_npc_handin_id = r.etl_table_id;
+				entry.player_event_npc_handin_id = parent;
 				entry.item_id                    = i.item_id;
 				entry.charges                    = i.charges;
 				entry.type                       = 1;
+				entry.created_at                 = r.created_at;
 				etl_queues.npc_handin_entries.push_back(entry);
 			}
 			for (const auto &i: in.return_items) {
 				PlayerEventNpcHandinEntriesRepository::PlayerEventNpcHandinEntries entry{};
-				entry.player_event_npc_handin_id = r.etl_table_id;
+				entry.player_event_npc_handin_id = parent;
 				entry.item_id                    = i.item_id;
 				entry.charges                    = i.charges;
 				entry.type                       = 2;
+				entry.created_at                 = r.created_at;
 				etl_queues.npc_handin_entries.push_back(entry);
 			}
 		}},
@@ -377,7 +422,7 @@ void PlayerEventLogs::ProcessBatchQueue()
 			PlayerEvent::EventType::TRADE,             [&](PlayerEventLogsRepository::PlayerEventLogs &r) {
 			PlayerEvent::TradeEvent                      in{};
 			PlayerEventTradeRepository::PlayerEventTrade out{};
-			Deserialize(r.event_data, in);
+			if (!Deserialize(r.event_data, in)) return;
 
 			out.char1_id       = in.character_1_id;
 			out.char2_id       = in.character_2_id;
@@ -391,25 +436,41 @@ void PlayerEventLogs::ProcessBatchQueue()
 			out.char2_platinum = in.character_2_give_money.platinum;
 			out.created_at     = r.created_at;
 
-			AssignEtlId(r, PlayerEvent::EventType::TRADE);
+			const auto parent = stage(r, PlayerEvent::TRADE);
 			etl_queues.trade.push_back(out);
 
 			for (const auto &i: in.character_1_give_items) {
 				PlayerEventTradeEntriesRepository::PlayerEventTradeEntries entry{};
-				entry.player_event_trade_id = r.etl_table_id;
+				entry.player_event_trade_id = parent;
 				entry.char_id               = in.character_1_id;
 				entry.item_id               = i.item_id;
 				entry.charges               = i.charges;
 				entry.slot                  = i.slot;
+				entry.in_bag                = i.in_bag;
+				entry.augment_1_id          = i.augment_1_id;
+				entry.augment_2_id          = i.augment_2_id;
+				entry.augment_3_id          = i.augment_3_id;
+				entry.augment_4_id          = i.augment_4_id;
+				entry.augment_5_id          = i.augment_5_id;
+				entry.augment_6_id          = i.augment_6_id;
+				entry.created_at            = r.created_at;
 				etl_queues.trade_entries.push_back(entry);
 			}
 			for (const auto &i: in.character_2_give_items) {
 				PlayerEventTradeEntriesRepository::PlayerEventTradeEntries entry{};
-				entry.player_event_trade_id = r.etl_table_id;
+				entry.player_event_trade_id = parent;
 				entry.char_id               = in.character_2_id;
 				entry.item_id               = i.item_id;
 				entry.charges               = i.charges;
 				entry.slot                  = i.slot;
+				entry.in_bag                = i.in_bag;
+				entry.augment_1_id          = i.augment_1_id;
+				entry.augment_2_id          = i.augment_2_id;
+				entry.augment_3_id          = i.augment_3_id;
+				entry.augment_4_id          = i.augment_4_id;
+				entry.augment_5_id          = i.augment_5_id;
+				entry.augment_6_id          = i.augment_6_id;
+				entry.created_at            = r.created_at;
 				etl_queues.trade_entries.push_back(entry);
 			}
 		}},
@@ -417,7 +478,7 @@ void PlayerEventLogs::ProcessBatchQueue()
 			PlayerEvent::EventType::SPEECH,            [&](PlayerEventLogsRepository::PlayerEventLogs &r) {
 			PlayerEvent::PlayerSpeech                      in{};
 			PlayerEventSpeechRepository::PlayerEventSpeech out{};
-			Deserialize(r.event_data, in);
+			if (!Deserialize(r.event_data, in)) return;
 
 			out.from_char_id = in.from;
 			out.to_char_id   = in.to;
@@ -427,30 +488,17 @@ void PlayerEventLogs::ProcessBatchQueue()
 			out.guild_id     = in.guild_id;
 			out.created_at   = r.created_at;
 
-			AssignEtlId(r, PlayerEvent::EventType::SPEECH);
+			stage(r, PlayerEvent::EventType::SPEECH);
 			etl_queues.speech.push_back(out);
 		}},
-		{
-			PlayerEvent::EventType::KILLED_NPC,        [&](PlayerEventLogsRepository::PlayerEventLogs &r) {
-			PlayerEvent::KilledNPCEvent                          in{};
-			PlayerEventKilledNpcRepository::PlayerEventKilledNpc out{};
-			Deserialize(r.event_data, in);
-
-			out.npc_id                        = in.npc_id;
-			out.npc_name                      = in.npc_name;
-			out.combat_time_seconds           = in.combat_time_seconds;
-			out.total_damage_per_second_taken = in.total_damage_per_second_taken;
-			out.total_heal_per_second_taken   = in.total_heal_per_second_taken;
-			out.created_at                    = r.created_at;
-
-			AssignEtlId(r, PlayerEvent::EventType::KILLED_NPC);
-			etl_queues.killed_npc.push_back(out);
-		}},
+		{PlayerEvent::KILLED_NPC, [&](auto& r) { killed(r, PlayerEvent::KILLED_NPC, etl_queues.killed_npc); }},
+		{PlayerEvent::KILLED_NAMED_NPC, [&](auto& r) { killed(r, PlayerEvent::KILLED_NAMED_NPC, etl_queues.killed_named_npc); }},
+		{PlayerEvent::KILLED_RAID_NPC, [&](auto& r) { killed(r, PlayerEvent::KILLED_RAID_NPC, etl_queues.killed_raid_npc); }},
 		{
 			PlayerEvent::EventType::AA_PURCHASE,       [&](PlayerEventLogsRepository::PlayerEventLogs &r) {
 			PlayerEvent::AAPurchasedEvent                          in{};
 			PlayerEventAaPurchaseRepository::PlayerEventAaPurchase out{};
-			Deserialize(r.event_data, in);
+			if (!Deserialize(r.event_data, in)) return;
 
 			out.aa_ability_id = in.aa_id;
 			out.cost          = in.aa_cost;
@@ -458,7 +506,7 @@ void PlayerEventLogs::ProcessBatchQueue()
 			out.next_id       = in.aa_next_id;
 			out.created_at    = r.created_at;
 
-			AssignEtlId(r, PlayerEvent::EventType::AA_PURCHASE);
+			stage(r, PlayerEvent::EventType::AA_PURCHASE);
 			etl_queues.aa_purchase.push_back(out);
 		}},
 	};
@@ -466,10 +514,14 @@ void PlayerEventLogs::ProcessBatchQueue()
 	// Process the batch queue
 	const auto settings = m_published.Get();
 	for (auto &r: m_record_batch_queue) {
+		r.id = 0;
+		r.etl_table_id = 0;
 		if (r.event_type_id >= 0 && r.event_type_id < PlayerEvent::EventType::MAX && (*settings)[r.event_type_id].etl_enabled) {
 			auto it = event_processors.find(static_cast<PlayerEvent::EventType>(r.event_type_id));
 			if (it != event_processors.end()) {
-				it->second(r);  // Call the appropriate lambda
+				const auto route = m_etl_settings.find(it->first);
+				if (route == m_etl_settings.end() || route->second.next_id <= 0) continue;
+				it->second(r);
 			}
 			else {
 				LogPlayerEventsDetail("Non-Implemented ETL routing [{}]", r.event_type_id);
@@ -477,30 +529,84 @@ void PlayerEventLogs::ProcessBatchQueue()
 		}
 	}
 
-	// Helper to flush and clear queues
-	auto flush_queue = [&](auto insert_many, auto &queue) {
-		if (!queue.empty()) {
-			insert_many(*m_database, queue);
-			queue.clear();
+	// Each detail must be linked to its actual insert, even after gaps,
+	// competing writers or a restart. InsertMany reports the affected count.
+	// LAST_INSERT_ID() preserves all 64 bits on this same database session.
+	auto& db = *m_database;
+	auto save = [&](auto insert, const auto& rows) {
+		return rows.empty() || insert(db, rows) == static_cast<int>(rows.size());
+	};
+	auto parents = [&](PlayerEvent::EventType type, auto insert, const auto& rows) {
+		if (rows.empty()) return true;
+		const auto& indices = positions.at(type);
+		if (indices.size() != rows.size()) return false;
+		std::remove_cvref_t<decltype(rows)> single;
+		single.reserve(1);
+		for (size_t i = 0; i < rows.size(); ++i) {
+			single.assign(1, rows[i]);
+			if (!save(insert, single)) return false;
+			auto result = db.QueryDatabase("SELECT LAST_INSERT_ID()", false);
+			if (!result.Success() || result.RowCount() != 1 || !result.begin()[0]) return false;
+			std::string_view value(result.begin()[0]);
+			auto& id = m_record_batch_queue[indices[i]].etl_table_id;
+			const auto end = value.data() + value.size();
+			const auto parsed = std::from_chars(value.data(), end, id);
+			if (parsed.ec != std::errc{} || parsed.ptr != end || id <= 0) return false;
+		}
+		return true;
+	};
+	auto details = [&]() {
+		std::vector<std::string> tables{PlayerEventLogsRepository::TableName()};
+		for (const auto& [type, indices] : positions) tables.push_back(m_etl_settings.at(type).table_name);
+		if (!etl_queues.trade_entries.empty()) tables.push_back(PlayerEventTradeEntriesRepository::TableName());
+		if (!etl_queues.npc_handin_entries.empty()) tables.push_back(PlayerEventNpcHandinEntriesRepository::TableName());
+		if (!hs::events::EtlStorageReady(db, tables)) return false;
+		if (!parents(PlayerEvent::AA_PURCHASE, PlayerEventAaPurchaseRepository::InsertMany, etl_queues.aa_purchase) ||
+		    !parents(PlayerEvent::LOOT_ITEM, PlayerEventLootItemsRepository::InsertMany, etl_queues.loot_items) ||
+		    !parents(PlayerEvent::MERCHANT_PURCHASE, PlayerEventMerchantPurchaseRepository::InsertMany, etl_queues.merchant_purchase) ||
+		    !parents(PlayerEvent::MERCHANT_SELL, PlayerEventMerchantSellRepository::InsertMany, etl_queues.merchant_sell) ||
+		    !parents(PlayerEvent::NPC_HANDIN, PlayerEventNpcHandinRepository::InsertMany, etl_queues.npc_handin) ||
+		    !parents(PlayerEvent::TRADE, PlayerEventTradeRepository::InsertMany, etl_queues.trade) ||
+		    !parents(PlayerEvent::KILLED_NPC, PlayerEventKilledNpcRepository::InsertMany, etl_queues.killed_npc) ||
+		    !parents(PlayerEvent::KILLED_NAMED_NPC, PlayerEventKilledNamedNpcRepository::InsertMany, etl_queues.killed_named_npc) ||
+		    !parents(PlayerEvent::KILLED_RAID_NPC, PlayerEventKilledRaidNpcRepository::InsertMany, etl_queues.killed_raid_npc) ||
+		    !parents(PlayerEvent::SPEECH, PlayerEventSpeechRepository::InsertMany, etl_queues.speech)) return false;
+
+		for (auto& row : etl_queues.trade_entries)
+			row.player_event_trade_id = m_record_batch_queue.at(row.player_event_trade_id - 1).etl_table_id;
+		for (auto& row : etl_queues.npc_handin_entries)
+			row.player_event_npc_handin_id = m_record_batch_queue.at(row.player_event_npc_handin_id - 1).etl_table_id;
+		return save(PlayerEventTradeEntriesRepository::InsertMany, etl_queues.trade_entries) &&
+		       save(PlayerEventNpcHandinEntriesRepository::InsertMany, etl_queues.npc_handin_entries);
+	};
+	// Event writers own their session. Neither the primary insert nor a
+	// base-only fallback may reconnect and replay an uncertain statement.
+	auto persist = [&](bool with_details) {
+		if (db.UnitActiveHere() || !db.TransactionBeginStrict().Success()) {
+			LogError("Could not begin player event batch");
+			return;
+		}
+		if (with_details && !details()) {
+			db.TransactionRollbackStrict();
+			// No base INSERT was attempted. Preserve the original event payloads
+			// in a new transaction, with no links to the rejected details.
+			for (auto& record : m_record_batch_queue) record.etl_table_id = 0;
+			LogError("Player event details unavailable, attempting base records only");
+			with_details = false;
+			if (!db.TransactionBeginStrict().Success()) {
+				LogError("Could not begin base player event fallback");
+				return;
+			}
+		}
+		if ((!with_details && !hs::events::EtlStorageReady(db, {PlayerEventLogsRepository::TableName()})) ||
+		    !save(PlayerEventLogsRepository::InsertMany, m_record_batch_queue)) {
+			db.TransactionRollbackStrict();
+			LogError("Player event batch failed, requested rollback");
+		} else if (!db.TransactionCommitStrict().Success()) {
+			LogError("Uncertain player event batch commit, will not replay");
 		}
 	};
-
-	// flush many
-	PlayerEventLogsRepository::InsertMany(*m_database, m_record_batch_queue);
-
-	// flush etl queues
-	flush_queue(PlayerEventLootItemsRepository::InsertMany, etl_queues.loot_items);
-	flush_queue(PlayerEventMerchantSellRepository::InsertMany, etl_queues.merchant_sell);
-	flush_queue(PlayerEventMerchantPurchaseRepository::InsertMany, etl_queues.merchant_purchase);
-	flush_queue(PlayerEventNpcHandinRepository::InsertMany, etl_queues.npc_handin);
-	flush_queue(PlayerEventNpcHandinEntriesRepository::InsertMany, etl_queues.npc_handin_entries);
-	flush_queue(PlayerEventTradeRepository::InsertMany, etl_queues.trade);
-	flush_queue(PlayerEventTradeEntriesRepository::InsertMany, etl_queues.trade_entries);
-	flush_queue(PlayerEventSpeechRepository::InsertMany, etl_queues.speech);
-	flush_queue(PlayerEventKilledNpcRepository::InsertMany, etl_queues.killed_npc);
-	flush_queue(PlayerEventKilledNamedNpcRepository::InsertMany, etl_queues.killed_named_npc);
-	flush_queue(PlayerEventKilledRaidNpcRepository::InsertMany, etl_queues.killed_raid_npc);
-	flush_queue(PlayerEventAaPurchaseRepository::InsertMany, etl_queues.aa_purchase);
+	persist(!positions.empty());
 
 	LogPlayerEvents(
 		"Processing batch player event log queue of [{}] took [{}]",
@@ -510,15 +616,13 @@ void PlayerEventLogs::ProcessBatchQueue()
 
 	// empty
 	m_record_batch_queue.clear();
-	m_batch_queue_lock.unlock();
 }
 
 // adds a player event to the queue
 void PlayerEventLogs::AddToQueue(PlayerEventLogsRepository::PlayerEventLogs &log)
 {
-	m_batch_queue_lock.lock();
+	std::lock_guard batch_lock(m_batch_queue_lock);
 	m_record_batch_queue.emplace_back(log);
-	m_batch_queue_lock.unlock();
 }
 
 // fills common event data in the SendEvent function
@@ -1011,8 +1115,12 @@ void PlayerEventLogs::Process()
 		m_database->ping();
 	}
 
+	const auto batch_size = [&] {
+		std::lock_guard batch_lock(m_batch_queue_lock);
+		return m_record_batch_queue.size();
+	};
 	if (m_process_batch_events_timer.Check() ||
-		m_record_batch_queue.size() >= RuleI(Logging, BatchPlayerEventProcessChunkSize)) {
+		batch_size() >= RuleI(Logging, BatchPlayerEventProcessChunkSize)) {
 		ProcessBatchQueue();
 	}
 

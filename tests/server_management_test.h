@@ -13,6 +13,7 @@
 #include "hs-control/ingame_rules.h"
 
 #include <cstring>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -39,6 +40,10 @@ public:
 		TEST_ADD(ServerManagementTest::EditTextTest);
 		TEST_ADD(ServerManagementTest::SameAsSeenTest);
 		TEST_ADD(ServerManagementTest::ControlAnswersTest);
+		TEST_ADD(ServerManagementTest::ValidPlayerMessageTest);
+		TEST_ADD(ServerManagementTest::LiveTargetTest);
+		TEST_ADD(ServerManagementTest::LiveActionDeadlineTest);
+		TEST_ADD(ServerManagementTest::LiveActionReplayTest);
 	}
 
 private:
@@ -95,7 +100,7 @@ private:
 		TEST_ASSERT(!hm::ReplaceOnce(line, "e", "bye", true));
 		TEST_ASSERT(hm::ReplaceOnce(line, "hello", "bye", true) && line == "bye there");
 		TEST_ASSERT(hm::ReplaceOnce(line, "bye there", "npc", false) && line == "npc");
-		const hs::live::Target target{7, 4, 1, 2, 56};
+		const hs::live::Target target{3, 7, 4, 1, 2, 56};
 		TEST_ASSERT(target.Matches(target));
 		for (int i = 0; i < 5; ++i) {
 			auto moved = target;
@@ -463,6 +468,317 @@ private:
 		TEST_ASSERT(c.TimedOut());
 		c.Answered(); // a late answer clears it
 		TEST_ASSERT(!c.Silent());
+	}
+
+	void ValidPlayerMessageTest()
+	{
+		std::string reason;
+
+		// --- valid ASCII ---
+		TEST_ASSERT(hs::live::ValidPlayerMessage("Hello, world!", reason));
+		TEST_ASSERT(reason.empty());
+
+		// --- valid multi-byte Unicode ---
+		// U+00E9 (e-acute) 2-byte
+		TEST_ASSERT(hs::live::ValidPlayerMessage("caf\xc3\xa9", reason));
+		// U+20AC (euro sign) 3-byte
+		TEST_ASSERT(hs::live::ValidPlayerMessage("\xe2\x82\xac", reason));
+		// U+1F600 (grinning face) 4-byte
+		TEST_ASSERT(hs::live::ValidPlayerMessage("\xf0\x9f\x98\x80", reason));
+		// mixed
+		TEST_ASSERT(hs::live::ValidPlayerMessage("caf\xc3\xa9 \xe2\x82\xac\xf0\x9f\x98\x80", reason));
+
+		// --- empty ---
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("", reason));
+		TEST_ASSERT_EQUALS(reason, std::string("Message must not be empty."));
+
+		// --- exactly 200 bytes (valid) ---
+		TEST_ASSERT(hs::live::ValidPlayerMessage(std::string(200, 'x'), reason));
+
+		// --- 201 bytes (too long) ---
+		TEST_ASSERT(!hs::live::ValidPlayerMessage(std::string(201, 'x'), reason));
+		TEST_ASSERT_EQUALS(reason, std::string("Message too long."));
+
+		// --- overlong C0 80 (would encode U+0000 in 2 bytes) ---
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xc0\x80", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+
+		// --- overlong E0 80 80 (would encode U+0000 in 3 bytes) ---
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xe0\x80\x80", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+
+		// --- surrogate ED A0 80 (U+D800) ---
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xed\xa0\x80", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+
+		// --- above U+10FFFF: F4 90 80 80 (U+110000) ---
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xf4\x90\x80\x80", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+
+		// --- truncated 3-byte sequence: E2 82 (missing third byte) ---
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xe2\x82", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+
+		// --- embedded NUL ---
+		TEST_ASSERT(!hs::live::ValidPlayerMessage(std::string("a\0b", 3), reason));
+		TEST_ASSERT(reason.find("control characters") != std::string::npos);
+
+		// --- C1 control: U+0085 encoded as C2 85 ---
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xc2\x85", reason));
+		TEST_ASSERT(reason.find("control characters") != std::string::npos);
+
+		// --- C1 control: U+009F encoded as C2 9F ---
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xc2\x9f", reason));
+		TEST_ASSERT(reason.find("control characters") != std::string::npos);
+
+		// --- DEL U+007F ---
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\x7f", reason));
+		TEST_ASSERT(reason.find("control characters") != std::string::npos);
+
+		// --- invalid lead byte (0xFE) ---
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xfe", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+
+		// ==================== INVISIBLE / DEFAULT-IGNORABLE REJECTION ====================
+
+		// U+00AD SOFT HYPHEN (C2 AD)
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xc2\xad", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+
+		// U+034F COMBINING GRAPHEME JOINER (CD 8F)
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xcd\x8f", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+
+		// U+061C ARABIC LETTER MARK (D8 9C)
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xd8\x9c", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+
+		// U+200B ZERO WIDTH SPACE (E2 80 8B)
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xe2\x80\x8b", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+
+		// U+200F RIGHT-TO-LEFT MARK (E2 80 8F)
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xe2\x80\x8f", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+
+		// U+202E RIGHT-TO-LEFT OVERRIDE (E2 80 AE)
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xe2\x80\xae", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+
+		// U+2060 WORD JOINER (E2 81 A0)
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xe2\x81\xa0", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+
+		// U+206F INHIBIT SYMMETRIC SWAPPING (E2 81 AF)
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xe2\x81\xaf", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+
+		// U+2800 BRAILLE PATTERN BLANK (E2 A0 80)
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xe2\xa0\x80", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+
+		// U+3164 HANGUL FILLER (E3 85 A4)
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xe3\x85\xa4", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+
+		// Format characters are deliberately rejected, including emoji variation selectors and joiners.
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xe2\x9d\xa4\xef\xb8\x8f", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xef\xb8\x8f", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xe2\x80\x8d", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xf0\x9f\x91\xa8\xe2\x80\x8d\xf0\x9f\x91\xa9", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+		TEST_ASSERT(hs::live::ValidPlayerMessage("\xf0\x9f\x98\x80", reason));
+
+		// U+FEFF BOM (EF BB BF) — must be rejected even alongside visible chars
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xef\xbb\xbf", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("a\xef\xbb\xbf" "b", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+
+		// U+FFA0 HALFWIDTH HANGUL FILLER (EF BE A0)
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xef\xbe\xa0", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+
+		// U+FFF0-U+FFFC range: U+FFFC OBJECT REPLACEMENT (EF BF BC)
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xef\xbf\xbc", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+
+		// U+E0100 VARIATION SELECTOR-17 (4-byte: F3 A0 84 80)
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xf3\xa0\x84\x80", reason));
+		// U+E0001 LANGUAGE TAG (4-byte: F3 A0 80 81)
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xf3\xa0\x80\x81", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+
+		// Line separators are rejected even between visible text.
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("a\xe2\x80\xa8" "b", reason));
+		TEST_ASSERT(reason.find("control characters") != std::string::npos);
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("a\xe2\x80\xa9" "b", reason));
+		TEST_ASSERT(reason.find("control characters") != std::string::npos);
+		// Unicode noncharacters are rejected in the BMP and supplementary planes.
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xef\xb7\x90", reason)); // U+FDD0
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xef\xbf\xbe", reason)); // U+FFFE
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xf0\x9f\xbf\xbe", reason)); // U+1FFFE
+
+		// ==================== WHITESPACE-ONLY REJECTION WITH REASON ====================
+
+		// spaces-only
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("   ", reason));
+		TEST_ASSERT_EQUALS(reason, std::string("Message must not be empty."));
+
+		// tab (control character) — rejected as control characters, not whitespace-only
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\x09", reason));
+		TEST_ASSERT_EQUALS(reason, std::string("Message contains control characters."));
+
+		// mixed space/tab whitespace-only — tab is a control character
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\x20\x09\x20", reason));
+		TEST_ASSERT_EQUALS(reason, std::string("Message contains control characters."));
+
+		// NBSP U+00A0 only (C2 A0) — whitespace-only rejection with reason
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xc2\xa0", reason));
+		TEST_ASSERT_EQUALS(reason, std::string("Message must not be empty."));
+
+		// U+3000 IDEOGRAPHIC SPACE only (E3 80 80)
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xe3\x80\x80", reason));
+		TEST_ASSERT_EQUALS(reason, std::string("Message must not be empty."));
+
+		// U+3000 repeated
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xe3\x80\x80\xe3\x80\x80", reason));
+		TEST_ASSERT_EQUALS(reason, std::string("Message must not be empty."));
+
+		// ==================== ACCEPTED VISIBLE TEXT WITH NBSP ====================
+
+		// "a\u00A0b" — NBSP between visible chars is accepted (adjacent literals prevent \xa0b being parsed as single hex escape)
+		TEST_ASSERT(hs::live::ValidPlayerMessage("a\xc2\xa0" "b", reason));
+		TEST_ASSERT(reason.empty());
+
+		// "a b" (visible a and b separated by space) must be accepted
+		TEST_ASSERT(hs::live::ValidPlayerMessage("a b", reason));
+		TEST_ASSERT(reason.empty());
+
+		// ==================== VALID UTF-8 BOUNDARIES ====================
+
+		// U+07FF (last code point before 3-byte sequences): DF BF
+		TEST_ASSERT(hs::live::ValidPlayerMessage("\xdf\xbf", reason));
+		TEST_ASSERT(reason.empty());
+
+		// U+0800 (first code point requiring 3-byte sequence): E0 A0 80
+		TEST_ASSERT(hs::live::ValidPlayerMessage("\xe0\xa0\x80", reason));
+		TEST_ASSERT(reason.empty());
+
+		// U+D7FB is the last assigned code point in the selected nearby boundary range.
+		TEST_ASSERT(hs::live::ValidPlayerMessage("\xed\x9f\xbb", reason));
+		TEST_ASSERT(reason.empty());
+		// U+D7FF is unassigned and rejected.
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xed\x9f\xbf", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+
+		// Private-use code points do not count as visible text and are rejected.
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xee\x80\x80", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+		// Unassigned code points are rejected.
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xcd\xb8", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+		// A leading combining mark is not visible text.
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xcc\x81", reason));
+		TEST_ASSERT_EQUALS(reason, std::string("Message must not be empty."));
+		// More than eight consecutive combining marks are rejected.
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("a\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81", reason));
+
+		// U+FFFD REPLACEMENT CHARACTER (EF BF BD)
+		TEST_ASSERT(hs::live::ValidPlayerMessage("\xef\xbf\xbd", reason));
+		TEST_ASSERT(reason.empty());
+
+		// U+10FFFD is private-use and rejected.
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xf4\x8f\xbf\xbd", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+		// U+10FFFF is a noncharacter.
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xf4\x8f\xbf\xbf", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+
+		// ==================== INVALID LEAD BYTES BEYOND VALID RANGE ====================
+
+		// F5 80 80 80
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xf5\x80\x80\x80", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+
+		// F6 80 80 80
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xf6\x80\x80\x80", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+
+		// F7 80 80 80
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xf7\x80\x80\x80", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+
+		// FF
+		TEST_ASSERT(!hs::live::ValidPlayerMessage("\xff", reason));
+		TEST_ASSERT(reason.find("invalid characters") != std::string::npos);
+}
+
+	void LiveActionDeadlineTest()
+	{
+		TEST_ASSERT(hs::live::FreshDeadline(5000, 1000));
+		TEST_ASSERT(hs::live::FreshDeadline(6000, 1000)); // configured maximum future window
+		TEST_ASSERT(!hs::live::FreshDeadline(6001, 1000));
+		TEST_ASSERT(!hs::live::FreshDeadline(999, 1000));
+		TEST_ASSERT(hs::live::FreshDeadline(1100, 1000, 100));
+		TEST_ASSERT(!hs::live::FreshDeadline(1101, 1000, 100));
+		TEST_ASSERT(hs::live::FreshDeadline(1000, 1000, 0));
+		TEST_ASSERT(!hs::live::FreshDeadline(1001, 1000, 0));
+		TEST_ASSERT(!hs::live::FreshDeadline(0, 1000));
+		TEST_ASSERT(!hs::live::FreshDeadline(1000, 0));
+		TEST_ASSERT(!hs::live::FreshDeadline(UINT64_MAX, 1000));
+		TEST_ASSERT(hs::live::FinitePositionComponent(-100000.0));
+		TEST_ASSERT(!hs::live::FinitePositionComponent(100000.01));
+		TEST_ASSERT(!hs::live::FinitePositionComponent(std::numeric_limits<double>::infinity()));
+	}
+
+	void LiveActionReplayTest()
+	{
+		hs::live::RecentActions recent(2);
+		TEST_ASSERT(recent.Remember(7, 11, 2000, 1000));
+		TEST_ASSERT(recent.Seen(7, 11, 1000));
+		TEST_ASSERT(!recent.Remember(7, 11, 2000, 1000));
+		TEST_ASSERT(recent.Remember(8, 11, 2000, 1000)); // same serial in a new leader epoch
+		TEST_ASSERT(!recent.Remember(8, 12, 2000, 1000)); // full cache fails closed, preserving live entries
+		TEST_ASSERT(recent.Seen(7, 11, 1000));
+		TEST_ASSERT(recent.Remember(8, 12, 3000, 2001)); // expired entries are pruned
+		TEST_ASSERT(!recent.Seen(7, 11, 2001));
+		TEST_ASSERT(!recent.Remember(0, 99, 2000, 1000));
+		TEST_ASSERT(!recent.Remember(8, 0, 2000, 1000));
+		recent.Clear();
+		TEST_ASSERT(!recent.Seen(8, 12, 2001));
+	}
+
+	void LiveTargetTest()
+	{
+		const hs::live::Target target{3, 7, 4, 1, 2, 56};
+		TEST_ASSERT(target.Complete());
+		TEST_ASSERT(target.Matches(target));
+		for (int i = 0; i < 6; ++i) {
+			auto changed = target;
+			if (i == 0) ++changed.account_id;
+			if (i == 1) ++changed.character;
+			if (i == 2) ++changed.zone;
+			if (i == 3) ++changed.instance;
+			if (i == 4) ++changed.server;
+			if (i == 5) ++changed.session;
+			TEST_ASSERT(!target.Matches(changed));
+		}
+		const hs::live::Target no_account{0, 7, 4, 1, 2, 56};
+		TEST_ASSERT(!no_account.Complete() && !no_account.Matches(no_account));
+		const hs::live::Target no_character{3, 0, 4, 1, 2, 56};
+		TEST_ASSERT(!no_character.Complete() && !no_character.Matches(no_character));
+		const hs::live::Target no_zone{3, 7, 0, 1, 2, 56};
+		TEST_ASSERT(!no_zone.Complete() && !no_zone.Matches(no_zone));
+		const hs::live::Target no_server{3, 7, 4, 1, 0, 56};
+		TEST_ASSERT(!no_server.Complete() && !no_server.Matches(no_server));
+		const hs::live::Target no_session{3, 7, 4, 1, 2, 0};
+		TEST_ASSERT(!no_session.Complete() && !no_session.Matches(no_session));
+		const hs::live::Target zero_instance{3, 7, 4, 0, 2, 56};
+		TEST_ASSERT(zero_instance.Complete() && zero_instance.Matches(zero_instance));
 	}
 
 	void CallerTest()

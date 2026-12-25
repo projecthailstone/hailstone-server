@@ -279,7 +279,7 @@ Sites found (grep for `EQ::Task(`, `uv_queue_work`, `TaskScheduler`, `std::threa
 | Sidecar mode's HTTP server (`zone/sidecar_api/sidecar_api.cpp:99`, `zone sidecar:serve-http`; found by H5-1) | httplib's worker threads | the loot simulator (`zone/sidecar_api/loot_simulator_controller.cpp`) uses `entity_list`, `zone` and `content_db` from them (racy already) | H5-3a: run the handlers on the zone thread, or retire sidecar mode. **Done in H5-3a:** an inline httplib task queue |
 | `DatabaseUpdate` (`common/database/database_update.cpp:196`) | own thread, at start | the update connection | runs only in the host part of `main()` |
 | `EQEmuLogSys` worker threads (`common/eqemu_logsys.cpp:61`) | marked workers | none: the console hook is skipped for workers (`:436`) | none |
-| Rules read on whatever thread calls them (found in H5-3b's review): the crash handler (`common/crash.cpp`, `print_trace` and the Windows handler, on the faulting thread) reads `Analytics:CrashReporting`; `EQEmuLogSys::Out` and the console prefix (`common/eqemu_logsys.cpp`) read `Logging:PrintFileFunctionAndLine` for every line | any thread | the rules: from H5-3b a thread that is not a zone thread reads the zone program's never-loaded process copy (defaults) | H5-3b: they read `RuleBAnyThread`, a lock-free process-wide copy of the bool rules that `LoadRules` and `SetRule` publish on any thread. **Done in H5-3b** |
+| Rule read on whatever thread calls it: `EQEmuLogSys::Out` and the console prefix (`common/eqemu_logsys.cpp`) read `Logging:PrintFileFunctionAndLine` for every line | any thread | the rule: a zone non-owner thread reads the zone program's never-loaded process copy (defaults) | `RuleBAnyThread` reads the lock-free process-wide copy of bool rules published by `LoadRules` and `SetRule`. **Done in H5-3b** |
 
 H5-1 turns this list into a checked inventory (`utils/scripts/hs_offthread.txt`, one line per site with the globals
 it reads, checked by `utils/scripts/hs_offthread.py --check`) and CI fails on a new `EQ::Task`, `uv_queue_work`,
@@ -1245,12 +1245,10 @@ run in parallel with H5-6 to H5-8.
     returns a `thread_local` copy on a zone thread and the process's copy (`process_rules`, `process_instance`, class
     H) on any other thread. The zone-thread flag `t_zone_thread` moved from `zone/zone_thread.cpp` into
     `common/zone_thread_flag.h` (an `inline thread_local constinit bool`) so common code can read it. In the zone
-    program a thread that is not a zone thread reads process rules that are never loaded (defaults). The two common
-    paths that read a rule on whatever thread calls them, the crash handler (`Analytics:CrashReporting`) and the
-    logger (`Logging:PrintFileFunctionAndLine`), read `RuleBAnyThread` instead: a lock-free, async-signal-safe
-    process-wide copy of the bool rules (`RuleManager::s_published_bool`, class L) that `LoadRules` (all of them) and
-    `SetRule` (one) publish from whichever thread loads; listed in 3.9. Found in review: before, an operator's
-    `CrashReporting=false` was ignored by a crash on the lease worker or a libuv pool thread.
+    program a thread that is not a zone thread reads process rules that are never loaded (defaults). The logger's
+    `Logging:PrintFileFunctionAndLine` path reads `RuleBAnyThread`: a lock-free process-wide copy of the bool rules
+    (`RuleManager::s_published_bool`, class L) that `LoadRules` and `SetRule` publish from whichever thread loads.
+    Crash capture no longer reads the legacy `Analytics:CrashReporting` setting or uploads crash data.
   - **Lua teardown:** the parser now owns the three encounter maps (`zone/lua_encounter_state.h`,
     `LuaEncounters()`; they were H5-3a's file-scope `thread_local`s), and `~LuaParser` drops them before
     `lua_close`, so their luabind references go while the state is open, whatever order a thread's `thread_local`s

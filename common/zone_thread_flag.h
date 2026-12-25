@@ -36,8 +36,8 @@
 // process, as before, on all their threads. In the zone program the zone thread has its own; a thread that is not a
 // zone thread (the lease worker, a libuv pool thread) reads the process copy, which the zone program never loads, so
 // RuleB there gives the defaults. Common code that runs on whatever thread calls it reads RuleBAnyThread instead (the
-// bool rules last loaded or set on any thread): the crash handler's Analytics:CrashReporting (common/crash.cpp) and the
-// logger's Logging:PrintFileFunctionAndLine (common/eqemu_logsys.cpp); zone-hosts.md 3.9 lists both.
+// bool rules last loaded or set on any thread): the logger's Logging:PrintFileFunctionAndLine
+// (common/eqemu_logsys.cpp); zone-hosts.md documents it.
 
 #include <atomic>
 

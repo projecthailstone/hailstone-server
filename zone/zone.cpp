@@ -17,12 +17,14 @@
 */
 #include "zone.h"
 #include "zone/hailstone_resume_metrics.h"
+#include "zone/live_positions.h"
 #include "zone/zone_formulas.h"
 #include "zone/addon_host.h"
 #include "zone/hailstone_zone_links.h"
 #include "zone/zone_leases.h"
 #include "zone/zone_thread_runner.h"
 #include "zone/hs_units.h"
+#include "zone/zone_db.h"
 
 #include "common/hs_zone_owner.h"
 #include "common/data_verification.h"
@@ -89,6 +91,21 @@ thread_local constinit ZonePtr<Zone> zone;
 
 void UpdateWindowTitle(char* iNewTitle);
 
+namespace {
+
+bool LoadProcessRuleSet(Database& db)
+{
+	std::string rule_set = "default";
+	if (!db.GetVariable("RuleSet", rule_set) || rule_set.empty()) rule_set = "default";
+	if (!RuleManager::Instance()->LoadRules(&db, rule_set, true)) {
+		LogError("Failed to load process ruleset [{}] before zone ownership work", rule_set);
+		return false;
+	}
+	return true;
+}
+
+} // namespace
+
 bool Zone::Bootup(uint32 iZoneID, uint32 iInstanceID, bool is_static) {
 	const char* zonename = ZoneName(iZoneID);
 
@@ -101,6 +118,11 @@ bool Zone::Bootup(uint32 iZoneID, uint32 iInstanceID, bool is_static) {
 	}
 
 	LogInfo("Booting [{}] ([{}]:[{}])", zonename, iZoneID, iInstanceID);
+	// Ownership and DB connection policy must see the latest process RuleSet before any zone-specific overlay.
+	if (!LoadProcessRuleSet(database)) return false;
+	const int unit_mode_at_ownership = RuleI(Hailstorm, UnitMode);
+	hs::zone_db::ApplyUnitOptions(unit_mode_at_ownership);
+	hs::zone_db::ApplyHostOptions(unit_mode_at_ownership);
 
 	// H5-1: per-phase boot timing, logged once below (common/boot_phase_timer.h)
 	hs::BootPhaseTimer boot_timer;
@@ -133,7 +155,11 @@ bool Zone::Bootup(uint32 iZoneID, uint32 iInstanceID, bool is_static) {
 	hs::watchdog::SetZoneKey(iZoneID, iInstanceID, zone->GetShortName());
 
 	//init the zone, loads all the data, etc
-	if (!zone->Init(is_static, &boot_timer)) {
+	if (!zone->Init(is_static, &boot_timer) || RuleI(Hailstorm, UnitMode) != unit_mode_at_ownership) {
+		if (zone && RuleI(Hailstorm, UnitMode) != unit_mode_at_ownership) {
+			LogError("Zone [{}] rules changed Hailstorm:UnitMode during boot; refusing to start with an ownership/session mismatch",
+			         zonename);
+		}
 		safe_delete(zone);
 		hs::watchdog::ClearZoneKey();
 		ZoneOwner::Release(); // S5-13: the lease ends; the next boot takes the next epoch at once
@@ -778,10 +804,8 @@ void Zone::LoadNewMerchantData(uint32 merchantid) {
 		)
 	);
 
-	if (l.empty()) {
-		return;
-	}
-
+	// An empty result must replace the previous stock too. Do not keep
+	// selling removed items if the list was deleted or cannot be read.
 	for (const auto& e : l) {
 		MerchantList ml;
 		ml.id                = merchantid;
@@ -832,34 +856,10 @@ void Zone::LoadMerchants()
 		return;
 	}
 
-	std::map<uint32, std::list<MerchantList>>::iterator ml;
-	uint32 npc_id = 0;
-
+	// Slots are unique per merchant. An item ID can equal the merchant
+	// ID, which must not suppress the remaining slots during zone boot.
 	for (const auto& e : l) {
-		if (npc_id != e.merchantid) {
-			ml = merchanttable.find(e.merchantid);
-			if (ml == merchanttable.end()) {
-				std::list<MerchantList> empty;
-				merchanttable[e.merchantid] = empty;
-				ml = merchanttable.find(e.merchantid);
-			}
-
-			npc_id = e.merchantid;
-		}
-
-		bool found = false;
-		for (const auto &m : ml->second) {
-			if (m.item == e.merchantid) {
-				found = true;
-				break;
-			}
-		}
-
-		if (found) {
-			continue;
-		}
-
-		ml->second.push_back(
+		merchanttable[e.merchantid].push_back(
 			MerchantList{
 				.id = static_cast<uint32>(e.merchantid),
 				.slot = e.slot,
@@ -1150,6 +1150,7 @@ Zone::Zone(uint32 in_zoneid, uint32 in_instanceid, const char* in_short_name)
   m_safe_points(0.0f, 0.0f, 0.0f, 0.0f),
   m_graveyard(0.0f, 0.0f, 0.0f, 0.0f)
 {
+	hs::live_positions::Reset();
 	zoneid = in_zoneid;
 	instanceid = in_instanceid;
 	event_bus_.SetZoneId(in_zoneid);
@@ -1332,10 +1333,17 @@ bool Zone::Init(bool is_static, hs::BootPhaseTimer* boot_timer) {
 
 	if (RuleManager::Instance()->GetActiveRulesetID() != default_ruleset) {
 		std::string r_name = RuleSetsRepository::GetRuleSetName(database, default_ruleset);
-		if (r_name.size() > 0) {
-			RuleManager::Instance()->LoadRules(&database, r_name, false);
+		if (r_name.empty() || !RuleManager::Instance()->LoadRules(&database, r_name, false)) {
+			LogError("Could not load configured ruleset [{}] for zone [{}]", default_ruleset, GetShortName());
+			return false;
 		}
 	}
+	// Zone's constructor starts this timer before the zone-specific ruleset is known. Restart it after the final
+	// rules are loaded so a zone.ruleset override controls the campsite buff pulse interval from its first cycle.
+	fellowship_buff_timer.Start(RuleI(Fellowship, CampsiteBuffPulseMS));
+	LogInfo("Zone [{}] uses ruleset [{}] ({}) with campsite buff pulse [{}] ms", GetShortName(),
+	        RuleManager::Instance()->GetActiveRuleset(), RuleManager::Instance()->GetActiveRulesetID(),
+	        fellowship_buff_timer.GetDuration());
 
 	if (!map_name) {
 		LogError("No map name found for zone [{}]", GetShortName());
@@ -1448,6 +1456,31 @@ bool Zone::Init(bool is_static, hs::BootPhaseTimer* boot_timer) {
 	// A fellowship camp outlives the zone process that built it; its campfire is an NPC in memory only.
 	Fellowships::SpawnZoneCampfires();
 	timer.Mark("guilds");
+
+	return true;
+}
+
+bool Zone::ReloadRules(Database& db)
+{
+	std::string process_rule_set = "default";
+	if (!db.GetVariable("RuleSet", process_rule_set) || process_rule_set.empty()) process_rule_set = "default";
+	std::string zone_rule_set;
+	const int process_ruleset_id = RuleSetsRepository::GetRuleSetID(db, process_rule_set);
+	if (process_ruleset_id < 0) {
+		LogError("Could not resolve process ruleset [{}] during rules reload for zone [{}]", process_rule_set, GetShortName());
+		return false;
+	}
+	if (default_ruleset != process_ruleset_id) {
+		zone_rule_set = RuleSetsRepository::GetRuleSetName(db, default_ruleset);
+		if (zone_rule_set.empty()) {
+			LogError("Could not resolve zone [{}] ruleset id [{}] during rules reload", GetShortName(), default_ruleset);
+			return false;
+		}
+	}
+	if (!RuleManager::Instance()->LoadRules(&db, process_rule_set, true, zone_rule_set)) {
+		LogError("Failed to reload process ruleset [{}] for zone [{}]", process_rule_set, GetShortName());
+		return false;
+	}
 
 	return true;
 }
@@ -1841,7 +1874,7 @@ bool Zone::Process() {
 	if (!staticzone) {
 		if (autoshutdown_timer.Check()) {
 			ResetShutdownTimer();
-			if (numclients == 0) {
+			if (numclients == 0 && !ControlRetentionActive()) {
 				return false;
 			}
 		}
@@ -3434,6 +3467,43 @@ uint32 Zone::GetSecondsBeforeIdle() const
 void Zone::SetSecondsBeforeIdle(uint32 seconds_before_idle)
 {
 	Zone::m_seconds_before_idle = seconds_before_idle;
+}
+
+bool Zone::KeepActiveForControl(uint32 duration_ms)
+{
+	if (staticzone || instanceid != 0 || (duration_ms != 13'000 && duration_ms != 20'000)) {
+		return false;
+	}
+	m_control_retention_timer.Start(duration_ms);
+	m_control_retention_expired = false;
+	m_mob_settle_timer.Disable();
+	m_settle_old_client_count = numclients;
+	return true;
+}
+
+bool Zone::ControlRetentionActive()
+{
+	if (!m_control_retention_timer.Enabled()) {
+		return false;
+	}
+	if (m_control_retention_timer.Check(false)) {
+		m_control_retention_timer.Disable();
+		m_control_retention_expired = true;
+		return false;
+	}
+	return true;
+}
+
+uint32 Zone::ControlRetentionRemainingMs()
+{
+	return ControlRetentionActive() ? m_control_retention_timer.GetRemainingTime() : 0;
+}
+
+bool Zone::ConsumeControlRetentionExpiry()
+{
+	const bool expired = m_control_retention_expired;
+	m_control_retention_expired = false;
+	return expired;
 }
 
 bool Zone::DoesAlternateCurrencyExist(uint32 currency_id)

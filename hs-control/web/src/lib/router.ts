@@ -8,6 +8,7 @@
 export type RouteName =
 	| 'login'
 	| 'status'
+	| 'quest-api'
 	| 'quests'
 	| 'quest'
 	| 'changesets'
@@ -15,16 +16,42 @@ export type RouteName =
 	| 'audit'
 	| 'account'
 	| 'tokens'
+	| 'tools'
+	| 'guide'
 	| 'content'
+	| 'titles'
+	| 'flags'
 	| 'table'
 	| 'row'
 	| 'policy'
 	| 'admins'
 	| 'questdata'
 	| 'questdataedit'
+	| 'chat'
+	| 'storage'
+	| 'zone-map'
+	| 'npc-search'
+	| 'npc-spell-lists'
+	| 'bot-spell-lists'
+	| 'evolving-items'
+	| 'merchants'
+	| 'loot'
+	| 'factions'
+	| 'tasks'
+	| 'tradeskills'
+	| 'spawn-editor'
+	| 'item-icons'
+	| 'asset-viewer'
+	| 'client-files'
+	| 'configuration'
+	| 'quest-state'
+	| 'support'
+	| 'crashes'
 	| 'players'
 	| 'rules'
 	| 'logs'
+	| 'local-logs'
+	| 'player-events'
 	| 'accounts'
 	| 'live'
 	| 'cluster'
@@ -41,6 +68,7 @@ const TABLE: [RegExp, RouteName, string[]][] = [
 	[/^\/?$/, 'status', []],
 	[/^\/status$/, 'status', []],
 	[/^\/login$/, 'login', []],
+	[/^\/quest-api$/, 'quest-api', []],
 	[/^\/quests$/, 'quests', []],
 	[/^\/quests\/edit$/, 'quest', []],
 	[/^\/changesets$/, 'changesets', []],
@@ -48,16 +76,42 @@ const TABLE: [RegExp, RouteName, string[]][] = [
 	[/^\/audit$/, 'audit', []],
 	[/^\/account$/, 'account', []],
 	[/^\/tokens$/, 'tokens', []],
+	[/^\/tools$/, 'tools', []],
+	[/^\/guide$/, 'guide', []],
 	[/^\/content$/, 'content', []],
+	[/^\/titles$/, 'titles', []],
+	[/^\/flags$/, 'flags', []],
 	[/^\/content\/([A-Za-z0-9_]+)$/, 'table', ['table']],
 	[/^\/content\/([A-Za-z0-9_]+)\/row$/, 'row', ['table']],
 	[/^\/policy$/, 'policy', []],
 	[/^\/admins$/, 'admins', []],
 	[/^\/questdata$/, 'questdata', []],
 	[/^\/questdata\/edit$/, 'questdataedit', []],
+	[/^\/chat$/, 'chat', []],
+	[/^\/storage$/, 'storage', []],
+	[/^\/zone-map$/, 'zone-map', []],
+	[/^\/npc-search$/, 'npc-search', []],
+	[/^\/npc-spell-lists$/, 'npc-spell-lists', []],
+	[/^\/bot-spell-lists$/, 'bot-spell-lists', []],
+	[/^\/evolving-items$/, 'evolving-items', []],
+	[/^\/merchants$/, 'merchants', []],
+	[/^\/loot$/, 'loot', []],
+	[/^\/factions$/, 'factions', []],
+	[/^\/tasks$/, 'tasks', []],
+	[/^\/tradeskills$/, 'tradeskills', []],
+	[/^\/spawn-editor$/, 'spawn-editor', []],
+	[/^\/item-icons$/, 'item-icons', []],
+	[/^\/asset-viewer$/, 'asset-viewer', []],
+	[/^\/client-files$/, 'client-files', []],
+	[/^\/configuration$/, 'configuration', []],
+	[/^\/quest-state$/, 'quest-state', []],
+	[/^\/support$/, 'support', []],
+	[/^\/crashes$/, 'crashes', []],
 	[/^\/players$/, 'players', []],
 	[/^\/rules$/, 'rules', []],
 	[/^\/logs$/, 'logs', []],
+	[/^\/local-logs$/, 'local-logs', []],
+	[/^\/player-events$/, 'player-events', []],
 	[/^\/accounts$/, 'accounts', []],
 	[/^\/live$/, 'live', []],
 	[/^\/cluster$/, 'cluster', []],
@@ -99,3 +153,13 @@ export function go(path: string, query: Record<string, string | number | undefin
 export function replace(path: string, query: Record<string, string | number | undefined | null> = {}): void {
 	globalThis.history.replaceState(globalThis.history.state, '', href(path, query));
 }
+
+type LeaveGuard = (newHash: string) => boolean;
+let leaveGuard: LeaveGuard | null = null;
+
+export function setLeaveGuard(fn: LeaveGuard) {
+	leaveGuard = fn;
+	return () => { if (leaveGuard === fn) leaveGuard = null; };
+}
+
+export const checkLeave = (newHash: string) => leaveGuard?.(newHash) ?? true;

@@ -11,6 +11,7 @@
 (anonymous namespace)::KitList()::kits	Z	Hailstorm feature state, thread_local (H5-3b)
 (anonymous namespace)::KitSpellsEverKnown()::spells	Z	Hailstorm feature state, thread_local (H5-3b)
 (anonymous namespace)::NeighborhoodName(unsigned int)::cache	Z	Hailstorm feature state, thread_local (H5-3b)
+(anonymous namespace)::NextLiveActorToken()::next	L	live actor token counter, std::atomic
 (anonymous namespace)::Tracers()::tracers	Z	Hailstorm feature state, thread_local (H5-3b)
 (anonymous namespace)::benefit_ids	Z	Hailstorm feature state
 (anonymous namespace)::g_anchor_offers	Z	Hailstorm feature state
@@ -98,6 +99,8 @@ g_scan_bench_timer	Z	zone globals
 guild_mgr	Z	zone globals
 hs::(anonymous namespace)::g_calling	Z	Hailstorm feature state
 hs::(anonymous namespace)::g_graveyard	Z	Hailstorm feature state
+hs::host_shared::(anonymous namespace)::g_loaded_logs	L	log settings generation this host loaded, std::atomic
+hs::live_positions::(anonymous namespace)::g_snapshot_cursor	L	live position delta cursor, thread_local per zone
 hs::quests::(anonymous namespace)::t_pinned_state	Z	the quest store snapshot a zone pinned at its last quest reload, thread_local (H5-3d)
 hs::quests::(anonymous namespace)::t_pinned_store	Z	the store that pinned snapshot belongs to, thread_local (H5-3d)
 hs::quests::data::ZoneQuests::Instance()::z	Z	per-zone singletons and caches, thread_local (H5-3b)

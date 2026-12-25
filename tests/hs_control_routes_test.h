@@ -76,7 +76,7 @@ private:
 		const auto table = hs::control::api::DumpRoutes();
 		TEST_ASSERT(table.is_array());
 		TEST_ASSERT(table.size() > 40);
-		bool health = false, ws = false, login = false, cs = false;
+		bool health = false, ws = false, login = false, cs = false, webhook_set = false, webhook_clear = false;
 		std::set<std::string> seen;
 		for (const auto& r : table) {
 			const auto key = r["method"].get<std::string>() + " " + r["path"].get<std::string>();
@@ -93,11 +93,59 @@ private:
 			if (key == "POST changesets/{id}/approve") {
 				cs = r["access"] == "session" && r["permissions"].size() == 1 && r["permissions"][0] == "changes.approve";
 			}
+			if (key == "POST zones/{zone}/start") {
+				TEST_ASSERT(r["access"] == "session");
+				TEST_ASSERT(r["permissions"].size() == 1 && r["permissions"][0] == "cluster.manage");
+			}
+			if (key == "GET zones/control/status") {
+				TEST_ASSERT(r["access"] == "session");
+				TEST_ASSERT(r["permissions"].size() == 1 && r["permissions"][0] == "cluster.read");
+			}
+			if (key == "POST zones/control/stop") {
+				TEST_ASSERT(r["access"] == "session");
+				TEST_ASSERT(r["permissions"].size() == 1 && r["permissions"][0] == "cluster.manage");
+			}
+			if (key == "POST zones/control/restart") {
+				TEST_ASSERT(r["access"] == "session");
+				TEST_ASSERT(r["permissions"].size() == 1 && r["permissions"][0] == "cluster.manage");
+			}
+			if (key == "POST zones/control/keep") {
+				TEST_ASSERT(r["access"] == "session");
+				TEST_ASSERT(r["permissions"].size() == 1 && r["permissions"][0] == "cluster.manage");
+			}
+			if (key == "PUT configuration/crash-webhook") {
+				webhook_set = r["access"] == "session" && r["permissions"] == nlohmann::json::array({"admins.manage", "logs.read"});
+			}
+			if (key == "DELETE configuration/crash-webhook") {
+				webhook_clear = r["access"] == "session" && r["permissions"] == nlohmann::json::array({"admins.manage", "logs.read"});
+			}
+			if (key == "POST players/inventory/move") {
+				TEST_ASSERT(r["access"] == "session");
+				TEST_ASSERT(r["permissions"].size() == 1 && r["permissions"][0] == "live.actions.manage");
+			}
+			if (key == "POST players/inventory/remove") {
+				TEST_ASSERT(r["access"] == "session");
+				TEST_ASSERT(r["permissions"].size() == 1 && r["permissions"][0] == "live.actions.manage");
+			}
+			if (key == "POST players/inventory/item") {
+				TEST_ASSERT(r["access"] == "session");
+				TEST_ASSERT(r["permissions"].size() == 1 && r["permissions"][0] == "live.actions.manage");
+			}
+			if (key == "POST players/inventory/coin") {
+				TEST_ASSERT(r["access"] == "session");
+				TEST_ASSERT(r["permissions"].size() == 1 && r["permissions"][0] == "live.actions.manage");
+			}
+			if (key == "POST players/summon") {
+				TEST_ASSERT(r["access"] == "session");
+				TEST_ASSERT(r["permissions"].size() == 1 && r["permissions"][0] == "live.actions.manage");
+			}
 		}
 		TEST_ASSERT(health);
 		TEST_ASSERT(ws);
 		TEST_ASSERT(login);
 		TEST_ASSERT(cs);
+		TEST_ASSERT(webhook_set);
+		TEST_ASSERT(webhook_clear);
 	}
 
 	void CoverageTest()

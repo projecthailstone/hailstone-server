@@ -26,6 +26,7 @@
 #include "common/repositories/shared_task_dynamic_zones_repository.h"
 #include "common/repositories/shared_task_members_repository.h"
 #include "common/rulesys.h"
+#include "common/task_activity_order.h"
 #include "world/cliententry.h"
 #include "world/clientlist.h"
 #include "world/dynamic_zone_manager.h"
@@ -83,6 +84,11 @@ void SharedTaskManager::AttemptSharedTaskCreation(
 	// new shared task instance
 	auto new_shared_task = SharedTask{};
 	auto activities      = TaskActivitiesRepository::GetWhere(*m_content_database, fmt::format("taskid = {}", task.id));
+
+	if (!Tasks::OrderActivities(activities, [](const auto& a) { return a.activityid; })) {
+		LogError("Rejecting shared task [{}] with missing or invalid activities", task.id);
+		return;
+	}
 
 	// new shared task db object
 	auto shared_task_entity = SharedTasksRepository::NewEntity();
@@ -408,6 +414,10 @@ void SharedTaskManager::LoadSharedTaskState()
 			}
 		}
 
+		// Restore by ID even if MariaDB returned the rows in a different order.
+		if (!Tasks::OrderActivities(shared_task_activity_state, [](const auto& a) { return a.activity_id; })) {
+			LogError("Shared task [{}] has invalid activity state. Keeping saved progress.", s.id);
+		}
 		ns.SetSharedTaskActivityState(shared_task_activity_state);
 
 		// members
@@ -513,6 +523,9 @@ SharedTaskManager::GetSharedTaskActivityDataByTaskId(uint32 task_id)
 		}
 	}
 
+	if (!Tasks::OrderActivities(activities, [](const auto& a) { return a.activityid; })) {
+		return {};
+	}
 	return activities;
 }
 
@@ -1791,6 +1804,12 @@ void SharedTaskManager::LockTask(SharedTask* s, bool lock)
 bool SharedTaskManager::HandleCompletedActivities(SharedTask* s)
 {
 	auto states = s->GetActivityState();
+
+	if (states.size() != s->GetTaskActivityData().size() ||
+	    !Tasks::OrderActivities(states, [](const auto& a) { return a.activity_id; })) {
+		LogError("Cannot evaluate incomplete shared task [{}]", s->GetDbSharedTask().id);
+		return false;
+	}
 
 	// activity state holds both source data and current state
 	auto res = Tasks::GetActiveElements(states, states, states.size());

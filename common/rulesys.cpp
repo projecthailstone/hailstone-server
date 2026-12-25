@@ -22,6 +22,7 @@
 #include "common/repositories/rule_sets_repository.h"
 #include "common/repositories/rule_values_repository.h"
 #include "common/strings.h"
+#include "common/zone_thread_flag.h"
 
 #include "fmt/format.h"
 #include <cstdlib>
@@ -35,7 +36,7 @@ const char *RuleManager::s_categoryNames[_CatCount + 1] = {
 };
 
 const RuleManager::RuleInfo RuleManager::s_RuleInfo[IntRuleCount + RealRuleCount + BoolRuleCount + StringRuleCount + 1] = {
-	/* this is done in three steps, so we can reliably get to them by index*/
+	/* Keep the four type groups in the same order as the rule enums below. */
 	#define RULE_INT(category_name, rule_name, default_value, notes) \
 		{ #category_name ":" #rule_name, Category__##category_name, IntRule, Int__##rule_name, notes },
 	#include "ruletypes.h"
@@ -255,70 +256,114 @@ const std::string &RuleManager::_GetRuleNotes(RuleType type, uint16 index) {
 	return s_RuleInfo[IntRuleCount + RealRuleCount + BoolRuleCount + StringRuleCount].notes;
 }
 
-bool RuleManager::LoadRules(Database *db, const std::string &rule_set_name, bool reload) {
+bool RuleManager::LoadRules(Database *db, const std::string &rule_set_name, bool reload,
+	                        const std::string &overlay_rule_set_name) {
+	// Hailstorm:UnitMode controls the zone DB session and the ownership lease taken before a zone.ruleset is overlaid.
+	// Keep it global on zone threads even when a local/manual ruleset is loaded; otherwise UnitMode could enable the
+	// commit fence after boot proceeded under a lower mode.
+	struct GlobalUnitMode {
+		RuleManager* rules = nullptr;
+		std::string  selected_set;
+		std::string  value;
+		~GlobalUnitMode()
+		{
+			if (!rules) return;
+			std::string current;
+			if (rules->GetRule("Hailstorm:UnitMode", current) && current != value) {
+				rules->SetRule("Hailstorm:UnitMode", value);
+				LogWarning("Zone ruleset [{}] cannot override global Hailstorm:UnitMode [{}]; keeping the global value",
+				           selected_set, value);
+			}
+		}
+	} global_unit_mode;
+	if (hs::zone_thread::t_zone_thread) {
+		std::string process_set = "default";
+		if (!db->GetVariable("RuleSet", process_set) || process_set.empty()) process_set = "default";
+		if ((rule_set_name != process_set || !overlay_rule_set_name.empty()) &&
+		    GetRule("Hailstorm:UnitMode", global_unit_mode.value)) {
+			global_unit_mode.rules = this;
+			global_unit_mode.selected_set = overlay_rule_set_name.empty() ? rule_set_name : overlay_rule_set_name;
+		}
+	}
+
 	const auto rule_set_id = RuleSetsRepository::GetRuleSetID(*db, rule_set_name);
 	if (rule_set_id < 0) {
 		LogRulesDetail("Failed to find Rule Set {} for load operation. Canceling.", rule_set_name);
 		return false;
 	}
-
-	m_activeRuleset = rule_set_id;
-	m_activeName = rule_set_name;
-
-	/* Load default ruleset values first if we're loading something other than default */
-
-	const std::string default_ruleset_name = "default";
-	bool is_default = rule_set_name == default_ruleset_name;
-
-	if (!is_default) {
-		const auto default_rule_set_id = RuleSetsRepository::GetRuleSetID(*db, default_ruleset_name);
-
-		if (default_rule_set_id < 0) {
-			LogRulesDetail(
-				"Failed to load default Rule Set {} for load operation.",
-				default_ruleset_name
-			);
-
-			return false;
-		}
-
-		LogRulesDetail("Loading Rule Set {} ({}).", default_ruleset_name, default_rule_set_id);
-
-		const auto& l = RuleValuesRepository::GetWhere(
-			*db,
-			fmt::format(
-				"ruleset_id = {}",
-				default_rule_set_id
-			)
-		);
-		if (l.empty()) {
-			return false;
-		}
-
-		for (const auto& e : l) {
-			if (!SetRule(e.rule_name, e.rule_value, nullptr, false, reload)) {
-				LogRulesDetail("Unable to interpret rule record for '{}'.", e.rule_name);
-			}
-		}
-	}
-
-	LogRulesDetail("Loading Rule Set {} ({}).", rule_set_name, rule_set_id);
-
-	const auto& l = RuleValuesRepository::GetWhere(
-		*db,
-		fmt::format(
-			"ruleset_id = {}",
-			rule_set_id
-		)
-	);
-	if (l.empty()) {
+	const int overlay_rule_set_id = overlay_rule_set_name.empty() ? rule_set_id :
+		RuleSetsRepository::GetRuleSetID(*db, overlay_rule_set_name);
+	if (overlay_rule_set_id < 0) {
+		LogRulesDetail("Failed to find overlay Rule Set {} for load operation. Canceling.", overlay_rule_set_name);
 		return false;
 	}
 
-	for (const auto& e : l) {
-		if (!SetRule(e.rule_name, e.rule_value, nullptr, false, reload)) {
-			LogRulesDetail("Unable to interpret Rule record for Rule '{}'.", e.rule_name);
+	const std::string default_ruleset_name = "default";
+	const bool is_default = rule_set_name == default_ruleset_name;
+	int default_rule_set_id = rule_set_id;
+	if (!is_default) {
+		default_rule_set_id = RuleSetsRepository::GetRuleSetID(*db, default_ruleset_name);
+		if (default_rule_set_id < 0) {
+			LogRulesDetail("Failed to load default Rule Set {} for load operation.", default_ruleset_name);
+			return false;
 		}
+	}
+
+	using RuleRow = BaseRuleValuesRepository::RuleValues;
+	auto load_rows = [db](int id, std::vector<RuleRow>& rows) {
+		auto result = db->QueryDatabase(fmt::format(
+			"SELECT ruleset_id, rule_name, rule_value, notes FROM rule_values WHERE ruleset_id = {}", id));
+		if (!result.Success()) return false;
+		for (auto row : result) {
+			rows.push_back({static_cast<uint8_t>(std::strtoul(row[0], nullptr, 10)), row[1], row[2], row[3]});
+		}
+		return true;
+	};
+	std::vector<RuleRow> default_rows;
+	std::vector<RuleRow> selected_rows;
+	std::vector<RuleRow> overlay_rows;
+	if (!is_default && !load_rows(default_rule_set_id, default_rows)) {
+		LogError("Database read failed for default ruleset [{}]", default_rule_set_id);
+		return false;
+	}
+	if (!load_rows(rule_set_id, selected_rows)) {
+		LogError("Database read failed for ruleset [{}]", rule_set_id);
+		return false;
+	}
+	if (!overlay_rule_set_name.empty() && overlay_rule_set_id != rule_set_id &&
+	    !load_rows(overlay_rule_set_id, overlay_rows)) {
+		LogError("Database read failed for overlay ruleset [{}]", overlay_rule_set_id);
+		return false;
+	}
+	if ((is_default && selected_rows.empty()) || (!is_default && default_rows.empty())) {
+		LogError("Required ruleset values are empty for [{}]", is_default ? rule_set_name : default_ruleset_name);
+		return false;
+	}
+
+	// Query both layers before changing live state. A failed read leaves the prior rules and active ID intact;
+	// a valid empty selected ruleset simply inherits the process defaults.
+	if (reload) ResetRules(true);
+	m_activeRuleset = overlay_rule_set_name.empty() ? rule_set_id : overlay_rule_set_id;
+	m_activeName = overlay_rule_set_name.empty() ? rule_set_name : overlay_rule_set_name;
+
+	auto apply_rows = [this, reload](const std::vector<RuleRow>& rows) {
+		for (const auto& e : rows) {
+			if (!SetRule(e.rule_name, e.rule_value, nullptr, false, reload)) {
+				LogRulesDetail("Unable to interpret Rule record for Rule '{}'.", e.rule_name);
+			}
+		}
+	};
+	if (!is_default) {
+		LogRulesDetail("Loading Rule Set {} ({}).", default_ruleset_name, default_rule_set_id);
+		apply_rows(default_rows);
+	}
+	LogRulesDetail("Loading Rule Set {} ({}).", rule_set_name, rule_set_id);
+	apply_rows(selected_rows);
+	if (!overlay_rule_set_name.empty() && overlay_rule_set_id != rule_set_id) {
+		// The global ruleset is now active. Preserve its new UnitMode while applying the zone overlay.
+		if (global_unit_mode.rules) GetRule("Hailstorm:UnitMode", global_unit_mode.value);
+		LogRulesDetail("Loading overlay Rule Set {} ({}).", overlay_rule_set_name, overlay_rule_set_id);
+		apply_rows(overlay_rows);
 	}
 
 	// rules this load did not set are back at their defaults (ResetRules on reload): publish every one
@@ -326,9 +371,9 @@ bool RuleManager::LoadRules(Database *db, const std::string &rule_set_name, bool
 
 	LogInfo(
 		"Loaded [{}] rules(s) in rule_set [{}] id [{}]",
-		Strings::Commify(std::to_string(l.size())),
-		rule_set_name,
-		rule_set_id
+		Strings::Commify(std::to_string(selected_rows.size() + overlay_rows.size())),
+		m_activeName,
+		m_activeRuleset
 	);
 
 	return true;

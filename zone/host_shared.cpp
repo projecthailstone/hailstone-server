@@ -21,6 +21,8 @@
 #include "common/eqemu_logsys.h"
 #include "common/events/player_event_logs.h"
 #include "common/hs_shared_reload.h"
+#include "common/server_reload_types.h"
+#include "common/strings.h"
 #include "common/patches/patches.h"
 #include "common/profanity_manager.h"
 #include "zone/zone_db.h"
@@ -36,9 +38,19 @@ namespace {
 // one per host-shared object: the host's part of its reload (process-wide by design, class L)
 SharedReload          g_quest_store;
 SharedReload          g_log_settings;
+std::atomic<uint64_t> g_loaded_logs{0};
 SharedReload          g_profanity;
 std::atomic<bool>     g_profanity_ok{true};
 std::atomic<uint64_t> g_opcodes_refused{0};
+
+uint64_t LatestGlobalLogs()
+{
+	auto rows = hs::zone_db::Host().QueryDatabase(fmt::format(
+		"SELECT MAX(generation) FROM hs_reload_generations WHERE kind={} AND zone=''",
+		static_cast<int>(ServerReload::Type::Logs)));
+	if (!rows.Success() || rows.RowCount() != 1 || !rows.begin()[0]) return 0;
+	return Strings::ToUnsignedBigInt(rows.begin()[0]);
+}
 
 } // namespace
 
@@ -52,9 +64,22 @@ void QuestStore()
 void LogSettings()
 {
 	g_log_settings.Request([] {
+		// Read the generation first. A later reload may race the settings reads
+		// and must remain eligible for the next boot.
+		const auto generation = LatestGlobalLogs();
 		EQEmuLogSys::Instance()->LoadLogDatabaseSettings();
 		PlayerEventLogs::Instance()->ReloadSettings();
+		g_loaded_logs.store(generation);
 	});
+}
+
+void CatchUpLogSettings()
+{
+	const auto latest = LatestGlobalLogs();
+	if (latest && latest != g_loaded_logs.load()) {
+		LogInfo("Refreshing host log settings at zone boot for global generation [{}]", latest);
+		LogSettings();
+	}
 }
 
 bool ProfanityList()

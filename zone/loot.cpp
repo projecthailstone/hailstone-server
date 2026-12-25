@@ -46,6 +46,7 @@ void NPC::AddLootTable(uint32 loottable_id, bool is_global)
 	}
 
 	BumpStateGeneration(); // zone-state.md 8.2
+	BumpLiveLootGeneration();
 
 	if (!is_global) {
 		m_loot_copper   = 0;
@@ -90,7 +91,7 @@ void NPC::AddLootTable(uint32 loottable_id, bool is_global)
 
 	uint32 cash = 0;
 	if (!is_global) {
-		if (max_cash > 0 && l->avgcoin > 0 && EQ::ValueWithin(l->avgcoin, min_cash, max_cash)) {
+		if (max_cash > min_cash && l->avgcoin > 0 && EQ::ValueWithin(l->avgcoin, min_cash, max_cash)) {
 			const float upper_chance  = static_cast<float>(l->avgcoin - min_cash) /
 										static_cast<float>(max_cash - min_cash);
 			const float avg_cash_roll = static_cast<float>(zone->random.Real(0.0, 1.0));
@@ -325,6 +326,7 @@ void NPC::AddLootDrop(
 )
 {
 	BumpStateGeneration(); // zone-state.md 8.2
+	BumpLiveLootGeneration();
 	if (m_resumed_from_zone_suspend) {
 		LogZoneState("NPC [{}] is resuming from zone suspend, skipping", GetCleanName());
 		return;
@@ -334,7 +336,7 @@ void NPC::AddLootDrop(
 		return;
 	}
 
-	auto item = new LootItem;
+	auto item = new LootItem{};
 
 	if (EQEmuLogSys::Instance()->log_settings[Logs::Loot].is_category_enabled == 1) {
 		EQ::SayLinkEngine linker;
@@ -357,6 +359,7 @@ void NPC::AddLootDrop(
 
 	EQApplicationPacket *outapp               = nullptr;
 	WearChange_Struct   *p_wear_change_struct = nullptr;
+	bool has_wear_change = false;
 	if (wear_change) {
 		outapp               = new EQApplicationPacket(OP_WearChange, sizeof(WearChange_Struct));
 		p_wear_change_struct = (WearChange_Struct *) outapp->pBuffer;
@@ -376,15 +379,7 @@ void NPC::AddLootDrop(
 	item->trivial_min_level = loot_drop.trivial_min_level;
 	item->trivial_max_level = loot_drop.trivial_max_level;
 	item->equip_slot        = EQ::invslot::SLOT_INVALID;
-
-	// unsure if required to equip, YOLO for now
-	if (item2->ItemType == EQ::item::ItemTypeBow) {
-		SetBowEquipped(true);
-	}
-
-	if (item2->ItemType == EQ::item::ItemTypeArrow) {
-		SetArrowEquipped(true);
-	}
+	item->lootslot          = 0xFFFF;
 
 	bool found = false; // track if we found an empty slot we fit into
 
@@ -463,9 +458,14 @@ void NPC::AddLootDrop(
 
 		// Possible slot was found but not selected. Pick it now.
 		if (!found && found_slot >= 0) {
-			equipment[found_slot] = item2->ID;
-
-			found = true;
+			auto *old_item = GetItem(found_slot);
+			if (old_item && old_item->item_id != equipment[found_slot]) old_item = nullptr;
+			if (equipment[found_slot] == 0 || old_item) {
+				if (old_item) old_item->equip_slot = EQ::invslot::SLOT_INVALID;
+				equipment[found_slot] = item2->ID;
+				found = true;
+			}
+			else found_slot = INVALID_INDEX;
 		}
 
 		uint32 equipment_material;
@@ -541,6 +541,7 @@ void NPC::AddLootDrop(
 		}
 
 		if (equipment_slot != UINT8_MAX) {
+			has_wear_change = found;
 			if (wear_change) {
 				p_wear_change_struct->wear_slot_id = equipment_slot;
 				p_wear_change_struct->material     = equipment_material;
@@ -554,6 +555,10 @@ void NPC::AddLootDrop(
 
 	if (found_slot != INVALID_INDEX) {
 		GetInv().PutItem(found_slot, *inst);
+	}
+	if (found) {
+		if (item2->ItemType == EQ::item::ItemTypeBow) SetBowEquipped(true);
+		if (item2->ItemType == EQ::item::ItemTypeArrow) SetArrowEquipped(true);
 	}
 
 	if (parse->HasQuestSub(GetNPCTypeID(), EVENT_LOOT_ADDED)) {
@@ -572,8 +577,11 @@ void NPC::AddLootDrop(
 		m_rolled_items.emplace_back(item->item_id);
 	}
 
-	if (wear_change && outapp) {
+	if (wear_change && outapp && has_wear_change) {
 		entity_list.QueueClients(this, outapp);
+		safe_delete(outapp);
+	}
+	else {
 		safe_delete(outapp);
 	}
 
@@ -743,26 +751,53 @@ LootItem *NPC::GetItem(int slot_id)
 void NPC::RemoveItem(uint32 item_id, uint16 quantity, uint16 slot)
 {
 	BumpStateGeneration(); // zone-state.md 8.2
+	BumpLiveLootGeneration();
 	LootItems::iterator cur, end;
 	cur = m_loot_items.begin();
 	end = m_loot_items.end();
 	for (; cur != end; ++cur) {
 		LootItem *item = *cur;
 		if (item->item_id == item_id && slot <= 0 && quantity <= 0) {
+			const auto equip_slot = item->equip_slot;
+			const bool equipped = equip_slot >= EQ::invslot::EQUIPMENT_BEGIN && equip_slot <= EQ::invslot::EQUIPMENT_END &&
+			                      equipment[equip_slot] == item->item_id;
+			if (equipped) {
+				equipment[equip_slot] = 0;
+				GetInv().DeleteItem(equip_slot);
+				const auto material = EQ::InventoryProfile::CalcMaterialFromSlot(equip_slot);
+				if (material != EQ::textures::materialInvalid) {
+					SendWearChange(material);
+					if (material == EQ::textures::armorChest) SendWearChange(EQ::textures::armorArms);
+				}
+			}
 			m_loot_items.erase(cur);
 			safe_delete(item);
+			RefreshLiveLootEquipment();
 			UpdateEquipmentLight();
 			if (UpdateActiveLight()) { SendAppearancePacket(AppearanceType::Light, GetActiveLightType()); }
 			return;
 		}
 		else if (item->item_id == item_id && item->equip_slot == slot && quantity >= 1) {
 			if (item->charges <= quantity) {
+				const auto equip_slot = item->equip_slot;
+				const bool equipped = equip_slot >= EQ::invslot::EQUIPMENT_BEGIN && equip_slot <= EQ::invslot::EQUIPMENT_END &&
+				                      equipment[equip_slot] == item->item_id;
+				if (equipped) {
+					equipment[equip_slot] = 0;
+					GetInv().DeleteItem(equip_slot);
+					const auto material = EQ::InventoryProfile::CalcMaterialFromSlot(equip_slot);
+					if (material != EQ::textures::materialInvalid) {
+						SendWearChange(material);
+						if (material == EQ::textures::armorChest) SendWearChange(EQ::textures::armorArms);
+					}
+				}
 				m_loot_items.erase(cur);
 				UpdateEquipmentLight();
 				if (UpdateActiveLight()) {
 					SendAppearancePacket(AppearanceType::Light, GetActiveLightType());
 				}
 				safe_delete(item);
+				RefreshLiveLootEquipment();
 			}
 			else {
 				item->charges -= quantity;
@@ -772,9 +807,233 @@ void NPC::RemoveItem(uint32 item_id, uint16 quantity, uint16 slot)
 	}
 }
 
+bool NPC::RemoveLiveLootItem(uint32 index, uint32 expected_item_id)
+{
+	if (index >= m_loot_items.size() || expected_item_id == 0) return false;
+	auto it = m_loot_items.begin();
+	std::advance(it, index);
+	auto *item = *it;
+	if (!item || item->item_id != expected_item_id) return false;
+
+	const auto equip_slot = item->equip_slot;
+	if (equip_slot >= EQ::invslot::EQUIPMENT_BEGIN && equip_slot <= EQ::invslot::EQUIPMENT_END &&
+	    equipment[equip_slot] == item->item_id) {
+		equipment[equip_slot] = 0;
+		GetInv().DeleteItem(equip_slot);
+		const auto material = EQ::InventoryProfile::CalcMaterialFromSlot(equip_slot);
+		if (material != EQ::textures::materialInvalid) {
+			SendWearChange(material);
+			if (material == EQ::textures::armorChest) SendWearChange(EQ::textures::armorArms);
+		}
+	}
+	m_loot_items.erase(it);
+	safe_delete(item);
+	BumpStateGeneration();
+	BumpLiveLootGeneration();
+	RefreshLiveLootEquipment();
+	return true;
+}
+
+bool NPC::AddLiveLootItem(uint32 item_id, uint16 charges, bool equip, const std::array<uint32, 6> &augments)
+{
+	const auto *item_data = database.GetItem(item_id);
+	if (!item_data) return false;
+	auto *instance = database.CreateItem(item_id, charges, augments[0], augments[1], augments[2],
+	                                     augments[3], augments[4], augments[5]);
+	if (!instance) return false;
+
+	int16 equip_slot = EQ::invslot::SLOT_INVALID;
+	LootItem *replaced = nullptr;
+	if (equip) {
+		if (item_data->NoPet) { safe_delete(instance); return false; }
+		int16 possible_upgrade = EQ::invslot::SLOT_INVALID;
+		for (int slot = EQ::invslot::EQUIPMENT_BEGIN; slot <= EQ::invslot::EQUIPMENT_END; ++slot) {
+			if (!(item_data->Slots & (1u << slot))) continue;
+			if (equipment[slot] == 0) { equip_slot = static_cast<int16>(slot); break; }
+			const auto *current_data = database.GetItem(equipment[slot]);
+			auto *current_loot = GetItem(slot);
+			if (!current_data || !current_loot || current_loot->item_id != equipment[slot] ||
+			    !(item_data->AC > current_data->AC || (item_data->AC == current_data->AC && item_data->HP > current_data->HP))) continue;
+			if (item_data->Slots == (1u << slot)) {
+				equip_slot = static_cast<int16>(slot);
+				break;
+			}
+			possible_upgrade = static_cast<int16>(slot);
+		}
+		if (equip_slot == EQ::invslot::SLOT_INVALID) equip_slot = possible_upgrade;
+		if (equip_slot == EQ::invslot::SLOT_INVALID) { safe_delete(instance); return false; }
+		if (equipment[equip_slot] != 0) {
+			replaced = GetItem(equip_slot);
+			if (!replaced || replaced->item_id != equipment[equip_slot]) { safe_delete(instance); return false; }
+		}
+	}
+
+	auto *loot_item = new LootItem{};
+	loot_item->item_id = item_id;
+	loot_item->charges = charges;
+	loot_item->equip_slot = equip_slot;
+	loot_item->lootslot = 0xFFFF;
+	loot_item->aug_1 = augments[0]; loot_item->aug_2 = augments[1]; loot_item->aug_3 = augments[2];
+	loot_item->aug_4 = augments[3]; loot_item->aug_5 = augments[4]; loot_item->aug_6 = augments[5];
+	if (replaced) replaced->equip_slot = EQ::invslot::SLOT_INVALID;
+	if (equip) {
+		equipment[equip_slot] = item_id;
+		GetInv().PutItem(equip_slot, *instance);
+	}
+	safe_delete(instance);
+	m_loot_items.push_back(loot_item);
+	BumpStateGeneration();
+	BumpLiveLootGeneration();
+	if (equip) {
+		const auto material = EQ::InventoryProfile::CalcMaterialFromSlot(equip_slot);
+		if (material != EQ::textures::materialInvalid) {
+			SendWearChange(material);
+			if (material == EQ::textures::armorChest) SendWearChange(EQ::textures::armorArms);
+		}
+	}
+	RefreshLiveLootEquipment();
+	return true;
+}
+
+bool NPC::UpdateLiveLootItem(uint32 index, uint32 expected_item_id, uint32 item_id, uint16 charges, bool equip,
+	                            const std::array<uint32, 6> &augments)
+{
+	if (index >= m_loot_items.size() || expected_item_id == 0 || item_id == 0) return false;
+	const auto *new_item = database.GetItem(item_id);
+	if (!new_item) return false;
+	auto it = m_loot_items.begin();
+	std::advance(it, index);
+	auto *loot_item = *it;
+	if (!loot_item || loot_item->item_id != expected_item_id) return false;
+
+	const auto old_equip_slot = loot_item->equip_slot;
+	const bool old_equipped = old_equip_slot >= EQ::invslot::EQUIPMENT_BEGIN && old_equip_slot <= EQ::invslot::EQUIPMENT_END &&
+	                          equipment[old_equip_slot] == loot_item->item_id;
+	int16 new_equip_slot = EQ::invslot::SLOT_INVALID;
+	if (equip) {
+		if (new_item->NoPet) return false;
+		if (old_equipped &&
+		    (new_item->Slots & (1u << old_equip_slot))) {
+			new_equip_slot = old_equip_slot;
+		}
+		else {
+			for (int slot = EQ::invslot::EQUIPMENT_BEGIN; slot <= EQ::invslot::EQUIPMENT_END; ++slot) {
+				if ((new_item->Slots & (1u << slot)) && equipment[slot] == 0) {
+					new_equip_slot = static_cast<int16>(slot);
+					break;
+				}
+			}
+		}
+		if (new_equip_slot == EQ::invslot::SLOT_INVALID) return false;
+	}
+
+	auto *instance = database.CreateItem(item_id, charges, augments[0], augments[1], augments[2],
+	                                     augments[3], augments[4], augments[5]);
+	if (!instance) return false;
+
+	if (old_equipped) {
+		equipment[old_equip_slot] = 0;
+		GetInv().DeleteItem(old_equip_slot);
+	}
+	if (equip) {
+		equipment[new_equip_slot] = item_id;
+		GetInv().PutItem(new_equip_slot, *instance);
+	}
+	safe_delete(instance);
+
+	loot_item->item_id = item_id;
+	loot_item->charges = charges;
+	loot_item->aug_1 = augments[0]; loot_item->aug_2 = augments[1]; loot_item->aug_3 = augments[2];
+	loot_item->aug_4 = augments[3]; loot_item->aug_5 = augments[4]; loot_item->aug_6 = augments[5];
+	loot_item->equip_slot = new_equip_slot;
+	if (expected_item_id != item_id) {
+		loot_item->attuned = false;
+		loot_item->custom_data.clear();
+		loot_item->ornamenticon = 0;
+		loot_item->ornamentidfile = 0;
+		loot_item->ornament_hero_model = 0;
+		loot_item->trivial_min_level = 0;
+		loot_item->trivial_max_level = 0;
+		loot_item->npc_min_level = 0;
+		loot_item->npc_max_level = 0;
+		loot_item->lootdrop_id = 0;
+	}
+	BumpStateGeneration();
+	BumpLiveLootGeneration();
+	if (old_equipped) {
+		const auto material = EQ::InventoryProfile::CalcMaterialFromSlot(old_equip_slot);
+		if (material != EQ::textures::materialInvalid) {
+			SendWearChange(material);
+			if (material == EQ::textures::armorChest) SendWearChange(EQ::textures::armorArms);
+		}
+	}
+	if (equip && new_equip_slot != old_equip_slot) {
+		const auto material = EQ::InventoryProfile::CalcMaterialFromSlot(new_equip_slot);
+		if (material != EQ::textures::materialInvalid) {
+			SendWearChange(material);
+			if (material == EQ::textures::armorChest) SendWearChange(EQ::textures::armorArms);
+		}
+	}
+	RefreshLiveLootEquipment();
+	return true;
+}
+
+void NPC::RefreshLiveLootEquipment()
+{
+	const uint32 primary_flag = static_cast<uint32>(PlayerState::PrimaryWeaponEquipped);
+	const uint32 secondary_flag = static_cast<uint32>(PlayerState::SecondaryWeaponEquipped);
+	const bool had_primary = (GetPlayerState() & primary_flag) != 0;
+	const bool had_secondary = (GetPlayerState() & secondary_flag) != 0;
+	CalcBonuses();
+	const auto *primary = database.GetItem(equipment[EQ::invslot::slotPrimary]);
+	const auto *secondary = database.GetItem(equipment[EQ::invslot::slotSecondary]);
+	const bool has_primary = primary && primary->Damage > 0;
+	const bool has_secondary = secondary && secondary->Damage > 0;
+	if (has_primary) AddPlayerState(primary_flag); else RemovePlayerState(primary_flag);
+	if (has_secondary) AddPlayerState(secondary_flag); else RemovePlayerState(secondary_flag);
+	if (had_primary != has_primary) {
+		if (has_primary) SendAddPlayerState(PlayerState::PrimaryWeaponEquipped);
+		else SendRemovePlayerState(PlayerState::PrimaryWeaponEquipped);
+	}
+	if (had_secondary != has_secondary) {
+		if (has_secondary) SendAddPlayerState(PlayerState::SecondaryWeaponEquipped);
+		else SendRemovePlayerState(PlayerState::SecondaryWeaponEquipped);
+	}
+	const auto *range = database.GetItem(equipment[EQ::invslot::slotRange]);
+	const auto *ammo = database.GetItem(equipment[EQ::invslot::slotAmmo]);
+	SetFacestab(has_primary && !RuleB(Combat, ClassicNPCBackstab));
+	SetTwoHanderEquipped(primary && primary->IsType2HWeapon());
+	SetBowEquipped(range && range->ItemType == EQ::item::ItemTypeBow);
+	SetArrowEquipped(ammo && ammo->ItemType == EQ::item::ItemTypeArrow);
+	UpdateEquipmentLight();
+	if (UpdateActiveLight()) SendAppearancePacket(AppearanceType::Light, GetActiveLightType());
+}
+
+void NPC::ClearLiveLootItems()
+{
+	std::array<bool, EQ::invslot::EQUIPMENT_COUNT> changed_material{};
+	for (int slot = EQ::invslot::EQUIPMENT_BEGIN; slot <= EQ::invslot::EQUIPMENT_END; ++slot) {
+		if (equipment[slot] == 0) continue;
+		equipment[slot] = 0;
+		GetInv().DeleteItem(slot);
+		const auto material = EQ::InventoryProfile::CalcMaterialFromSlot(slot);
+		if (material != EQ::textures::materialInvalid && material < changed_material.size()) changed_material[material] = true;
+	}
+	for (auto *item : m_loot_items) safe_delete(item);
+	m_loot_items.clear();
+	BumpStateGeneration();
+	BumpLiveLootGeneration();
+	RefreshLiveLootEquipment();
+	for (size_t material = 0; material < changed_material.size(); ++material) {
+		if (changed_material[material]) SendWearChange(static_cast<uint8>(material));
+	}
+	if (changed_material[EQ::textures::armorChest]) SendWearChange(EQ::textures::armorArms);
+}
+
 void NPC::CheckTrivialMinMaxLevelDrop(Mob *killer)
 {
 	BumpStateGeneration(); // zone-state.md 8.2
+	BumpLiveLootGeneration();
 	if (killer == nullptr || !killer->IsClient()) {
 		return;
 	}
@@ -815,20 +1074,7 @@ void NPC::CheckTrivialMinMaxLevelDrop(Mob *killer)
 
 void NPC::ClearLootItems()
 {
-	BumpStateGeneration(); // zone-state.md 8.2
-	LootItems::iterator cur, end;
-	cur = m_loot_items.begin();
-	end = m_loot_items.end();
-	for (; cur != end; ++cur) {
-		LootItem *item = *cur;
-		safe_delete(item);
-	}
-	m_loot_items.clear();
-
-	UpdateEquipmentLight();
-	if (UpdateActiveLight()) {
-		SendAppearancePacket(AppearanceType::Light, GetActiveLightType());
-	}
+	ClearLiveLootItems();
 }
 
 void NPC::QueryLoot(Client *to, bool is_pet_query)
@@ -981,6 +1227,7 @@ void NPC::AddLootCash(
 )
 {
 	BumpStateGeneration(); // zone-state.md 8.2
+	BumpLiveLootGeneration();
 	m_loot_copper   = in_copper >= 0 ? in_copper : 0;
 	m_loot_silver   = in_silver >= 0 ? in_silver : 0;
 	m_loot_gold     = in_gold >= 0 ? in_gold : 0;
@@ -990,6 +1237,7 @@ void NPC::AddLootCash(
 void NPC::RemoveLootCash()
 {
 	BumpStateGeneration(); // zone-state.md 8.2
+	BumpLiveLootGeneration();
 	m_loot_copper   = 0;
 	m_loot_silver   = 0;
 	m_loot_gold     = 0;

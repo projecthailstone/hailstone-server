@@ -23,9 +23,11 @@
 #include "world/world_control_link.h"
 #include "common/hailstone/resume_metrics.h"
 #include "common/hs_build_id.h"
+#include "common/hs_live_ops.h"
 #include "common/hs_world_handover.h"
 #include "common/rulesys.h"
 #include "common/servertalk.h"
+#include "common/server_reload_types.h"
 #include "common/timer.h"
 #include "world/dynamic_zone.h"
 #include "world/dynamic_zone_manager.h"
@@ -38,11 +40,11 @@
 #include "fmt/ranges.h"
 
 
+#include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <ctime>
 #include <cstring>
-
-#include <algorithm>
 #include <memory>
 #include <set>
 #include <vector>
@@ -65,10 +67,17 @@ bool                                 g_handover_began = false; // world.handover
 nlohmann::json                       g_handover_body;          // what they got, for a zone that connects meanwhile
 std::vector<std::unique_ptr<EQ::Timer>> g_handover_timers;
 hs::resume::ReportStore              g_resume_reports; // C5-8: the last resume.metrics per zone server, as received
+cl::ReloadBook                       g_reload_book;    // HS Control Rules reload receipts, memory-only
 
 uint64_t NowMs()
 {
 	return Timer::GetCurrentTime();
+}
+
+uint64_t ReloadNowMs()
+{
+	return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+		std::chrono::steady_clock::now().time_since_epoch()).count());
 }
 
 void Send(ZoneServer* zs, const json& body, uint32 request_id = 0)
@@ -294,6 +303,7 @@ json HelloBody(uint32 zone_server_id)
 	h.warm           = WorldWarm::Warm(); // W5-4b: this boot kept the cluster's state
 	h.zone_server_id = zone_server_id;
 	h.resume_metrics = true;              // C5-8: this world keeps the zones' resume.metrics reports
+	h.logs_reload_receipts = true;        // D5-8: this world accepts Logs reload receipts from new zone peers
 	return cl::HelloJson(h);
 }
 
@@ -365,9 +375,52 @@ void OnMessage(ZoneServer* zs, const ServerPacket* pack)
 		LogWarning("HsCluster: a message from zone server [{}] was dropped: {}", zs->GetID(), error);
 		return;
 	}
+	if (op == cl::op::kReloadResult) {
+		cl::ReloadResult result;
+		if (!cl::ParseReloadResult(body, WorldLeader::WorldEpoch(), zs->GetID(), result, error) ||
+		    result.type >= ServerReload::Type::Max) {
+			LogWarning("HsCluster: reload.result from zone server [{}] dropped: {}", zs->GetID(),
+				error.empty() ? "unsupported reload type" : error);
+			return;
+		}
+		bool accepted = false;
+		for (const auto generation : result.generations) {
+			accepted = g_reload_book.Report(result.world_epoch, zs->GetID(), result.type, generation, result.succeeded) || accepted;
+		}
+		if (accepted) {
+			const bool logs_reload = result.type == static_cast<uint32_t>(ServerReload::Type::Logs);
+			const char *outcome = result.succeeded ? (logs_reload ? "handler-completed" : "success") : "failure";
+			LogInfo("HsCluster: reload.result from zone server [{}] epoch [{}] type [{}] generations [{}] outcome [{}]",
+				zs->GetID(), result.world_epoch, ServerReload::GetName(static_cast<ServerReload::Type>(result.type)),
+				fmt::join(result.generations, ","), outcome);
+		} else {
+			LogDebug("HsCluster: reload.result from zone server [{}] did not match a pending HS Control reload", zs->GetID());
+		}
+		return;
+	}
 	if (op == "player.result") {
-		if (body.contains("serial") && body["serial"].is_number_unsigned() && body.contains("ok") && body["ok"].is_boolean())
-			WorldControlLink::PlayerResult(zs->GetID(), body["serial"].get<uint32>(), body["ok"].get<bool>());
+		if (body.is_object() && body.contains("world_epoch") && body["world_epoch"].is_number_unsigned() &&
+		    body["world_epoch"].get<uint64>() != 0 && body.contains("serial") && body["serial"].is_number_unsigned() &&
+		    body["serial"].get<uint64>() > 0 && body["serial"].get<uint64>() <= UINT32_MAX &&
+		    body.contains("ok") && body["ok"].is_boolean()) {
+			const auto message = body.contains("message") && body["message"].is_string()
+				? body["message"].get<std::string>() : std::string{};
+			const bool outcome_unknown = body.contains("outcome_unknown") && body["outcome_unknown"].is_boolean() &&
+				body["outcome_unknown"].get<bool>();
+			WorldControlLink::PlayerResult(zs->GetID(), body["world_epoch"].get<uint64>(),
+				static_cast<uint32>(body["serial"].get<uint64>()), body["ok"].get<bool>(), outcome_unknown, message);
+		}
+		return;
+	}
+	if (op == "player.inspect.result") {
+		if (body.is_object() && body.contains("world_epoch") && body["world_epoch"].is_number_unsigned() &&
+		    body["world_epoch"].get<uint64>() != 0 && body.contains("serial") && body["serial"].is_number_unsigned() &&
+		    body["serial"].get<uint64>() > 0 && body["serial"].get<uint64>() <= UINT32_MAX &&
+		    body.contains("result") && body["result"].is_object() &&
+		    body["result"].dump().size() <= hs::live::kPlayerInspectMaxBytes) {
+			WorldControlLink::PlayerInspectResult(zs->GetID(), body["world_epoch"].get<uint64>(),
+				static_cast<uint32>(body["serial"].get<uint64>()), body["result"]);
+		}
 		return;
 	}
 	if (op == hs::zone_routing::op::kZoneOwner) {
@@ -440,6 +493,7 @@ bool HoldWorldTime(ZoneServer* zs)
 
 void ZoneGone(uint32 zone_server_id)
 {
+	g_reload_book.Gone(zone_server_id);
 	g_wait.Gone(zone_server_id);
 	g_resyncs.erase(zone_server_id);
 	g_held_time.erase(zone_server_id);
@@ -449,6 +503,22 @@ void ZoneGone(uint32 zone_server_id)
 nlohmann::json ResumeMetricsJson()
 {
 	return g_resume_reports.Json(static_cast<int64>(std::time(nullptr)));
+}
+
+bool TrackReloadDispatch(uint64_t generation, uint32_t type, bool world_succeeded,
+	                     const std::vector<uint32_t>& reporting_peers, const std::vector<uint32_t>& untracked_peers)
+{
+	const bool tracked = g_reload_book.Begin(WorldLeader::WorldEpoch(), generation, type, world_succeeded,
+	                                         reporting_peers, untracked_peers, ReloadNowMs());
+	if (!tracked) {
+		LogWarning("HsCluster: reload generation [{}] could not be tracked", generation);
+	}
+	return tracked;
+}
+
+nlohmann::json ReloadStatusJson(uint64_t generation)
+{
+	return g_reload_book.StatusJson(generation, ReloadNowMs());
 }
 
 void Process()
@@ -528,7 +598,8 @@ const std::map<uint32, cl::ZoneResync>& Resyncs()
 bool ZoneTakes(uint32 zone_server_id, const std::string& op)
 {
 	const auto it = g_resyncs.find(zone_server_id);
-	return it != g_resyncs.end() && std::find(it->second.takes.begin(), it->second.takes.end(), op) != it->second.takes.end();
+	return it != g_resyncs.end() && it->second.world_epoch == WorldLeader::WorldEpoch() &&
+		std::find(it->second.takes.begin(), it->second.takes.end(), op) != it->second.takes.end();
 }
 
 } // namespace WorldCluster

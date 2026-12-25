@@ -25,6 +25,7 @@
 #include "common/net/servertalk_server_connection.h"
 #include "common/servertalk.h"
 #include "common/timer.h"
+#include "common/util/uuid.h"
 #include "common/zone_store.h"
 #include "world/clientlist.h"
 #include "world/world_cluster.h"
@@ -386,6 +387,7 @@ uint32 Boot(uint32 zone_id, uint32 instance_id, hh::StartReason reason, bool is_
 	s.is_static   = is_static;
 	s.reason      = reason;
 	s.admin       = admin;
+	s.boot_token  = EQ::Util::UUID::Generate().ToString();
 	const auto& b = g_hosts.StartBoot(*host, s, NowMs());
 	Send(b.conn, hh::ZoneStartJson(s), b.request_id);
 	LogInfo(

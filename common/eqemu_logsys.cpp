@@ -29,15 +29,20 @@
 #include "common/termcolor/rang.hpp"
 
 #include <ctime>
+#include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <iostream>
 #include <string>
+#include <string_view>
 #include <sys/stat.h>
 
 #ifdef _WINDOWS
 #include "common/platform/platform.h"
 #include <direct.h>
 #else
+#include <cerrno>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <thread>
 #include <unistd.h>
@@ -89,6 +94,20 @@ thread_local EQEmuLogSys::OriginationInfo EQEmuLogSys::origination_info{};
 EQEmuLogSys::EQEmuLogSys()
 {
 	m_on_log_gmsay_hook   = [](uint16 log_type, const char *func, const std::string &) {};
+	const auto* crash_id = std::getenv("HS_NODE_CRASH_ID");
+	const auto* crash_dir = std::getenv("HS_NODE_CRASH_DIR");
+	if (crash_id && crash_dir && std::strlen(crash_id) == 32 &&
+		std::string_view(crash_id).find_first_not_of("0123456789abcdef") == std::string_view::npos && *crash_dir) {
+		m_supervised_crash_id = crash_id;
+		m_supervised_crash_directory = crash_dir;
+	}
+#ifdef _WIN32
+	_putenv_s("HS_NODE_CRASH_ID", "");
+	_putenv_s("HS_NODE_CRASH_DIR", "");
+#else
+	unsetenv("HS_NODE_CRASH_ID");
+	unsetenv("HS_NODE_CRASH_DIR");
+#endif
 }
 
 void EQEmuLogSys::SetConsoleHandler(std::function<void(uint16 log_type, const std::string &)> f)
@@ -213,17 +232,43 @@ void EQEmuLogSys::ProcessLogWrite(
 	if (log_category == Logs::Crash) {
 		char time_stamp[80];
 		EQEmuLogSys::SetCurrentTimeStamp(time_stamp);
-		std::ofstream crash_log;
-		EQEmuLogSys::MakeDirectory("logs/crashes");
-		// named after the zone the crash is about (the crashing zone thread's key, or the zone the watchdog aborted
-		// for; common/hs_crash_record.h, slice H5-4c), else the process's file name
+		// hs-node supplies a random per-launch ID so HS Control can match a local report to one event even after PID
+		// reuse. Unsupervised legacy launches retain their historical filename.
+		std::string crash_log_path;
+		if (!m_supervised_crash_id.empty() && !m_supervised_crash_directory.empty()) {
+			std::error_code ec;
+			std::filesystem::create_directories(m_supervised_crash_directory, ec);
+			if (!ec) crash_log_path = StringFormat("%s/crash-%s.log",
+				m_supervised_crash_directory.c_str(), m_supervised_crash_id.c_str());
+		}
+		// Legacy name: the zone the crash is about, else the process's file name.
 		const std::string crash_zone = hs::crash::CrashZoneName();
-		crash_log.open(
-			StringFormat("logs/crashes/crash_%s_%i.log", crash_zone.empty() ? m_platform_file_name.c_str() : crash_zone.c_str(), getpid()),
-			std::ios_base::app | std::ios_base::out
-		);
+		if (crash_log_path.empty()) {
+			EQEmuLogSys::MakeDirectory("logs/crashes");
+			crash_log_path = StringFormat("logs/crashes/crash_%s_%i.log",
+				crash_zone.empty() ? m_platform_file_name.c_str() : crash_zone.c_str(), getpid());
+		}
+#ifdef _WINDOWS
+		std::ofstream crash_log;
+		crash_log.open(crash_log_path, std::ios_base::app | std::ios_base::out);
 		crash_log << time_stamp << " " << message << "\n";
 		crash_log.close();
+#else
+		const int fd = ::open(crash_log_path.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC | O_NOFOLLOW, 0600);
+		if (fd >= 0) {
+			struct stat info{};
+			if (::fstat(fd, &info) == 0 && S_ISREG(info.st_mode) && info.st_nlink == 1 && ::fchmod(fd, 0600) == 0) {
+				const std::string line = StringFormat("%s %s\n", time_stamp, message.c_str());
+				std::size_t written = 0;
+				while (written < line.size()) {
+					const auto n = ::write(fd, line.data() + written, line.size() - written);
+					if (n > 0) written += static_cast<std::size_t>(n);
+					else if (!(n < 0 && errno == EINTR)) break;
+				}
+			}
+			::close(fd);
+		}
+#endif
 	}
 
 	std::ofstream &out = t_thread_log && t_thread_log->is_open() ? *t_thread_log : process_log;

@@ -25,6 +25,7 @@
 #include "sodium.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <tuple>
 
 namespace hs::content::changes {
@@ -271,6 +272,15 @@ bool KeyValues(const TableInfo& t, const RowValues& given, RowValues& key, std::
 		}
 		if (!value || value->empty()) {
 			error = fmt::format("key column {} must not be empty", name);
+			return false;
+		}
+		// Deletes skip row validation. Keep every journal selection identical
+		// to the decimal type:id key emitted by the string feed.
+		if (t.name == "db_str" &&
+		    (value->find_first_not_of("0123456789") != std::string::npos ||
+		     (value->size() > 1 && value->front() == '0') ||
+		     value->size() > 10 || (value->size() == 10 && *value > "2147483647"))) {
+			error = fmt::format("db_str.{} needs a nonnegative decimal int32 key", name);
 			return false;
 		}
 		key[name] = value;
@@ -615,6 +625,21 @@ bool NamesNothing(const Reference& r, const std::optional<std::string>& v)
 	return !v || v->empty() || (r.zero_is_none && *v == "0");
 }
 
+std::vector<std::string> ReferenceValues(const Reference& r, const std::optional<std::string>& value)
+{
+	std::vector<std::string> out;
+	if (NamesNothing(r, value)) return out;
+	if (!r.list_separator) return {*value};
+	for (size_t start = 0;;) {
+		const size_t end = value->find(r.list_separator, start);
+		const auto token = value->substr(start, end == std::string::npos ? end : end - start);
+		if (!token.empty() && !(r.zero_is_none && token == "0")) out.push_back(token);
+		if (end == std::string::npos) break;
+		start = end + 1;
+	}
+	return out;
+}
+
 std::optional<std::string> ValueOf(const std::optional<std::string>& canonical, const std::string& column)
 {
 	RowValues row;
@@ -623,6 +648,31 @@ std::optional<std::string> ValueOf(const std::optional<std::string>& canonical, 
 	}
 	const auto it = row.find(column);
 	return it == row.end() ? std::nullopt : it->second;
+}
+
+std::string JoinList(const std::vector<std::string>& items)
+{
+	std::string out;
+	for (const auto& item : items) {
+		if (!out.empty()) {
+			out += ", ";
+		}
+		out += item;
+	}
+	return out;
+}
+
+std::string PairsText(const std::vector<std::string>& columns, const std::vector<std::string>& values)
+{
+	std::string out;
+	const size_t n = std::min(columns.size(), values.size());
+	for (size_t i = 0; i < n; ++i) {
+		if (!out.empty()) {
+			out += ", ";
+		}
+		out += fmt::format("{} = {}", columns[i], values[i]);
+	}
+	return out;
 }
 
 } // namespace
@@ -643,24 +693,71 @@ std::vector<RefCheck> ReferencesOf(const std::vector<RowChange>& rows)
 			ParseCanonical(*c.base_row, before);
 		}
 		for (const auto& r : t->refs) {
+			if (r.IsComposite()) {
+				if (r.columns.empty() || r.columns.size() != r.targets.size() || r.list_separator) {
+					continue;
+				}
+				const auto* target = FindTable(r.table);
+				if (!target || !target->loaded) {
+					continue; // a table this database lacks: nothing to check against
+				}
+				std::vector<std::string> values;
+				values.reserve(r.columns.size());
+				size_t present   = 0;
+				bool   unchanged = c.op == Op::Update;
+				for (const auto& col : r.columns) {
+					const auto it = row.find(col);
+					const std::optional<std::string> val = it == row.end() ? std::nullopt : it->second;
+					const auto b = before.find(col);
+					if (unchanged && (b == before.end() || b->second != val)) {
+						unchanged = false;
+					}
+					if (!NamesNothing(r, val)) {
+						++present;
+						values.push_back(*val);
+					}
+				}
+				if (present == 0) {
+					continue;
+				}
+				RefCheck k;
+				k.table        = r.table;
+				k.columns      = r.targets;
+				k.from_table   = c.table;
+				k.from_columns = r.columns;
+				k.from_key     = c.key;
+				k.unchanged    = unchanged;
+				if (present != r.columns.size()) {
+					k.partial = true;
+				}
+				else {
+					k.values = std::move(values);
+				}
+				out.push_back(std::move(k));
+				continue;
+			}
 			const auto it = row.find(r.column);
-			if (it == row.end() || NamesNothing(r, it->second)) {
+			if (it == row.end()) {
 				continue;
 			}
 			const auto* target = FindTable(r.table);
 			if (!target || !target->loaded) {
 				continue; // a table this database lacks: nothing to check against
 			}
-			RefCheck k;
-			k.table       = r.table;
-			k.column      = r.target;
-			k.value       = *it->second;
-			k.from_table  = c.table;
-			k.from_column = r.column;
-			k.from_key    = c.key;
-			const auto b  = before.find(r.column);
-			k.unchanged   = c.op == Op::Update && b != before.end() && b->second == it->second;
-			out.push_back(std::move(k));
+			const auto values = ReferenceValues(r, it->second);
+			const auto b = before.find(r.column);
+			const bool unchanged = c.op == Op::Update && b != before.end() && b->second == it->second;
+			for (const auto& value : values) {
+				RefCheck k;
+				k.table = r.table;
+				k.column = r.target;
+				k.value = value;
+				k.from_table = c.table;
+				k.from_column = r.column;
+				k.from_key = c.key;
+				k.unchanged = unchanged;
+				out.push_back(std::move(k));
+			}
 		}
 	}
 	return out;
@@ -681,6 +778,42 @@ std::vector<RefCheck> OrphansOf(const std::vector<RowChange>& rows)
 				if (r.table != c.table) {
 					continue;
 				}
+				if (r.IsComposite()) {
+					if (r.columns.empty() || r.columns.size() != r.targets.size() || r.list_separator) {
+						continue;
+					}
+					RowValues before;
+					const bool parsed = c.base_row && ParseCanonical(*c.base_row, before);
+					std::vector<std::string> values;
+					values.reserve(r.targets.size());
+					size_t present = 0;
+					for (const auto& tgt : r.targets) {
+						const auto it = parsed ? before.find(tgt) : before.end();
+						const std::optional<std::string> val = it == before.end() ? std::nullopt : it->second;
+						if (!NamesNothing(r, val)) {
+							++present;
+							values.push_back(*val);
+						}
+					}
+					if (present == 0) {
+						continue;
+					}
+					RefCheck k;
+					k.table        = d->name;
+					k.columns      = r.columns;
+					k.from_table   = c.table;
+					k.from_columns = r.targets;
+					k.from_key     = c.key;
+					k.orphan       = true;
+					if (present != r.targets.size()) {
+						k.partial = true;
+					}
+					else {
+						k.values = std::move(values);
+					}
+					out.push_back(std::move(k));
+					continue;
+				}
 				const auto v = ValueOf(c.base_row, r.target);
 				if (NamesNothing(r, v)) {
 					continue;
@@ -693,6 +826,7 @@ std::vector<RefCheck> OrphansOf(const std::vector<RowChange>& rows)
 				k.from_column = r.target;
 				k.from_key    = c.key;
 				k.orphan      = true;
+				k.list_separator = r.list_separator;
 				out.push_back(std::move(k));
 			}
 		}
@@ -700,17 +834,46 @@ std::vector<RefCheck> OrphansOf(const std::vector<RowChange>& rows)
 	return out;
 }
 
-RefResult CheckReferences(const std::vector<RowChange>& rows, const CountRows& count)
+RefResult CheckReferences(const std::vector<RowChange>& rows, const CountRows& count,
+	const CountCompositeRows& count_composite)
 {
 	RefResult out;
 	// a target a new or changed value names is checked once (its error is the same); an unchanged value's check
 	// always runs (its warning names its row), and never stands in for a changed one's
 	std::set<std::tuple<std::string, std::string, std::string>> seen;
+	std::set<std::tuple<std::string, std::vector<std::string>, std::vector<std::string>>> seen_composite;
 	for (const auto& k : ReferencesOf(rows)) {
+		if (k.IsComposite()) {
+			if (k.partial) {
+				out.errors.push_back(fmt::format(
+					"{} {}: ({}) is a partial reference to {} ({})",
+					k.from_table, k.from_key, JoinList(k.from_columns), k.table, JoinList(k.columns)
+				));
+				continue;
+			}
+			if (!k.unchanged && !seen_composite.insert({k.table, k.columns, k.values}).second) {
+				continue;
+			}
+			const auto n = count_composite ? count_composite(k.table, k.columns, k.values) : std::nullopt;
+			if (!n) {
+				out.ok = false;
+				out.errors.push_back(fmt::format("{} ({}) could not be read", k.table, JoinList(k.columns)));
+				continue;
+			}
+			if (*n == 0) {
+				const auto text = fmt::format(
+					"{} {}: ({}) ({}) names {} ({}) ({}), which does not exist",
+					k.from_table, k.from_key, JoinList(k.from_columns), JoinList(k.values),
+					k.table, JoinList(k.columns), JoinList(k.values)
+				);
+				(k.unchanged ? out.warnings : out.errors).push_back(k.unchanged ? text + " (it did before this change too)" : text);
+			}
+			continue;
+		}
 		if (!k.unchanged && !seen.insert({k.table, k.column, k.value}).second) {
 			continue;
 		}
-		const auto n = count(k.table, k.column, k.value);
+		const auto n = count ? count(k.table, k.column, k.value, k.list_separator) : std::nullopt;
 		if (!n) {
 			out.ok = false;
 			out.errors.push_back(fmt::format("{}.{} could not be read", k.table, k.column));
@@ -725,7 +888,30 @@ RefResult CheckReferences(const std::vector<RowChange>& rows, const CountRows& c
 		}
 	}
 	for (const auto& k : OrphansOf(rows)) {
-		const auto n = count(k.table, k.column, k.value);
+		if (k.IsComposite()) {
+			if (k.partial) {
+				out.errors.push_back(fmt::format(
+					"{} {} is deleted, but ({}) is incomplete for checking {} ({})",
+					k.from_table, k.from_key, JoinList(k.from_columns), k.table, JoinList(k.columns)
+				));
+				continue;
+			}
+			const auto n = count_composite ? count_composite(k.table, k.columns, k.values) : std::nullopt;
+			if (!n) {
+				out.ok = false;
+				out.errors.push_back(fmt::format("{} ({}) could not be read", k.table, JoinList(k.columns)));
+				continue;
+			}
+			if (*n > 0) {
+				out.errors.push_back(fmt::format(
+					"{} {} is deleted, but {}{} {} row{} still name{} it ({}): delete or change them in this change set too",
+					k.from_table, k.from_key, *n >= 1000 ? "at least " : "", *n, k.table, *n == 1 ? "" : "s",
+					*n == 1 ? "s" : "", PairsText(k.columns, k.values)
+				));
+			}
+			continue;
+		}
+		const auto n = count ? count(k.table, k.column, k.value, k.list_separator) : std::nullopt;
 		if (!n) {
 			out.ok = false;
 			out.errors.push_back(fmt::format("{}.{} could not be read", k.table, k.column));
@@ -742,12 +928,116 @@ RefResult CheckReferences(const std::vector<RowChange>& rows, const CountRows& c
 	return out;
 }
 
-std::string CountSql(const std::string& table, const std::string& column, const std::string& value, const Escape& esc)
+RefResult CheckReferences(const std::vector<RowChange>& rows, const CountRows& count)
 {
+	return CheckReferences(rows, count, {});
+}
+
+std::string ReferencePredicateSql(const std::string& column, const std::string& value, const Escape& esc,
+	char list_separator)
+{
+	if (list_separator) {
+		const std::string sep(1, list_separator);
+		return fmt::format(
+			"FIND_IN_SET('{}', REPLACE(COALESCE({},''),'{}',',')) > 0", esc(value), Quoted(column), esc(sep));
+	}
+	return fmt::format("{} = '{}'", Quoted(column), esc(value));
+}
+
+std::string ReferencePredicateSql(const std::vector<std::string>& columns, const std::vector<std::string>& values,
+	const Escape& esc)
+{
+	if (columns.empty() || columns.size() != values.size()) {
+		return {};
+	}
+	std::string out;
+	for (size_t i = 0; i < columns.size(); ++i) {
+		if (columns[i].empty()) {
+			return {};
+		}
+		if (!out.empty()) {
+			out += " AND ";
+		}
+		out += fmt::format("{} = '{}'", Quoted(columns[i]), esc(values[i]));
+	}
+	return out;
+}
+
+std::string CountSql(const std::string& table, const std::string& column, const std::string& value, const Escape& esc,
+	char list_separator)
+{
+	return fmt::format("SELECT COUNT(*) FROM (SELECT 1 FROM {} WHERE {} LIMIT 1000) AS matched", Quoted(table),
+		ReferencePredicateSql(column, value, esc, list_separator));
+}
+
+std::string CountSql(const std::string& table, const std::vector<std::string>& columns,
+	const std::vector<std::string>& values, const Escape& esc)
+{
+	if (table.empty()) {
+		return {};
+	}
+	const auto predicate = ReferencePredicateSql(columns, values, esc);
+	if (predicate.empty()) {
+		return {};
+	}
+	return fmt::format("SELECT COUNT(*) FROM (SELECT 1 FROM {} WHERE {} LIMIT 1000) AS matched", Quoted(table),
+		predicate);
+}
+
+std::string GridSpawnCountSql(const std::string& zoneid, const std::string& grid_id, const Escape& esc)
+{
+	if (zoneid.empty() || grid_id.empty()) {
+		return {};
+	}
 	return fmt::format(
-		"SELECT COUNT(*) FROM (SELECT 1 FROM {} WHERE {} = '{}' LIMIT 1000) AS matched", Quoted(table), Quoted(column),
-		esc(value)
+		"SELECT COUNT(*) FROM (SELECT 1 FROM `spawn2` s WHERE s.`pathgrid` = '{}' AND EXISTS "
+		"(SELECT 1 FROM `zone` z WHERE z.`zoneidnumber` = '{}' AND LOWER(z.`short_name`) = LOWER(s.`zone`)) LIMIT 1000) AS matched",
+		esc(grid_id), esc(zoneid)
 	);
+}
+
+RefResult CheckGridSpawns(DBcore& db, const std::vector<RowChange>& rows)
+{
+	RefResult out;
+	const auto* spawn2 = FindTable("spawn2");
+	const auto* zone   = FindTable("zone");
+	if (!spawn2 || !spawn2->loaded || !zone || !zone->loaded ||
+	    !spawn2->Column("pathgrid") || !spawn2->Column("zone") ||
+	    !zone->Column("zoneidnumber") || !zone->Column("short_name")) {
+		return out;
+	}
+	const Escape esc = [&db](const std::string& s) { return db.Escape(s); };
+	for (const auto& c : rows) {
+		if (c.table != "grid" || c.op != Op::Delete) {
+			continue;
+		}
+		const auto zoneid  = ValueOf(c.base_row, "zoneid");
+		const auto grid_id = ValueOf(c.base_row, "id");
+		if (!zoneid || zoneid->empty() || !grid_id || grid_id->empty()) {
+			out.errors.push_back(fmt::format(
+				"grid {} is deleted, but (zoneid, id) is incomplete for checking spawn2.pathgrid", c.key
+			));
+			continue;
+		}
+		if (*grid_id == "0") {
+			continue;
+		}
+		const auto sql = GridSpawnCountSql(*zoneid, *grid_id, esc);
+		auto r = db.QueryDatabase(sql, false);
+		if (!r.Success() || !r.RowCount() || !r.begin()[0]) {
+			out.ok = false;
+			out.errors.emplace_back("spawn2.pathgrid could not be read");
+			continue;
+		}
+		const uint64_t n = std::strtoull(r.begin()[0], nullptr, 10);
+		if (n > 0) {
+			out.errors.push_back(fmt::format(
+				"grid {} is deleted, but {}{} spawn2 row{} still use{} it (zoneid = {}, pathgrid = {}): delete or change them in this change set too",
+				c.key, n >= 1000 ? "at least " : "", n, n == 1 ? "" : "s", n == 1 ? "s" : "", *zoneid, *grid_id
+			));
+		}
+	}
+	return out;
 }
 
 std::vector<const RowChange*> WriteOrder(const std::vector<RowChange>& rows)
@@ -960,7 +1250,7 @@ namespace {
 std::optional<uint32_t> IdIn(const std::optional<std::string>& canonical, const std::string& column)
 {
 	const auto v = ValueOf(canonical, column);
-	if (!v || v->empty() || v->size() > 10 || v->find_first_not_of("0123456789") != std::string::npos) {
+	if (!v || v->empty() || v->size() > 19 || v->find_first_not_of("0123456789") != std::string::npos) {
 		return std::nullopt;
 	}
 	const auto n = std::stoull(*v);
@@ -981,6 +1271,29 @@ void IdsOf(const RowChange& c, const std::string& column, std::set<uint32_t>& ou
 }
 
 } // namespace
+
+std::set<uint32_t> RecipeIdsOf(const std::vector<RowChange>& rows)
+{
+	std::set<uint32_t> out;
+	for (const auto& c : rows) {
+		if (c.table == "tradeskill_recipe") {
+			IdsOf(c, "id", out);
+		} else if (c.table == "tradeskill_recipe_entries") {
+			IdsOf(c, "recipe_id", out);
+		}
+	}
+	return out;
+}
+
+std::string RecipeProblem(bool enabled, bool quest, uint64_t containers, uint64_t components, uint64_t products)
+{
+	// SendTradeskillDetails carries ten component slots. GetTradeRecipe allows quest-only results.
+	if (!enabled) return {};
+	if (!containers) return "add a container";
+	if (!components || components > 10) return "use 1 to 10 components in total";
+	if (!quest && !products) return "add a success product or mark the recipe as a quest";
+	return {};
+}
 
 std::set<uint32_t> TintIdsOf(const std::vector<RowChange>& rows)
 {
@@ -1050,6 +1363,8 @@ protocol::Published EffectsOf(const std::vector<RowChange>& rows, const EffectOp
 		case Live::SpawnGroups:
 		case Live::Spawn2:
 		case Live::Feed:
+		case Live::ZoneBoot:
+		case Live::OnDemand:
 		case Live::Document:
 			break;
 		}
@@ -1126,15 +1441,34 @@ void JournalKeysOfRow(const TableInfo& t, const RowChange& c, std::set<std::pair
 	if (!t.journal_domain) {
 		return;
 	}
-	std::string text;
-	for (const auto& k : t.journal_key.empty() ? t.key : t.journal_key) {
-		const auto it = key.find(k);
-		if (it == key.end() || !it->second) {
-			return;
+	const auto& columns = t.journal_key.empty() ? t.key : t.journal_key;
+	const auto add = [&](const RowValues& image) {
+		std::string text;
+		for (const auto& column : columns) {
+			const std::optional<std::string>* value = nullptr;
+			if (const auto it = image.find(column); it != image.end()) value = &it->second;
+			else if (const auto it = key.find(column); it != key.end()) value = &it->second;
+			if (!value || !*value) return;
+			text += (text.empty() ? "" : ":") + **value;
 		}
-		text += (text.empty() ? "" : ":") + *it->second;
+		out.insert({t.journal_domain, std::move(text)});
+	};
+	bool image = false;
+	if (c.base_row) {
+		RowValues before;
+		if (ParseCanonical(*c.base_row, before)) {
+			add(before);
+			image = true;
+		}
 	}
-	out.insert({t.journal_domain, std::move(text)});
+	if (c.new_row) {
+		RowValues after;
+		if (ParseCanonical(*c.new_row, after)) {
+			add(after);
+			image = true;
+		}
+	}
+	if (!image) add(key);
 }
 
 } // namespace

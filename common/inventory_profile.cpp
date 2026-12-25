@@ -666,7 +666,7 @@ uint32 EQ::InventoryProfile::CountItemEquippedByID(uint32 item_id)
 
 //This function has a flaw in that it only returns the last stack that it looked at
 //when quantity is greater than 1 and not all of quantity can be found in 1 stack.
-int16 EQ::InventoryProfile::HasItem(uint32 item_id, uint8 quantity, uint8 where)
+int16 EQ::InventoryProfile::HasItem(uint32 item_id, uint8 quantity, uint8 where, int16 excluded_slot)
 {
 	int16 slot_id = INVALID_INDEX;
 
@@ -675,35 +675,35 @@ int16 EQ::InventoryProfile::HasItem(uint32 item_id, uint8 quantity, uint8 where)
 
 	// Check each inventory bucket
 	if (where & invWhereWorn) {
-		slot_id = _HasItem(m_worn, item_id, quantity);
+		slot_id = _HasItem(m_worn, item_id, quantity, excluded_slot);
 		if (slot_id != INVALID_INDEX) {
 			return slot_id;
 		}
 	}
 
 	if (where & invWherePersonal) {
-		slot_id = _HasItem(m_inv, item_id, quantity);
+		slot_id = _HasItem(m_inv, item_id, quantity, excluded_slot);
 		if (slot_id != INVALID_INDEX) {
 			return slot_id;
 		}
 	}
 
 	if (where & invWhereBank) {
-		slot_id = _HasItem(m_bank, item_id, quantity);
+		slot_id = _HasItem(m_bank, item_id, quantity, excluded_slot);
 		if (slot_id != INVALID_INDEX) {
 			return slot_id;
 		}
 	}
 
 	if (where & invWhereSharedBank) {
-		slot_id = _HasItem(m_shbank, item_id, quantity);
+		slot_id = _HasItem(m_shbank, item_id, quantity, excluded_slot);
 		if (slot_id != INVALID_INDEX) {
 			return slot_id;
 		}
 	}
 
 	if (where & invWhereTrading) {
-		slot_id = _HasItem(m_trade, item_id, quantity);
+		slot_id = _HasItem(m_trade, item_id, quantity, excluded_slot);
 		if (slot_id != INVALID_INDEX) {
 			return slot_id;
 		}
@@ -712,7 +712,7 @@ int16 EQ::InventoryProfile::HasItem(uint32 item_id, uint8 quantity, uint8 where)
 	// Behavioral change - Limbo is no longer checked due to improper handling of return value
 	if (where & invWhereCursor) {
 		// Check cursor queue
-		slot_id = _HasItem(m_cursor, item_id, quantity);
+		slot_id = _HasItem(m_cursor, item_id, quantity, excluded_slot);
 		if (slot_id != INVALID_INDEX) {
 			return slot_id;
 		}
@@ -774,41 +774,41 @@ int16 EQ::InventoryProfile::HasItemByUse(uint8 use, uint8 quantity, uint8 where)
 	return slot_id;
 }
 
-int16 EQ::InventoryProfile::HasItemByLoreGroup(uint32 loregroup, uint8 where)
+int16 EQ::InventoryProfile::HasItemByLoreGroup(uint32 loregroup, uint8 where, int16 excluded_slot)
 {
 	int16 slot_id = INVALID_INDEX;
 
 	// Check each inventory bucket
 	if (where & invWhereWorn) {
-		slot_id = _HasItemByLoreGroup(m_worn, loregroup);
+		slot_id = _HasItemByLoreGroup(m_worn, loregroup, excluded_slot);
 		if (slot_id != INVALID_INDEX) {
 			return slot_id;
 		}
 	}
 
 	if (where & invWherePersonal) {
-		slot_id = _HasItemByLoreGroup(m_inv, loregroup);
+		slot_id = _HasItemByLoreGroup(m_inv, loregroup, excluded_slot);
 		if (slot_id != INVALID_INDEX) {
 			return slot_id;
 		}
 	}
 
 	if (where & invWhereBank) {
-		slot_id = _HasItemByLoreGroup(m_bank, loregroup);
+		slot_id = _HasItemByLoreGroup(m_bank, loregroup, excluded_slot);
 		if (slot_id != INVALID_INDEX) {
 			return slot_id;
 		}
 	}
 
 	if (where & invWhereSharedBank) {
-		slot_id = _HasItemByLoreGroup(m_shbank, loregroup);
+		slot_id = _HasItemByLoreGroup(m_shbank, loregroup, excluded_slot);
 		if (slot_id != INVALID_INDEX) {
 			return slot_id;
 		}
 	}
 
 	if (where & invWhereTrading) {
-		slot_id = _HasItemByLoreGroup(m_trade, loregroup);
+		slot_id = _HasItemByLoreGroup(m_trade, loregroup, excluded_slot);
 		if (slot_id != INVALID_INDEX) {
 			return slot_id;
 		}
@@ -817,7 +817,7 @@ int16 EQ::InventoryProfile::HasItemByLoreGroup(uint32 loregroup, uint8 where)
 	// Behavioral change - Limbo is no longer checked due to improper handling of return value
 	if (where & invWhereCursor) {
 		// Check cursor queue
-		slot_id = _HasItemByLoreGroup(m_cursor, loregroup);
+		slot_id = _HasItemByLoreGroup(m_cursor, loregroup, excluded_slot);
 		if (slot_id != INVALID_INDEX) {
 			return slot_id;
 		}
@@ -1480,11 +1480,12 @@ int16 EQ::InventoryProfile::_PutItem(int16 slot_id, ItemInstance* inst)
 }
 
 // Internal Method: Checks an inventory bucket for a particular item
-int16 EQ::InventoryProfile::_HasItem(std::map<int16, ItemInstance*>& bucket, uint32 item_id, uint8 quantity)
+int16 EQ::InventoryProfile::_HasItem(std::map<int16, ItemInstance*>& bucket, uint32 item_id, uint8 quantity, int16 excluded_slot)
 {
 	uint32 quantity_found = 0;
 
 	for (auto iter = bucket.begin(); iter != bucket.end(); ++iter) {
+		if (iter->first == excluded_slot) continue;
 		if (EQ::ValueWithin(iter->first, EQ::invslot::POSSESSIONS_BEGIN, EQ::invslot::POSSESSIONS_END)) {
 			if ((((uint64) 1 << iter->first) & m_lookup->PossessionsBitmask) == 0) {
 				continue;
@@ -1518,6 +1519,7 @@ int16 EQ::InventoryProfile::_HasItem(std::map<int16, ItemInstance*>& bucket, uin
 		}
 
 		for (auto bag_iter = inst->_cbegin(); bag_iter != inst->_cend(); ++bag_iter) {
+			if (excluded_slot != invslot::SLOT_INVALID && CalcSlotId(iter->first, bag_iter->first) == excluded_slot) continue;
 			EQ::ItemInstance* bag_inst = bag_iter->second;
 			if (!bag_inst) {
 				continue;
@@ -1542,7 +1544,7 @@ int16 EQ::InventoryProfile::_HasItem(std::map<int16, ItemInstance*>& bucket, uin
 }
 
 // Internal Method: Checks an inventory queue type bucket for a particular item
-int16 EQ::InventoryProfile::_HasItem(ItemInstQueue& iqueue, uint32 item_id, uint8 quantity)
+int16 EQ::InventoryProfile::_HasItem(ItemInstQueue& iqueue, uint32 item_id, uint8 quantity, int16 excluded_slot)
 {
 	// The downfall of this (these) queue procedure is that callers presume that when an item is
 	// found, it is presented as being available on the cursor. In cases of a parity check, this
@@ -1551,6 +1553,7 @@ int16 EQ::InventoryProfile::_HasItem(ItemInstQueue& iqueue, uint32 item_id, uint
 	// of this query
 
 	uint32 quantity_found = 0;
+	if (excluded_slot == invslot::slotCursor) return INVALID_INDEX;
 
 	for (auto iter = iqueue.cbegin(); iter != iqueue.cend(); ++iter) {
 		EQ::ItemInstance* inst = *iter;
@@ -1576,6 +1579,7 @@ int16 EQ::InventoryProfile::_HasItem(ItemInstQueue& iqueue, uint32 item_id, uint
 		}
 
 		for (auto bag_iter = inst->_cbegin(); bag_iter != inst->_cend(); ++bag_iter) {
+			if (excluded_slot != invslot::SLOT_INVALID && CalcSlotId(invslot::slotCursor, bag_iter->first) == excluded_slot) continue;
 			EQ::ItemInstance* bag_inst = bag_iter->second;
 			if (!bag_inst) {
 				continue;
@@ -1695,9 +1699,10 @@ int16 EQ::InventoryProfile::_HasItemByUse(ItemInstQueue& iqueue, uint8 use, uint
 	return INVALID_INDEX;
 }
 
-int16 EQ::InventoryProfile::_HasItemByLoreGroup(std::map<int16, ItemInstance*>& bucket, uint32 loregroup)
+int16 EQ::InventoryProfile::_HasItemByLoreGroup(std::map<int16, ItemInstance*>& bucket, uint32 loregroup, int16 excluded_slot)
 {
 	for (auto iter = bucket.begin(); iter != bucket.end(); ++iter) {
+		if (iter->first == excluded_slot) continue;
 		if (EQ::ValueWithin(iter->first, EQ::invslot::POSSESSIONS_BEGIN, EQ::invslot::POSSESSIONS_END)) {
 			if ((((uint64) 1 << iter->first) & m_lookup->PossessionsBitmask) == 0) {
 				continue;
@@ -1731,6 +1736,7 @@ int16 EQ::InventoryProfile::_HasItemByLoreGroup(std::map<int16, ItemInstance*>& 
 		}
 
 		for (auto bag_iter = inst->_cbegin(); bag_iter != inst->_cend(); ++bag_iter) {
+			if (excluded_slot != invslot::SLOT_INVALID && CalcSlotId(iter->first, bag_iter->first) == excluded_slot) continue;
 			EQ::ItemInstance* bag_inst = bag_iter->second;
 			if (!bag_inst) {
 				continue;
@@ -1757,8 +1763,9 @@ int16 EQ::InventoryProfile::_HasItemByLoreGroup(std::map<int16, ItemInstance*>& 
 }
 
 // Internal Method: Checks an inventory queue type bucket for a particular item
-int16 EQ::InventoryProfile::_HasItemByLoreGroup(ItemInstQueue& iqueue, uint32 loregroup)
+int16 EQ::InventoryProfile::_HasItemByLoreGroup(ItemInstQueue& iqueue, uint32 loregroup, int16 excluded_slot)
 {
+	if (excluded_slot == invslot::slotCursor) return invslot::SLOT_INVALID;
 	for (auto iter = iqueue.cbegin(); iter != iqueue.cend(); ++iter) {
 		EQ::ItemInstance* inst = *iter;
 		if (!inst) {
@@ -1785,6 +1792,7 @@ int16 EQ::InventoryProfile::_HasItemByLoreGroup(ItemInstQueue& iqueue, uint32 lo
 		}
 
 		for (auto bag_iter = inst->_cbegin(); bag_iter != inst->_cend(); ++bag_iter) {
+			if (excluded_slot != invslot::SLOT_INVALID && CalcSlotId(invslot::slotCursor, bag_iter->first) == excluded_slot) continue;
 			EQ::ItemInstance* bag_inst = bag_iter->second;
 			if (!bag_inst) {
 				continue;

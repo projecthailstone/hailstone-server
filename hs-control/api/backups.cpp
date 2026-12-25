@@ -29,11 +29,14 @@
 
 #include "hs-control/api/common.h"
 #include "hs-control/backups.h"
+#include "hs-control/backup_export.h"
 
 #include "common/eqemu_logsys.h"
 #include "common/hs_audit.h"
 
 #include <ctime>
+#include <charconv>
+#include <optional>
 
 namespace hs::control::api {
 
@@ -69,15 +72,128 @@ void AuditRun(Services& s, hs::audit::Entry e, const std::string& result, const 
 	});
 }
 
+void AuditExport(Services& s, const Request& req, const std::string& result, const std::string& message)
+{
+	hs::audit::Entry e;
+	e.source = req.caller->AuditSource();
+	e.admin_id = req.caller->admin_id;
+	e.admin_name = req.caller->name;
+	e.role = auth::RoleName(req.caller->role);
+	e.request_id = req.request_id;
+	e.action = "backup.export";
+	e.target_type = "database_export";
+	e.target_key = "backup artifact";
+	e.result = result;
+	e.message = message;
+	s.workers.Run([e = std::move(e)](WorkerContext& ctx) {
+		if (!ctx.connected || !ctx.store || !ctx.store->WriteAudit(e)) {
+			LogError("Audit row [{}] by [{}] not written", e.action, e.admin_name);
+		}
+	});
+}
+
 bool Digits(const std::string& v, size_t max)
 {
 	return !v.empty() && v.size() <= max && v.find_first_not_of("0123456789") == std::string::npos;
+}
+
+std::optional<uint64_t> UnsignedId(const std::string& value)
+{
+	uint64_t parsed = 0;
+	const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), parsed);
+	if (value.empty() || error != std::errc{} || end != value.data() + value.size()) return std::nullopt;
+	return parsed;
 }
 
 } // namespace
 
 void RegisterBackups(http::Router& router, Services& s)
 {
+	router.AddSession("POST", "backups/export", auth::kBackupsRun, [&s](Request& req, Reply reply) {
+		if (!s.backup_export || !req.caller) {
+			reply(Response::Error(503, "unavailable", "database export is unavailable"));
+			return;
+		}
+		auto body = BodyObject(req, reply);
+		if (!body) return;
+		hs::control::BackupExportRequest export_request;
+		auto source = StringField(*body, "source", "database");
+		if (!source || (*source != "database" && *source != "quests" && *source != "maps")) {
+			reply(Response::Error(400, "invalid", "source is database, quests or maps"));
+			return;
+		}
+		export_request.source = *source;
+		auto flag = [&](const char* key, bool& value) {
+			if (!body->contains(key)) return true;
+			if (!(*body)[key].is_boolean()) return false;
+			value = (*body)[key].get<bool>();
+			return true;
+		};
+		if (!flag("all_tables", export_request.all_tables) || !flag("content", export_request.content) ||
+		    !flag("player", export_request.player) || !flag("bots", export_request.bots) ||
+		    !flag("state", export_request.state) || !flag("system", export_request.system) ||
+		    !flag("login", export_request.login) || !flag("compress", export_request.compress)) {
+			reply(Response::Error(400, "invalid", "export options must be booleans"));
+			return;
+		}
+		std::string error;
+		const auto id = s.backup_export->Start(req.caller->admin_id, req.caller->name, export_request, error);
+		if (!id) {
+			AuditExport(s, req, "refused", error);
+			reply(Response::Error(409, "export_refused", error));
+			return;
+		}
+		AuditExport(s, req, "accepted", "database export job " + std::to_string(id) + " started");
+		reply(Ok(json{{"id", id}, {"state", "queued"}}, 202));
+	});
+	router.AddSession("GET", "backups/export/{id}/chunk", auth::kBackupsRead, [&s](Request& req, Reply reply) {
+		if (!s.backup_export || !req.caller) {
+			reply(Response::Error(503, "unavailable", "database export is unavailable"));
+			return;
+		}
+		const auto id_text = req.params.at("id");
+		const auto offset_text = req.QueryParam("offset").value_or("0");
+		const auto id = UnsignedId(id_text);
+		const auto offset = UnsignedId(offset_text);
+		if (!id || !offset) {
+			reply(Response::Error(400, "invalid", "id and offset must be unsigned integers"));
+			return;
+		}
+		const bool audit_read = (req.caller->perms & auth::kAuditRead) != 0;
+		auto chunk = s.backup_export->ReadChunk(*id, *offset, req.caller->admin_id, audit_read);
+		if (!chunk.ok) {
+			reply(Response::Error(chunk.status, "export_unavailable", chunk.error));
+			return;
+		}
+		if (*offset == 0) AuditExport(s, req, "accepted", "database export download started for job " + std::to_string(*id));
+		Response response;
+		response.body = std::move(chunk.body);
+		response.SetHeader("Content-Type", "application/octet-stream");
+		response.SetHeader("Content-Disposition", "attachment; filename=\"" + chunk.filename + "\"");
+		response.SetHeader("X-Export-Size", std::to_string(chunk.size));
+		response.SetHeader("X-Export-Next", std::to_string(chunk.next));
+		response.SetHeader("Cache-Control", "no-store");
+		reply(std::move(response));
+	});
+	router.AddSession("POST", "backups/export/{id}/cancel", auth::kBackupsRun, [&s](Request& req, Reply reply) {
+		if (!s.backup_export || !req.caller) {
+			reply(Response::Error(503, "unavailable", "database export is unavailable"));
+			return;
+		}
+		const auto id_text = req.params.at("id");
+		const auto id = UnsignedId(id_text);
+		if (!id) {
+			reply(Response::Error(400, "invalid", "id must be an unsigned integer"));
+			return;
+		}
+		if (!s.backup_export->Cancel(*id, req.caller->admin_id)) {
+			AuditExport(s, req, "refused", "cancel refused for job " + std::to_string(*id));
+			reply(Response::Error(409, "not_cancellable", "export is not running or is owned by another operator"));
+			return;
+		}
+		AuditExport(s, req, "accepted", "cancel requested for job " + std::to_string(*id));
+		reply(Ok(json{{"cancelled", true}}));
+	});
 	router.AddSession("GET", "backups", auth::kBackupsRead, [&s](Request& req, Reply reply) {
 		const std::string kind = req.QueryParam("kind").value_or("");
 		if (!kind.empty() && !bk::KnownKind(kind)) {

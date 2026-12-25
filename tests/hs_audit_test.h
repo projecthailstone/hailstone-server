@@ -41,6 +41,7 @@ public:
 		TEST_ADD(HsAuditTest::OldUnsealedTest);
 		TEST_ADD(HsAuditTest::SqlTest);
 		TEST_ADD(HsAuditTest::CleanTextTest);
+		TEST_ADD(HsAuditTest::ResultTest);
 	}
 
 private:
@@ -235,12 +236,23 @@ private:
 		TEST_ASSERT_EQUALS(std::string("x?y"), CleanText("x\xffy"));
 	}
 
+	void ResultTest()
+	{
+		TEST_ASSERT(hs::audit::ValidResult("ok"));
+		TEST_ASSERT(hs::audit::ValidResult("denied"));
+		TEST_ASSERT(hs::audit::ValidResult("failed"));
+		TEST_ASSERT(hs::audit::ValidResult("requested"));
+		TEST_ASSERT(hs::audit::ValidResult("unknown"));
+		TEST_ASSERT(!hs::audit::ValidResult("refused"));
+	}
+
 	void SqlTest()
 	{
 		// The table is made when missing and named bare (the logs schema is added by hs::db::QualifyTables).
 		const auto sql = hs::audit::CreateTableSql();
 		TEST_ASSERT(sql.find("CREATE TABLE IF NOT EXISTS `hs_audit_log`") == 0);
 		TEST_ASSERT(sql.find("UNIQUE KEY `seal_seq`") != std::string::npos);
+		TEST_ASSERT(sql.find("ENUM('ok','denied','failed','requested','unknown')") != std::string::npos);
 		TEST_ASSERT(sql.find("`hash` BINARY(32) NULL") != std::string::npos);
 		TEST_ASSERT(hs::audit::SelectExactColumns().find("HEX(`before`)") != std::string::npos);
 	}

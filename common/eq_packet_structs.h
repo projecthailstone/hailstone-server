@@ -3216,7 +3216,9 @@ enum BarterBuyerActions {
 	Barter_BuyerCouldNotBeFound      = 52,
 	Barter_FailedBuyerChecks         = 53,
 	Barter_SellerCouldNotBeFound     = 54,
-	Barter_FailedSellerChecks        = 55
+	Barter_FailedSellerChecks        = 55,
+	Barter_FailedBeforeBuyerMutation = 56,
+	Barter_FailedAfterBuyerMutation  = 57
 };
 
 enum BarterBuyerSubActions {

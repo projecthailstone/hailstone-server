@@ -38,6 +38,7 @@
 #include <cstdio>
 #include <cstring>
 #include <iostream>
+#include <set>
 
 #include "zone/zone_globals.h"
 
@@ -507,6 +508,12 @@ void EntityList::CorpseProcess()
 void EntityList::MobProcess()
 {
 	bool mob_dead;
+	const bool control_retained = zone->ControlRetentionActive();
+	if (zone->ConsumeControlRetentionExpiry() && numclients == 0 && zone->IsIdleWhenEmpty() &&
+	    zone->GetSecondsBeforeIdle() > 0) {
+		LogInfo("Zone retention expired; restarting the empty-zone idle delay.");
+		zone->m_mob_settle_timer.Start(zone->GetSecondsBeforeIdle() * 1000);
+	}
 
 	auto it = mob_list.begin();
 	while (it != mob_list.end()) {
@@ -520,7 +527,7 @@ void EntityList::MobProcess()
 		uint32 &old_client_count = zone->m_settle_old_client_count;
 		Timer  *mob_settle_timer = &zone->m_mob_settle_timer;
 
-		if (zone->IsIdleWhenEmpty()) {
+		if (zone->IsIdleWhenEmpty() && !control_retained) {
 			if (
 				numclients == 0 &&
 				old_client_count > 0 &&
@@ -574,6 +581,10 @@ void EntityList::MobProcess()
 				mob_dead = mob->CastToNPC()->GetDepop();
 			}
 		} else {
+			if (control_retained) {
+				old_client_count = numclients;
+				mob_settle_timer->Disable();
+			}
 			mob_dead = !mob->Process();
 		}
 
@@ -3327,7 +3338,7 @@ char *EntityList::MakeNameUnique(char *name)
 {
 	bool used[300];
 	memset(used, 0, sizeof(used));
-	name[61] = 0; name[62] = 0; name[63] = 0;
+	name[60] = 0; name[61] = 0; name[62] = 0; name[63] = 0;
 
 
 	int len = strlen(name);
@@ -3336,7 +3347,8 @@ char *EntityList::MakeNameUnique(char *name)
 		if (it->second->IsMob()) {
 			if (strncasecmp(it->second->CastToMob()->GetName(), name, len) == 0) {
 				if (Seperator::IsNumber(&it->second->CastToMob()->GetName()[len])) {
-					used[Strings::ToInt(&it->second->CastToMob()->GetName()[len])] = true;
+					const int suffix = Strings::ToInt(&it->second->CastToMob()->GetName()[len], -1);
+					if (suffix >= 0 && suffix < 300) used[suffix] = true;
 				}
 			}
 		}
@@ -3344,15 +3356,9 @@ char *EntityList::MakeNameUnique(char *name)
 	}
 	for (int i=0; i < 300; i++) {
 		if (!used[i]) {
-			#ifdef _WINDOWS
-			snprintf(name, 64, "%s%03d", name, i);
-			#else
-			//glibc clears destination of snprintf
-			//make a copy of name before snprintf--misanthropicfiend
 			char temp_name[64];
 			strn0cpy(temp_name, name, 64);
-			snprintf(name, 64, "%s%03d", temp_name, i);
-			#endif
+			snprintf(name, 64, "%.60s%03d", temp_name, i);
 			return name;
 		}
 	}
@@ -5866,11 +5872,21 @@ void EntityList::StopMobAI()
 	}
 }
 
-void EntityList::ReloadMerchants() {
-	for (auto it = npc_list.begin();it != npc_list.end(); ++it) {
-		NPC *cur = it->second;
-		if (cur->MerchantType != 0) {
-			zone->LoadNewMerchantData(cur->MerchantType);
+void EntityList::ReloadMerchants()
+{
+	// A pending purchase names a slot, whose item may be changing.
+	for (const auto& [id, client] : client_list) {
+		if (client && client->GetMerchantSessionEntityID()) {
+			client->SendMerchantEnd();
+		}
+	}
+
+	// Invalidate dormant merchants too. Temporary player sales are separate.
+	zone->merchanttable.clear();
+	std::set<uint32> loaded;
+	for (const auto& [id, npc] : npc_list) {
+		if (npc->MerchantType && loaded.insert(npc->MerchantType).second) {
+			zone->LoadNewMerchantData(npc->MerchantType);
 		}
 	}
 }

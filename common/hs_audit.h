@@ -42,7 +42,7 @@ namespace hs::audit {
 
 constexpr const char* kTable = "hs_audit_log";
 
-// source ENUM('web','cli','cli-local','ingame','world','system'); result ENUM('ok','denied','failed').
+// source ENUM('web','cli','cli-local','ingame','world','system'); result ENUM('ok','denied','failed','requested','unknown').
 struct Entry {
 	std::string                source = "system";
 	std::optional<uint32_t>    admin_id;
@@ -64,6 +64,7 @@ struct Entry {
 // to `max_bytes` without splitting a sequence. Write() applies it to every text field (a utf8mb4 column refuses
 // invalid UTF-8 in strict mode, and the row would be lost).
 std::string CleanText(const std::string& s, size_t max_bytes = std::string::npos);
+bool ValidResult(std::string_view result);
 
 // A stored row, every value as the text protocol returns it (nullopt is SQL NULL).
 struct Row {

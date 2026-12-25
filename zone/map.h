@@ -21,6 +21,7 @@
 #include "zone/zone_config.h"
 
 #include <cstdio>
+#include <vector>
 
 #define BEST_Z_INVALID -99999
 
@@ -36,6 +37,8 @@ public:
 	float FindClosestZ(glm::vec3 &start, glm::vec3 *result) const;
 	float FindCeiling(glm::vec3 &start, glm::vec3 *result) const;
 	float FindGround(glm::vec3 &start, glm::vec3 *result) const;
+	bool CopyCollisionTriangles(uint32_t first, uint32_t count, std::vector<float> &vertices, uint32_t &total) const;
+	bool RaycastCollision(glm::vec3 from, glm::vec3 to, glm::vec3 &hit) const;
 	bool LineIntersectsZone(glm::vec3 start, glm::vec3 end, float step, glm::vec3 *result) const;
 	bool LineIntersectsZoneNoZLeaps(glm::vec3 start, glm::vec3 end, float step_mag, glm::vec3 *result) const;
 	bool CheckLoS(glm::vec3 myloc, glm::vec3 oloc) const;

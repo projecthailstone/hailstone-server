@@ -34,10 +34,36 @@ using json = nlohmann::json;
 // GET content/tables: every descriptor, its columns (types, NOT NULL, defaults, writable), key, label, search
 // columns, references, how it goes live, and whether it is editable.
 Answer TablesJson();
+Answer NpcSearch(Database& db, const json& input);
+Answer NpcLoot(Database& db, const json& input);
+Answer Recipes(Database& db, const json& input);
+Answer Recipe(Database& db, const json& input);
+Answer TaskList(Database& db, const json& input);
+Answer TaskDetail(Database& db, const json& input);
+Answer TaskChoices(Database& db, const json& input);
+Answer Factions(Database& db, const json& input);
+Answer Faction(Database& db, const json& input);
+Answer LootTables(Database& db, const json& input);
+Answer LootTable(Database& db, const json& input);
+Answer LootChoices(Database& db, const json& input);
+Answer NpcChoices(Database& db, const json& input);
+Answer Merchants(Database& db, const json& input);
+Answer Merchant(Database& db, const json& input);
+Answer SpawnNpcs(Database& db, const json& input);
+Answer SpawnGroups(Database& db, const json& input);
+Answer AuraDirectory(Database& db, const json& input);
+Answer BotSpellLists(Database& db, const json& input);
+Answer NpcSpellLists(Database& db, const json& input);
+Answer NpcSpellUsers(Database& db, const json& input);
+Answer EmoteIds(Database& db);
+Answer EmoteGroups(Database& db, const std::string& group, const std::string& offset);
+Answer ExpansionStats(Database& db);
+Answer NextStringId(Database& db, const std::string& type);
+Answer EvolutionOptions(Database& db, const std::string& kind);
 
 struct SearchRequest {
 	std::string                        table;
-	std::string                        q;       // the search columns: text with LIKE, numbers with =
+	std::string                        q;       // the search columns: text with LIKE, numbers with = except emote ID fragments
 	std::map<std::string, std::string> filters; // column = value (descriptor columns only)
 	std::string                        zone;    // the descriptor's zone column
 	uint32_t                           limit = 100; // 1-500

@@ -30,6 +30,7 @@ constexpr const char* kPermNames[] = {
 	"cluster.read",   "cluster.manage",  "deploy.read",     "deploy.run",   "deploy.rollback",
 	"backups.read",   "backups.run",
 	"players.read", "players.manage", "rules.read", "logs.read", "accounts.read", "accounts.manage",
+	"live.positions.read", "live.actions.manage", "players.inspect", "live.inspect.read",
 };
 static_assert(sizeof(kPermNames) / sizeof(kPermNames[0]) == kPermissionCount);
 
@@ -114,7 +115,8 @@ Permissions RolePermissions(Role role)
 		case Role::Admin:
 			return kAllPermissions & ~kAuditVerify;
 		case Role::Gm:
-			return kEveryone | kQuestsTest | kQuestsReload | kAuditRead | kClusterRead | kDeployRead | kPlayersRead;
+			return kEveryone | kQuestsTest | kQuestsReload | kAuditRead | kClusterRead | kDeployRead | kPlayersRead | kPlayersInspect |
+			       kLivePositionsRead | kLiveActionsManage | kLiveInspectRead;
 		case Role::ContentDeveloper:
 			return kEveryone | kQuestsTest | kQuestsReload | kChangesEdit | kChangesSubmit | kDeployRead;
 		case Role::ReadOnly:

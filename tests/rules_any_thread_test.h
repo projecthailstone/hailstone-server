@@ -26,6 +26,8 @@
 #include "cppunit/cpptest.h"
 
 #include <string>
+#include <barrier>
+#include <functional>
 #include <thread>
 
 class RulesAnyThreadTest : public Test::Suite {
@@ -34,11 +36,36 @@ public:
 	RulesAnyThreadTest()
 	{
 		TEST_ADD(RulesAnyThreadTest::ZoneThreadSetIsSeenOffThread);
+		TEST_ADD(RulesAnyThreadTest::ZoneThreadsKeepIndependentRuleValues);
 		TEST_ADD(RulesAnyThreadTest::ProcessSetIsSeenToo);
+		TEST_ADD(RulesAnyThreadTest::ReloadResetRestoresDefaultsAndWorldRules);
 	}
 
 private:
 	static std::string Text(bool v) { return v ? "true" : "false"; }
+
+	void ZoneThreadsKeepIndependentRuleValues()
+	{
+		std::barrier rendezvous(2);
+		int first = 0;
+		int second = 0;
+		bool first_ok = false;
+		bool second_ok = false;
+		auto load = [&](int value, int& observed, bool& ok) {
+			hs::zone_thread::t_zone_thread = true;
+			auto* rules = RuleManager::Instance();
+			ok = rules->SetRule("Character:MaxLevel", std::to_string(value));
+			rendezvous.arrive_and_wait();
+			observed = RuleI(Character, MaxLevel);
+		};
+		std::thread a(load, 61, std::ref(first), std::ref(first_ok));
+		std::thread b(load, 72, std::ref(second), std::ref(second_ok));
+		a.join();
+		b.join();
+		TEST_ASSERT(first_ok && second_ok);
+		TEST_ASSERT_EQUALS(first, 61);
+		TEST_ASSERT_EQUALS(second, 72);
+	}
 
 	// a zone thread sets a bool rule on its own copy: RuleB on this (unmarked) thread keeps the process copy, but
 	// RuleBAnyThread sees the zone thread's value
@@ -83,5 +110,27 @@ private:
 		TEST_ASSERT_EQUALS(RuleBAnyThread(Analytics, CrashReporting), !before);
 		TEST_ASSERT(RuleManager::Instance()->SetRule("Analytics:CrashReporting", Text(before)));
 		TEST_ASSERT_EQUALS(RuleBAnyThread(Analytics, CrashReporting), before);
+	}
+
+	void ReloadResetRestoresDefaultsAndWorldRules()
+	{
+		std::string before_level;
+		std::string after_level;
+		std::string after_expansion;
+		bool ok = false;
+		std::thread t([&] {
+			hs::zone_thread::t_zone_thread = true;
+			auto* rules = RuleManager::Instance();
+			ok = rules->GetRule("Character:MaxLevel", before_level) &&
+				rules->SetRule("Character:MaxLevel", "999") &&
+				rules->SetRule("World:ExpansionSettings", "12345");
+			rules->ResetRules(true);
+			ok = ok && rules->GetRule("Character:MaxLevel", after_level) &&
+				rules->GetRule("World:ExpansionSettings", after_expansion);
+		});
+		t.join();
+		TEST_ASSERT(ok);
+		TEST_ASSERT_EQUALS(after_level, before_level);
+		TEST_ASSERT_EQUALS(after_expansion, std::string("12345"));
 	}
 };

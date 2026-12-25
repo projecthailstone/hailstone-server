@@ -23,6 +23,7 @@
 // tests/hs_node_test.h drives every rule; hs-node/supervisor.h does the processes.
 
 #include "common/json/json.hpp"
+#include "common/hs_node_system.h"
 
 #include <cstdint>
 #include <deque>

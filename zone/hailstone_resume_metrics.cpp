@@ -18,6 +18,7 @@
 #include "zone/hailstone_resume_metrics.h"
 
 #include "zone/zone.h"
+#include "common/rulesys.h"
 
 #include <ctime>
 
@@ -72,6 +73,8 @@ nlohmann::json ReportJson()
 		r.zone        = zone->GetShortName();
 		r.zone_id     = zone->GetZoneID();
 		r.instance_id = zone->GetInstanceID();
+		r.has_ruleset_id = true;
+		r.ruleset_id = RuleManager::Instance()->GetActiveRulesetID();
 	}
 	r.since    = Since();
 	r.at       = static_cast<int64>(std::time(nullptr));

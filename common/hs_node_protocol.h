@@ -52,6 +52,9 @@ constexpr const char* kStop         = "proc.stop";     // {name, signal?, timeou
                                                        // always, and a later proc.stop with a signal sends it. pid:
                                                        // refused unless that run is running. ack: answered once
                                                        // the entry is stopping, not when it has gone
+// Optional op. Older nodes return UnknownOp. Never fall back to an unguarded restart.
+constexpr const char* kRestartZone = "proc.restart_zone"; // {name, pid, started_at, restart_at}
+constexpr const char* kRestartInstallation = "proc.restart_installation"; // {name, members, restart_at}
 constexpr const char* kRestart      = "proc.restart";  // {name, signal?, timeout_s?, delay_ms?}: stop and start, both by the node
 constexpr const char* kReleaseFetch = "release.fetch"; // {sha}
 // H5-6: {name, pid}: the zone host `name` said hello to hs-control on its ZoneHost link, so from now on an exit of it

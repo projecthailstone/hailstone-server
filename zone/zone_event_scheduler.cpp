@@ -64,7 +64,9 @@ void ZoneEventScheduler::Process(Zone *zone, WorldContentService *content_servic
 
 				if (e.event_type == ServerEvents::EVENT_TYPE_RULE_CHANGE) {
 					LogScheduler("Deactivating event [{}] resetting rules to normal", e.description);
-					RuleManager::Instance()->LoadRules(m_database, RuleManager::Instance()->GetActiveRuleset(), true);
+					if (zone && !zone->ReloadRules(*m_database)) {
+						LogError("Scheduled rules reset failed for zone [{}]", zone->GetShortName());
+					}
 					HsZoneLinks::MarkStale();
 
 					// force active events clear and reapply all active events because we reset the entire state

@@ -173,6 +173,12 @@ void NodeLink::OnMessage(uint16_t opcode, EQ::Net::Packet& p)
 	else if (op == nproto::op::kStop) {
 		m_supervisor.StopProcess(body, reply);
 	}
+	else if (op == nproto::op::kRestartInstallation) {
+		m_supervisor.RestartInstallation(body, reply);
+	}
+	else if (op == nproto::op::kRestartZone) {
+		m_supervisor.RestartZone(body, reply);
+	}
 	else if (op == nproto::op::kRestart) {
 		m_supervisor.RestartProcess(body, reply);
 	}

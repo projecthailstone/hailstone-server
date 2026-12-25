@@ -47,6 +47,7 @@
 #include <chrono>
 #include <thread>
 #include "hs-control/api/api.h"
+#include "hs-control/api/restarts.h"
 #include "hs-control/audit_sealer.h"
 #include "hs-control/auth/crypto.h"
 #include "hs-control/auth/password.h"
@@ -63,6 +64,9 @@
 #include "hs-control/http/static_files.h"
 #include "hs-control/ingame.h"
 #include "hs-control/jobs.h"
+#include "hs-control/backup_export.h"
+#include "hs-control/crash_alert_watcher.h"
+#include "hs-control/source_builder.h"
 #include "hs-control/host_links.h"
 #include "hs-control/cluster.h"
 #include "hs-control/takeover.h"
@@ -145,7 +149,8 @@ void Usage()
 {
 	std::fprintf(
 		stderr,
-		"usage: hs-control [--listen ADDRESS] [--port PORT]\n"
+		"usage: hs-control [--listen ADDRESS] [--port PORT] [--offline-maintenance]\n"
+		"  --offline-maintenance confirms all worlds and zones are stopped and restarts inhibited.\n"
 		"       hs-control --version\n"
 		"       hs-control admin:create-owner NAME [--password-stdin]\n"
 		"       hs-control admin:token NAME [--role ROLE] [--expires 1d] [--name TOKEN_NAME]\n"
@@ -532,6 +537,7 @@ int QuestsGitInit(const EQEmuConfig* c, hs::control::quests::git::Repo& repo, bo
 
 int main(int argc, char** argv)
 {
+	bool offline_maintenance = false;
 	std::string listen_override;
 	int         port_override = 0;
 	Command     cmd;
@@ -611,6 +617,10 @@ int main(int argc, char** argv)
 		if (arg == "--help" || arg == "-h") {
 			Usage();
 			return 0;
+		}
+		if (arg == "--offline-maintenance") {
+			offline_maintenance = true;
+			continue;
 		}
 		if (arg == "--listen" && i + 1 < argc) {
 			listen_override = argv[++i];
@@ -901,13 +911,29 @@ int main(int argc, char** argv)
 	services.tests = &test_runner;
 	services.resume_key_file = resume_key_file;
 	services.server_dir      = server_path; // releases/, current, state/ (slice D5-6a)
+	services.crash_alert_destination_file = control.crash_alert_destination_file;
+	services.live_position_hosts = control.live_position_hosts;
+
+	auto restarts = hs::control::api::OpenRestarts(services, [&lock] { return lock.Check() == hs::db::LockResult::Taken; });
+	services.restarts = restarts.get();
 
 	// The servertalk listener on control.host_port (slice D5-4a, step5-plan.md 1.9): hs-node's node links (identity
 	// HsNode) and the zone hosts' links (identity ZoneHost, slice H5-6) on the same listener.
 	hs::control::ControlListener control_listener;
 	std::unique_ptr<hs::control::NodeLinks> node_links;
 	std::unique_ptr<hs::control::HostLinks> host_links;
-	if (control.host_port > 0) {
+	services.offline_maintenance = offline_maintenance;
+	services.quest_source_helper = offline_maintenance ? std::string{} : control.quest_source_helper;
+	services.source_dir = control.source_dir.empty() ? std::string{} : hs::control::ResolveUnder(server_path, control.source_dir);
+	hs::control::SourceBuilder source_builder(
+		jobs, hs::control::SourceBuilderConfig{services.source_dir, server_path, {}});
+	services.source_builder = &source_builder;
+	hs::control::BackupExport backup_export(jobs, server_path);
+	services.backup_export = &backup_export;
+	if (offline_maintenance) {
+		LogWarning("Offline maintenance enabled. Keep world and all zones stopped. Node and host listener disabled.");
+	}
+	if (!offline_maintenance && control.host_port > 0) {
 		std::string listener_error;
 		if (control_listener.Listen(
 			control.host_listen, control.host_port, config->SharedKey, control.allow_non_loopback_listen, listener_error
@@ -961,12 +987,22 @@ int main(int argc, char** argv)
 	router.SetOpenRateLimiter(std::make_shared<hs::control::http::OpenRateLimiter>());
 	router.SetSessionRateLimiter(std::make_shared<hs::control::http::KeyedRateLimiter>(20.0, 40.0));
 	router.SetAuthenticator(hs::control::api::MakeAuthenticator(services));
-	hs::control::api::RegisterAll(router, services);
+	hs::control::api::RegisterAll(router, services, config);
 
 	// The WebSocket (slice M7): its subscribers, and the gate that takes tickets at the upgrade. Made before the
 	// server, which tells the gate of every socket's end while it closes.
 	hs::control::ws::Hub              hub(&jobs);
+	hub.SetLivePositionHosts(control.live_position_hosts);
 	services.hub = &hub;
+	services.hub_alive = std::make_shared<std::atomic_bool>(true);
+	struct StopHubPublications {
+		hs::control::api::Services& services;
+		~StopHubPublications()
+		{
+			services.hub_alive->store(false);
+			services.hub = nullptr;
+		}
+	} stop_hub_publications{services};
 	hs::control::api::WebSocketGate   ws_gate(services, hub);
 
 	// Merged delivery of published change sets (slice M4b): at world's hello (this start, and every reconnect of
@@ -1565,6 +1601,42 @@ int main(int argc, char** argv)
 	}
 	LogInfo("Listening on [{}:{}]", control.listen, control.port);
 
+	std::unique_ptr<hs::control::CrashAlertWatcher> crash_alert_watcher;
+#ifndef _WIN32
+	if (!control.crash_alert_destination_file.empty()) {
+		std::filesystem::path log_path(PathManager::Instance()->GetLogPath());
+		if (log_path.empty()) log_path = "logs";
+		std::filesystem::path log_directory = log_path;
+		if (log_directory.is_relative()) log_directory = std::filesystem::path(server_path) / log_directory;
+		log_directory = (log_directory / "crash").lexically_normal();
+		std::filesystem::path helper_path = std::filesystem::path(server_path) / "utils" / "control" / "crash_alerts.py";
+		const auto helper_exists = [](const std::filesystem::path& path) {
+			std::error_code ec;
+			return std::filesystem::is_regular_file(path, ec) && !ec;
+		};
+#ifdef HS_CONTROL_SOURCE_DIR
+		if (!helper_exists(helper_path)) {
+			helper_path = std::filesystem::path(HS_CONTROL_SOURCE_DIR) / "utils" / "control" / "crash_alerts.py";
+		}
+#endif
+#ifdef HS_CONTROL_INSTALL_PREFIX
+		if (!helper_exists(helper_path)) {
+			helper_path = std::filesystem::path(HS_CONTROL_INSTALL_PREFIX) / "utils" / "control" / "crash_alerts.py";
+		}
+#endif
+		hs::control::CrashAlertWatcherSettings watcher_settings{
+			.python = control.python,
+			.helper_script = helper_path.string(),
+			.crash_directory = log_directory.string(),
+			.receipt_database = control.crash_alert_destination_file + ".receipts.db",
+			.destination_file = control.crash_alert_destination_file,
+		};
+		crash_alert_watcher = std::make_unique<hs::control::CrashAlertWatcher>(std::move(watcher_settings));
+			if (crash_alert_watcher->Start()) LogInfo("Local crash alert poller supervision is active");
+		else LogWarning("Local crash alert watcher could not start; check the helper installation and Python config");
+	}
+#endif
+
 	std::signal(SIGINT, CatchSignal);
 	std::signal(SIGTERM, CatchSignal);
 #ifndef _WIN32
@@ -1572,6 +1644,10 @@ int main(int argc, char** argv)
 #endif
 
 	int exit_code = 0;
+
+	EQ::Timer restart_timer(1000, true, [&](EQ::Timer*) {
+		if (!g_stop) restarts->Tick(std::time(nullptr));
+	});
 
 	EQ::Timer lock_timer(30000, true, [&](EQ::Timer*) {
 		switch (lock.Check()) {
@@ -1637,6 +1713,7 @@ int main(int argc, char** argv)
 
 	EQ::EventLoop::Get().Run();
 
+	if (crash_alert_watcher) crash_alert_watcher->Stop();
 	LogInfo("hs-control stopped");
 	EQEmuLogSys::Instance()->CloseFileLogs();
 	return exit_code;

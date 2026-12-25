@@ -5,7 +5,16 @@ export type Run = {
 	live?: { state: string; active: boolean; paused: boolean; rolling_back: boolean;
 		current?: Step; message: string; steps: Step[] };
 };
-export type Releases = { current: string | null; releases: { release: string; local: boolean; error?: string }[] };
+export type Releases = { current: string | null; releases: {
+	release: string; local: boolean; error?: string; sha?: string; dev?: boolean; build_id?: string;
+}[] };
+export type SourceStatus = {
+	configured: boolean; available: boolean; detached: boolean; dirty: boolean; branch: string; sha: string;
+};
+export type SourceBranches = {
+	configured: boolean; available: boolean; detached: boolean; dirty: boolean; busy: boolean;
+	branch: string; branches: string[];
+};
 export type Preview = {
 	plan: { from: string; to: string; verdict: string; startable: boolean;
 		rows: { check: string; result: string; detail: string }[] };

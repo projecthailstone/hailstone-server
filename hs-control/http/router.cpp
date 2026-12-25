@@ -201,7 +201,7 @@ void AddSecurityHeaders(Response& response, bool api)
 {
 	response.SetHeader(
 		"Content-Security-Policy",
-		"default-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'"
+		"default-src 'self'; script-src 'self'; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'"
 	);
 	response.SetHeader("X-Content-Type-Options", "nosniff");
 	response.SetHeader("Referrer-Policy", "no-referrer");

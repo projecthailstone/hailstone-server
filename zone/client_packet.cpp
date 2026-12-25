@@ -1526,6 +1526,13 @@ void Client::BeginZoneEntryLease(uint64 replace_token)
 		replace_token = m_hs_move_replace_token;
 	}
 	const auto mode = ZoneLeases::Mode();
+	if (ZoneLeases::CurrencyDelivery() && (mode != hs::lease::Mode::Enforce || RuleI(Hailstorm, UnitMode) != 3)) {
+		LogError("Currency delivery requires LeaseMode 2 and UnitMode 3. Refusing unprotected zone entry.");
+		Message(Chat::Red, "Zone entry unavailable. Please try again later.");
+		eqs->Close();
+		client_state = CLIENT_KICKED;
+		return;
+	}
 	if (mode == hs::lease::Mode::Off) {
 		FinishZoneEntry();
 		return;
@@ -1541,6 +1548,13 @@ void Client::BeginZoneEntryLease(uint64 replace_token)
 	m_lease_token   = r.token;
 	m_lease_pending = true;
 	if (!ZoneLeases::BeginAcquire(this, r)) {
+		if (ZoneLeases::CurrencyDelivery()) {
+			hs::lease::ZoneGate::Step refused;
+			refused.request = r;
+			refused.unanswered = true;
+			OnLeaseRefused(refused);
+			return;
+		}
 		// no lease worker to ask (logged there, at most once per 30 s): the gate fails open
 		m_lease_token   = 0;
 		m_lease_pending = false;
@@ -1552,6 +1566,10 @@ void Client::OnLeaseGranted(const hs::lease::ZoneGate::Step& step)
 {
 	if (!zone || !LeaseWaiting(step.request.token)) {
 		return; // kicked, retired or the zone is gone: nothing to load
+	}
+	if (ZoneLeases::CurrencyDelivery() && (step.outcome.no_holder || step.unanswered || step.outcome.error)) {
+		OnLeaseRefused(step);
+		return;
 	}
 	m_lease_pending = false;
 	const auto& outcome = step.outcome;
@@ -3427,7 +3445,7 @@ void Client::Handle_OP_AltCurrencyPurchase(const EQApplicationPacket *app)
 			parse->EventPlayer(EVENT_ALT_CURRENCY_MERCHANT_BUY, this, export_string, 0);
 		}
 
-		uint64 current_balance = AddAlternateCurrencyValue(alt_cur_id, -((int) cost));
+		uint64 current_balance = static_cast<uint32>(AddAlternateCurrencyValue(alt_cur_id, -((int) cost)));
 		int16  charges         = 1;
 		if (item->MaxCharges != 0) {
 			charges = item->MaxCharges;
@@ -3628,7 +3646,7 @@ void Client::Handle_OP_AltCurrencySell(const EQApplicationPacket *app)
 		}
 
 		FastQueuePacket(&outapp);
-		uint64 new_balance = AddAlternateCurrencyValue(alt_cur_id, cost);
+		uint64 new_balance = static_cast<uint32>(AddAlternateCurrencyValue(alt_cur_id, cost));
 
 		if (PlayerEventLogs::Instance()->IsEventEnabled(PlayerEvent::MERCHANT_SELL)) {
 			auto e = PlayerEvent::MerchantSellEvent{
@@ -17245,6 +17263,7 @@ void Client::Handle_OP_ShopPlayerBuy(const EQApplicationPacket *app)
 	Mob* tmp = entity_list.GetMob(mp->npcid);
 
 	if (
+		GetMerchantSessionEntityID() != mp->npcid ||
 		tmp == 0 ||
 		!tmp->IsNPC() ||
 		tmp->GetClass() != Class::Merchant ||
@@ -17513,6 +17532,10 @@ void Client::Handle_OP_ShopPlayerSell(const EQApplicationPacket *app)
 	}
 
 	Merchant_Purchase_Struct* mp = (Merchant_Purchase_Struct*)app->pBuffer;
+	if (GetMerchantSessionEntityID() != mp->npcid) {
+		SendMerchantEnd();
+		return;
+	}
 	Mob* vendor = entity_list.GetMob(mp->npcid);
 
 	if (vendor == 0 || !vendor->IsNPC() || vendor->GetClass() != Class::Merchant)

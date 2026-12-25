@@ -236,6 +236,7 @@ private:
 		TEST_ASSERT_EQUALS(503, gui.status);
 		TEST_ASSERT(gui.body.find("not built") != std::string::npos);
 		TEST_ASSERT(gui.FindHeader("Content-Security-Policy") != nullptr);
+		TEST_ASSERT(gui.FindHeader("Content-Security-Policy") && gui.FindHeader("Content-Security-Policy")->find("media-src 'self' blob:;") != std::string::npos);
 		TEST_ASSERT_EQUALS(405, Run(server, Make("POST", "/index.html", "127.0.0.1")).status);
 
 		// Unknown API paths.
@@ -1027,6 +1028,7 @@ private:
 			TEST_ASSERT(!c.allow_non_loopback_listen);
 			TEST_ASSERT_EQUALS(std::string("hs-control/web"), c.web_root);
 			TEST_ASSERT_EQUALS(4, c.workers);
+			TEST_ASSERT(c.crash_alert_destination_file.empty());
 		}
 		{
 			ControlConfig  c;
@@ -1041,7 +1043,7 @@ private:
 			ParseControlConfig(
 				"{\"control\": {\"listen\": \"172.18.0.3\", \"port\": 3011, \"allow_non_loopback_listen\": true,"
 				" \"web_root\": \"/opt/web\", \"session_idle_minutes\": 15, \"session_max_hours\": 8,"
-				" \"workers\": 2, \"quests_git\": \"/srv/quests\", \"colour\": \"blue\"}}",
+				" \"workers\": 2, \"quests_git\": \"/srv/quests\", \"source_dir\": \"src/server\", \"colour\": \"blue\"}}",
 				c, p
 			);
 			TEST_ASSERT(p.errors.empty());
@@ -1054,6 +1056,36 @@ private:
 			TEST_ASSERT_EQUALS(8, c.session_max_hours);
 			TEST_ASSERT_EQUALS(2, c.workers);
 			TEST_ASSERT_EQUALS(std::string("/srv/quests"), c.quests_git);
+			TEST_ASSERT_EQUALS(std::string("src/server"), c.source_dir);
+		}
+		{
+			ControlConfig c;
+			ConfigProblems p;
+			ParseControlConfig(R"({"control":{"crash_alert_destination_file":"/var/lib/hs-private/hook"}})", c, p);
+			TEST_ASSERT(p.errors.empty());
+			TEST_ASSERT_EQUALS(std::string("/var/lib/hs-private/hook"), c.crash_alert_destination_file);
+			ControlConfig invalid;
+			ConfigProblems invalid_problems;
+			ParseControlConfig(R"({"control":{"crash_alert_destination_file":"relative/hook"}})", invalid, invalid_problems);
+			TEST_ASSERT(!invalid_problems.errors.empty());
+		}
+		{
+			ControlConfig c;
+			ConfigProblems p;
+			ParseControlConfig("{\"control\":{\"live_position_hosts\":[\"zonehost-a\",\"zonehost_b.1\"]}}", c, p);
+			TEST_ASSERT(p.errors.empty());
+			TEST_ASSERT(c.live_position_hosts.count("zonehost-a"));
+			TEST_ASSERT(c.live_position_hosts.count("zonehost_b.1"));
+		}
+		for (const auto* invalid : {"{\"control\":{\"live_position_hosts\":\"zonehost-a\"}}",
+		                            "{\"control\":{\"live_position_hosts\":[\"\"]}}",
+		                            "{\"control\":{\"live_position_hosts\":[\"bad/name\"]}}",
+		                            "{\"control\":{\"live_position_hosts\":[\"zonehost-a\",\"zonehost-a\"]}}",
+		                            "{\"control\":{\"live_position_hosts\":[1]}}"}) {
+			ControlConfig c;
+			ConfigProblems p;
+			ParseControlConfig(invalid, c, p);
+			TEST_ASSERT(!p.errors.empty());
 		}
 		{
 			ControlConfig  c;

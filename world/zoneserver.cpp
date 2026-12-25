@@ -1880,11 +1880,27 @@ void ZoneServer::HandleMessage(uint16 opcode, const EQ::Net::Packet &p) {
 
 					break;
 				}
-				case Barter_FailedTransaction:
+				case Barter_FailedTransaction: {
+					auto seller = ClientList::Instance()->FindCharacter(in->seller_name);
+					auto buyer  = ClientList::Instance()->FindCharacter(in->buyer_name);
+					if (seller) {
+						ZSList::Instance()->SendPacket(seller->zone(), seller->instance(), pack);
+					}
+					if (buyer && (!seller || buyer->zone() != seller->zone() || buyer->instance() != seller->instance())) {
+						ZSList::Instance()->SendPacket(buyer->zone(), buyer->instance(), pack);
+					}
+					break;
+				}
 				case Barter_BuyerTransactionComplete: {
 					auto seller = ClientList::Instance()->FindCharacter(in->seller_name);
 					if (seller) {
 						ZSList::Instance()->SendPacket(seller->zone(), seller->instance(), pack);
+					}
+					else {
+						auto buyer = ClientList::Instance()->FindCharacter(in->buyer_name);
+						if (buyer) {
+							ZSList::Instance()->SendPacket(buyer->zone(), buyer->instance(), pack);
+						}
 					}
 
 					break;

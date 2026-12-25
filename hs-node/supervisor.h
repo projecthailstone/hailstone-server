@@ -36,6 +36,9 @@
 // Everything runs on EQ::EventLoop's thread.
 
 #include "hs-node/node_core.h"
+#ifdef __linux__
+#include "hs-node/host_metrics.h"
+#endif
 
 #include "common/json/json.hpp"
 
@@ -92,6 +95,8 @@ public:
 	// proc.restart: {name, signal?, timeout_s?, delay_ms?}: stops it (as proc.stop) and starts it again, both here, so
 	// it works when the asker is the process itself (hs-control). With delay_ms (1 to 10000) it is answered at once and
 	// restarted after the delay. A process that is not running is started.
+	void   RestartZone(const nlohmann::json& request, Done done);
+	void   RestartInstallation(const nlohmann::json& request, Done done);
 	void   RestartProcess(const nlohmann::json& request, Done done);
 	// release.fetch {sha}: a release present here and verifying is ok; fetching from another machine comes with D5-15.
 	Result FetchRelease(const nlohmann::json& request);
@@ -125,6 +130,9 @@ public:
 
 private:
 	struct Proc;
+	struct Installation;
+	std::unique_ptr<Installation> m_installation;
+	void AdvanceInstallation();
 
 	void   Tick();
 	void   Metrics();
@@ -158,7 +166,9 @@ private:
 	uv_signal_t*                       m_sigchld       = nullptr;
 	bool                               m_shutting_down = false;
 	std::function<void()>              m_shutdown_done;
-	uint64_t                           m_metrics_at    = 0;
+#ifdef __linux__
+	HostMetrics                        m_host_metrics;
+#endif
 	uint64_t                           m_last_tick_ms  = 0; // Tick's last run (a stall of the loop is logged)
 
 	static Supervisor* s_instance;

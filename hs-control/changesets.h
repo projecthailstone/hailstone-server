@@ -78,11 +78,14 @@ struct PutRequest {
 	bool                       partial = false; // row holds some columns: the rest from the row now (update) or the defaults (insert)
 	bool                       rebase  = false; // move a drafted update or delete onto base_hash, the row now (slice M8)
 };
-Answer PutRow(Database& db, uint64_t id, const Actor& a, const PutRequest& req);
+bool LootRestorable(Database& db, const cc::TableInfo& table, const cc::RowValues& row, bool lock);
+bool MerchantRestorable(Database& db, const cc::TableInfo& table, const cc::RowValues& row, bool lock);
+// Supply the worker-owned Player connection for split schemas. The default is single-schema.
+Answer PutRow(Database& db, uint64_t id, const Actor& a, const PutRequest& req, Database* player = nullptr);
 Answer DeleteRow(Database& db, uint64_t id, const Actor& a, const std::string& table, const cc::RowValues& key);
 
 // submit, approve, reject, abandon (`note`: the reviewer's reason, kept in review_note and the audit).
-Answer Transition(Database& db, uint64_t id, const Actor& a, cc::Action action, const std::string& note);
+Answer Transition(Database& db, uint64_t id, const Actor& a, cc::Action action, const std::string& note, Database* player = nullptr);
 // A new draft holding the published change set's before values.
 Answer Revert(Database& db, uint64_t id, const Actor& a);
 
@@ -90,12 +93,13 @@ struct PublishOptions {
 	bool validate_only      = false; // POST validate: steps 1 to 7, then a rollback
 	bool repop              = false; // spawns: "repop": the zones of the change set's spawn rows repop (slice M6)
 	bool reset_quest_timers = false;
+	bool offline_maintenance = false; // standalone process option only, never from the request
 };
 // The publish (management.md "Publishing"): the publish lock (10 s), the checks, one transaction with the rows,
 // RunApply kind publish (force_bump), the server-maintained script columns, the change set's state and effects and
 // the audit rows; any failure rolls back and marks the change set failed. A caller who may only submit gets it
 // submitted instead (202).
-Answer Publish(Database& db, uint64_t id, const Actor& a, const PublishOptions& o);
+Answer Publish(Database& db, uint64_t id, const Actor& a, const PublishOptions& o, Database* player = nullptr);
 
 // ---- Quests ----
 

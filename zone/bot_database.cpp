@@ -2650,7 +2650,12 @@ void BotDatabase::CheckBotSpells() {
 		spell = spells[s.spell_id];
 		spell_id = spell.id;
 
-		if (spell.classes[s.npc_spells_id - (BOT_CLASS_BASE_ID_PREFIX + 1)] >= 255) {
+		// Parent-only spell lists need not correspond to any class.
+		const int64_t class_id = static_cast<int64_t>(s.npc_spells_id) - BOT_CLASS_BASE_ID_PREFIX;
+		if (class_id < Class::Warrior || class_id > Class::Berserker) {
+			continue;
+		}
+		if (spell.classes[class_id - 1] >= 255) {
 			LogBotSpellTypeChecks("{} [#{}] is not usable by a {} [#{}].", GetSpellName(spell_id), spell_id, GetClassIDName(s.npc_spells_id - BOT_CLASS_BASE_ID_PREFIX), s.npc_spells_id);
 		}
 		else {
@@ -2773,7 +2778,22 @@ void BotDatabase::CheckBotSpells() {
 }
 
 void BotDatabase::MapCommandedSpellTypeMinLevels() {
-	commanded_spell_type_min_levels.clear();
+	// A direct spell masks the same parent spell even if the direct
+	// entry is currently level or bucket gated. Read all class summaries
+	// from one snapshot and retain the previous map on a failed reload.
+	const auto sql = fmt::format(
+		"SELECT c.id, e.spell_id, e.type, e.minlevel FROM npc_spells c "
+		"JOIN npc_spells l ON l.id=c.id OR (l.id=c.parent_list AND l.id>0) "
+		"JOIN bot_spells_entries e ON e.npc_spells_id=l.id "
+		"WHERE c.id BETWEEN {} AND {} AND (c.id=l.id OR NOT EXISTS "
+		"(SELECT 1 FROM bot_spells_entries d WHERE d.npc_spells_id=c.id AND d.spell_id=e.spell_id))",
+		BOT_CLASS_BASE_ID_PREFIX + Class::Warrior, BOT_CLASS_BASE_ID_PREFIX + Class::Berserker);
+	auto result = content_db.QueryDatabase(sql, false);
+	if (!result.Success()) {
+		LogError("Could not refresh bot command spell levels");
+		return;
+	}
+	decltype(commanded_spell_type_min_levels) next;
 
 	auto start = std::min({ BotSpellTypes::START, BotSpellTypes::COMMANDED_START, BotSpellTypes::DISCIPLINE_START });
 	auto end = std::max({ BotSpellTypes::END, BotSpellTypes::COMMANDED_END, BotSpellTypes::DISCIPLINE_END });
@@ -2784,59 +2804,63 @@ void BotDatabase::MapCommandedSpellTypeMinLevels() {
 		}
 
 		for (int x = Class::Warrior; x <= Class::Berserker; ++x) {
-			commanded_spell_type_min_levels[i][x] = {UINT8_MAX, "" };
+			next[i][x] = {UINT8_MAX, "" };
 		}
 	}
 
-	auto spell_list = BotSpellsEntriesRepository::All(content_db);
-
-	for (const auto& s : spell_list) {
-		if (!IsValidSpell(s.spell_id)) {
-			LogBotSpellTypeChecks("{} is an invalid spell", s.spell_id);
+	for (auto row : result) {
+		if (!row[0] || !row[1] || !row[2] || !row[3]) continue;
+		const int32_t class_list = Strings::ToInt(row[0]);
+		const auto spell_id = Strings::ToUnsignedInt(row[1]);
+		const auto type = Strings::ToUnsignedInt(row[2]);
+		const auto min_level = Strings::ToUnsignedInt(row[3]);
+		if (!IsValidSpell(spell_id)) {
+			LogBotSpellTypeChecks("{} is an invalid spell", spell_id);
 			continue;
 		}
 
-		auto spell = spells[s.spell_id];
+		const auto& spell = spells[spell_id];
 
 		if (spell.target_type == ST_Self) {
 			continue;
 		}
 
-		int32_t bot_class = s.npc_spells_id - BOT_CLASS_BASE_ID_PREFIX;
+		int32_t bot_class = class_list - BOT_CLASS_BASE_ID_PREFIX;
 
 		if (
 			!EQ::ValueWithin(bot_class, Class::Warrior, Class::Berserker) ||
-			!Bot::IsValidBotSpellType(s.type)
+			!Bot::IsValidBotSpellType(type)
 		) {
 			continue;
 		}
 
 		for (int i = start; i <= end; ++i) {
-			if (s.minlevel > commanded_spell_type_min_levels[i][bot_class].min_level) {
+			if (min_level > next[i][bot_class].min_level) {
 				continue;
 			}
 
 			if (
 				i > BotSpellTypes::PARENT_TYPE_END &&
-				i != s.type &&
-				Bot::GetParentSpellType(i) != s.type
+				i != type &&
+				Bot::GetParentSpellType(i) != type
 			) {
 				continue;
 			}
 
-			if (!Bot::IsValidSpellTypeBySpellID(i, s.spell_id)) {
+			if (!Bot::IsValidSpellTypeBySpellID(i, spell_id)) {
 				continue;
 			}
 
-			if (s.minlevel < commanded_spell_type_min_levels[i][bot_class].min_level) {
-				commanded_spell_type_min_levels[i][bot_class].min_level   = s.minlevel;
-				commanded_spell_type_min_levels[i][bot_class].description = StringFormat(
+			if (min_level < next[i][bot_class].min_level) {
+				next[i][bot_class].min_level   = min_level;
+				next[i][bot_class].description = StringFormat(
 					"%s [#%u] - Level %u",
 					GetClassIDName(bot_class),
 					bot_class,
-					s.minlevel
+					min_level
 				);
 			}
 		}
 	}
+	commanded_spell_type_min_levels.swap(next);
 }

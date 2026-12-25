@@ -42,7 +42,7 @@
 // the custom track (database_update_manifest_custom.h, CUSTOM_BINARY_DATABASE_VERSION), never here.
 #define CURRENT_BINARY_DATABASE_VERSION 9330
 #define CURRENT_BINARY_BOTS_DATABASE_VERSION 9057
-#define CUSTOM_BINARY_DATABASE_VERSION 39
+#define CUSTOM_BINARY_DATABASE_VERSION 43
 // hailstorm (docs/server/hot-patch-ops.md 5.2, slice D5-3a): every custom expand entry up to this version must be
 // applied before any process of this build starts (DatabaseUpdate::BootCheck); data and contract entries never are.
 // It follows CUSTOM_BINARY_DATABASE_VERSION, so every expand entry this build carries is required. Set it to a number

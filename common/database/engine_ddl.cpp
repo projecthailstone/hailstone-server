@@ -178,7 +178,7 @@ std::vector<EngineDdl> MakeList()
 		"`role` VARCHAR(32) NOT NULL DEFAULT '', "
 		"`request_id` CHAR(16) NOT NULL DEFAULT '', "
 		"`action` VARCHAR(64) NOT NULL, "
-		"`result` ENUM('ok','denied','failed') NOT NULL, "
+		"`result` ENUM('ok','denied','failed','requested','unknown') NOT NULL, "
 		"`target_type` VARCHAR(64) NOT NULL DEFAULT '', "
 		"`target_key` VARCHAR(512) NOT NULL DEFAULT '', "
 		"`changeset_id` BIGINT UNSIGNED NULL, "

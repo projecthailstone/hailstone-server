@@ -168,12 +168,6 @@ const std::vector<int> &StaticDataOnly()
 	return types;
 }
 
-// a zone thread does not own these: the host has them, and got them with its other zones (zone-hosts.md 3.10)
-bool HostLevel(int type)
-{
-	return type == ServerReload::Type::Opcodes || type == ServerReload::Type::Logs;
-}
-
 } // namespace
 
 std::vector<int> CatchUpTypes(int type, bool held)
@@ -181,7 +175,10 @@ std::vector<int> CatchUpTypes(int type, bool held)
 	if (type == kContentInvalidate) {
 		return {kContentInvalidate};
 	}
-	if (type <= ServerReload::Type::ReloadTypeNone || type >= ServerReload::Type::Max || HostLevel(type)) {
+	// Opcode tables require exclusive host ownership. Log settings use the host-shared reload handler, so a gap
+	// catch-up must queue them too (otherwise its floor can pass a live Logs generation before the packet arrives).
+	if (type <= ServerReload::Type::ReloadTypeNone || type >= ServerReload::Type::Max ||
+	    type == ServerReload::Type::Opcodes) {
 		return {};
 	}
 	if (!IsAction(type) || !held) {
@@ -422,14 +419,21 @@ bool Tracker::Accept(uint64_t generation, int kind)
 	return true;
 }
 
-void Tracker::Processed(int kind)
+std::vector<uint64_t> Tracker::Processed(int kind, bool succeeded)
 {
+	std::vector<uint64_t> covered;
 	for (auto it = pending_.begin(); it != pending_.end();) {
 		auto &kinds = it->second;
-		for (auto k = kinds.begin(); k != kinds.end();) {
-			k = Covers(kind, *k) ? kinds.erase(k) : std::next(k);
+		const bool ran = std::any_of(kinds.begin(), kinds.end(), [kind](int queued) { return Covers(kind, queued); });
+		if (ran) {
+			covered.push_back(it->first);
 		}
-		if (kinds.empty()) {
+		if (succeeded) {
+			for (auto k = kinds.begin(); k != kinds.end();) {
+				k = Covers(kind, *k) ? kinds.erase(k) : std::next(k);
+			}
+		}
+		if (succeeded && kinds.empty()) {
 			done_.insert(it->first);
 			it = pending_.erase(it);
 		}
@@ -438,6 +442,7 @@ void Tracker::Processed(int kind)
 		}
 	}
 	Advance();
+	return covered;
 }
 
 void Tracker::Advance()

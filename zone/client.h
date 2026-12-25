@@ -1041,7 +1041,7 @@ public:
 	void AssignToInstance(uint16 instance_id);
 	void RemoveFromInstance(uint16 instance_id);
 	void WhoAll();
-	bool CheckLoreConflict(const EQ::ItemData* item);
+	bool CheckLoreConflict(const EQ::ItemData* item, int16 excluded_slot = EQ::invslot::SLOT_INVALID);
 	void ChangeLastName(std::string last_name);
 	void GetGroupAAs(GroupLeadershipAA_Struct *into) const;
 	void GetRaidAAs(RaidLeadershipAA_Struct *into) const;
@@ -1385,7 +1385,7 @@ public:
 	void RemoveItem(uint32 item_id, uint32 quantity = 1);
 	void RemoveItemBySerialNumber(uint32 serial_number, uint32 quantity = 1);
 	bool SwapItem(MoveItem_Struct* move_in);
-	void SwapItemResync(MoveItem_Struct* move_slots);
+	void SwapItemResync(MoveItem_Struct* move_slots, bool notify = true);
 	void PutLootInInventory(int16 slot_id, const EQ::ItemInstance &inst, LootItem** bag_item_data = 0);
 	bool AutoPutLootInInventory(EQ::ItemInstance& inst, bool try_worn = false, bool try_cursor = true, LootItem** bag_item_data = 0);
 	bool SummonItem(uint32 item_id, int16 charges = -1, uint32 aug1 = 0, uint32 aug2 = 0, uint32 aug3 = 0, uint32 aug4 = 0, uint32 aug5 = 0, uint32 aug6 = 0, bool attuned = false, uint16 to_slot = EQ::invslot::slotCursor, uint32 ornament_icon = 0, uint32 ornament_idfile = 0, uint32 ornament_hero_model = 0);
@@ -1503,6 +1503,8 @@ public:
 	bool CheckTitle(int title_set);
 	void EnableTitle(int title_set, bool insert = true);
 	const std::vector<PlayerTitlesetsRepository::PlayerTitlesets>& GetTitles() { return m_player_title_sets; };
+	// Replace the zone-thread membership cache without writing grants or changing worn titles.
+	void ReplaceTitleSetCache(std::vector<PlayerTitlesetsRepository::PlayerTitlesets> grants) { m_player_title_sets.swap(grants); }
 	void RemoveTitle(int title_set);
 
 	void EnteringMessages(Client* client);

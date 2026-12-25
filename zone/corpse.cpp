@@ -1004,13 +1004,15 @@ void Corpse::AddItem(
 		return;
 	}
 
+	BumpLiveLootGeneration();
 	m_is_corpse_changed = true;
 
-	auto i = new LootItem;
+	auto i = new LootItem{};
 
 	i->item_id             = itemnum;
 	i->charges             = charges;
 	i->equip_slot          = slot;
+	i->lootslot            = 0xFFFF;
 	i->aug_1               = aug1;
 	i->aug_2               = aug2;
 	i->aug_3               = aug3;
@@ -1085,6 +1087,7 @@ void Corpse::RemoveItem(LootItem *item_data)
 		auto sitem = *iter;
 		if (sitem != item_data) { continue; }
 
+		BumpLiveLootGeneration();
 		m_is_corpse_changed = true;
 		m_item_list.erase(iter);
 
@@ -1112,6 +1115,7 @@ void Corpse::RemoveItemByID(uint32 item_id, int quantity)
 	if (!HasItem(item_id)) {
 		return;
 	}
+	BumpLiveLootGeneration();
 
 	int       removed_count = 0;
 	for (auto current_item  = m_item_list.begin(); current_item != m_item_list.end(); ++current_item) {
@@ -1147,6 +1151,7 @@ void Corpse::RemoveItemByID(uint32 item_id, int quantity)
 
 void Corpse::SetCash(uint32 in_copper, uint32 in_silver, uint32 in_gold, uint32 in_platinum)
 {
+	BumpLiveLootGeneration();
 	m_copper            = in_copper;
 	m_silver            = in_silver;
 	m_gold              = in_gold;
@@ -1156,6 +1161,7 @@ void Corpse::SetCash(uint32 in_copper, uint32 in_silver, uint32 in_gold, uint32 
 
 void Corpse::RemoveCash()
 {
+	BumpLiveLootGeneration();
 	m_copper            = 0;
 	m_silver            = 0;
 	m_gold              = 0;
@@ -1406,6 +1412,7 @@ void Corpse::MakeLootRequestPackets(Client *c, const EQApplicationPacket *app)
 		return;
 	}
 
+	BumpLiveLootGeneration();
 	m_being_looted_by_entity_id = c->GetID();
 	c->CommonBreakInvisible(); // we should be "all good" so lets break invis now instead of earlier before all error checking is done
 

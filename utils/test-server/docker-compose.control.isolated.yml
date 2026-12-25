@@ -1,0 +1,9 @@
+# Overlay for a test-only Docker bridge. Keep the base file usable unchanged.
+networks:
+  default:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${CONTROL_GAME_SUBNET:?set CONTROL_GAME_SUBNET in the private isolated test environment}
+          gateway: ${SERVER_ADDRESS:?set SERVER_ADDRESS to the test bridge gateway}
+

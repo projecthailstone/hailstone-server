@@ -17,12 +17,18 @@
 */
 #include "world/world_control_link.h"
 
+#include "common/classes.h"
+#include "common/emu_versions.h"
+#include "common/guilds.h"
+#include "common/races.h"
+#include "world/wguild_mgr.h"
 #include "common/content_audit.h"
 #include "common/content_feed.h"
 #include "common/hs_audit.h"
 #include "common/hs_build_id.h"
 #include "common/hs_content_invalidate.h"
 #include "common/hs_reload_generation.h"
+#include "common/hs_reload_choices.h"
 #include "common/eqemu_logsys.h"
 #include "common/hs_control_protocol.h"
 #include "common/hs_placement.h"
@@ -33,15 +39,19 @@
 #include "common/timer.h"
 #include "common/version.h"
 #include "common/hs_live_ops.h"
+#include "common/zone_store.h"
 #include "common/rulesys.h"
 #include "common/strings.h"
 #include <chrono>
 #include "world/clientlist.h"
 #include "world/cliententry.h"
 #include "world/dynamic_zone_manager.h"
+#include "world/login_server_list.h"
 #include "world/shared_task_manager.h"
 #include "world/world_cluster.h"
+#include "world/world_config.h"
 #include "world/world_content_feed.h"
+#include "world/world_leader.h"
 #include "world/worlddb.h"
 #include "world/zone_host_link.h"
 #include "world/zonelist.h"
@@ -50,9 +60,13 @@
 #include "fmt/format.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cstring>
 #include <memory>
 #include <map>
+#include <openssl/rand.h>
+#include <string>
+#include <utility>
 #include <set>
 
 namespace WorldControlLink {
@@ -62,6 +76,25 @@ namespace {
 namespace proto = hs::control::protocol;
 using nlohmann::json;
 
+bool ReadU32Field(const json& object, const char* name, uint32_t max, uint32_t& out)
+{
+	const auto it = object.find(name);
+	if (it == object.end() || !it->is_number_integer()) return false;
+	if (it->is_number_unsigned()) {
+		const auto value = it->get<uint64_t>();
+		if (value > max) return false;
+		out = static_cast<uint32_t>(value);
+		return true;
+	}
+	const auto value = it->get<int64_t>();
+	if (value < 0 || static_cast<uint64_t>(value) > max) return false;
+	out = static_cast<uint32_t>(value);
+	return true;
+}
+
+// The 32-bit game timer wraps after about 49 days. Keep a monotonic
+// process baseline independent of controller connection and reloads.
+const auto g_world_started = std::chrono::steady_clock::now();
 std::shared_ptr<EQ::Net::ServertalkServerConnection> g_connection;
 
 // In-game Server Management requests waiting for hs-control (slice N8c), by the envelope's request id.
@@ -127,6 +160,7 @@ json ZonesJson()
 		zones.push_back(json{
 			{"id", z->GetID()},
 			{"short_name", z->GetZoneID() ? std::string(z->GetZoneName()) : std::string()},
+			{"long_name", z->GetZoneID() ? std::string(z->GetZoneLongName()) : std::string()},
 			{"zone_id", z->GetZoneID()},
 			{"instance", z->GetInstanceID()},
 			{"players", z->NumPlayers()},
@@ -209,6 +243,9 @@ void ContentStatus(const Replier& reply)
 	const auto& feed = hs::content::Feed::Instance();
 	reply(proto::Status::Ok, json{
 		{"op", proto::op::kContentStatus},
+		{"online_clients", ClientList::Instance()->GetClientCount()},
+		{"world_uptime_s", std::chrono::duration_cast<std::chrono::seconds>(
+			std::chrono::steady_clock::now() - g_world_started).count()},
 		{"text", WorldContentFeed::StatusText()},
 		{"set", SetHex(feed.SetId())},
 		{"version", feed.Version()},
@@ -513,71 +550,585 @@ uint32 NowMs()
 // Opaque selectors live only in this world. The dashboard never receives the play session.
 struct Selection {
 	hs::live::Target target;
-	std::string key;
-	uint32 seen;
+	std::string token;
+	uint32 created_ms;
 };
+using SelectionKey = std::pair<std::string, uint32>;
+std::map<SelectionKey, Selection> selections;
 struct PendingAction {
 	uint32 server, sent;
 	Replier reply;
 };
-std::map<uint32, Selection> selections;
-std::map<uint32, PendingAction> actions;
+using ActionKey = std::pair<uint64, uint32>;
+std::map<ActionKey, PendingAction> actions;
+struct PendingInspect {
+	uint32 server, sent;
+	Replier reply;
+};
+std::map<ActionKey, PendingInspect> inspections;
 uint32 action_id = 0;
+static constexpr size_t kMaxSelections = 4096;
+
+static std::string GenerateToken()
+{
+	unsigned char buf[16];
+	if (RAND_bytes(buf, static_cast<int>(sizeof(buf))) != 1) return {};
+	static constexpr char hex_lower[] = "0123456789abcdef";
+	std::string token(32, '\0');
+	for (int i = 0; i < 16; ++i) {
+		token[i * 2] = hex_lower[(buf[i] >> 4) & 0x0F];
+		token[i * 2 + 1] = hex_lower[buf[i] & 0x0F];
+	}
+	return token;
+}
+
+static void CleanupSelections(uint32 now_ms)
+{
+	for (auto it = selections.begin(); it != selections.end();) {
+		if (static_cast<uint32>(now_ms - it->second.created_ms) >= 30000u) it = selections.erase(it);
+		else ++it;
+	}
+}
 
 hs::live::Target Current(ClientListEntry* c)
 {
 	auto* server = c->Server();
-	return {c->CharID(), c->zone(), c->instance(), server ? server->GetID() : 0,
+	return {c->AccountID(), c->CharID(), c->zone(), c->instance(), server ? server->GetID() : 0,
 		c->HailstoneSessionCharacter() == c->CharID() ? c->HailstoneSession() : 0};
 }
 
 void Players(const json& body, const Replier& reply)
 {
+	// --- Strict operator_key validation ---
+	auto op_it = body.find("operator_key");
+	if (op_it == body.end() || !op_it->is_string()) {
+		reply(proto::Status::Refused, {{"message", "Missing or invalid operator_key."}});
+		return;
+	}
+	const auto& operator_key = op_it->get_ref<const std::string&>();
+	if (operator_key.empty() || operator_key.size() > 128) {
+		reply(proto::Status::Refused, {{"message", "operator_key must be 1 to 128 characters."}});
+		return;
+	}
+
+	// --- Optional q (string) ---
+	std::string query;
+	auto q_it = body.find("q");
+	if (q_it != body.end()) {
+		if (!q_it->is_string()) {
+			reply(proto::Status::Refused, {{"message", "Invalid q parameter."}});
+			return;
+		}
+		query = Strings::ToLower(q_it->get_ref<const std::string&>());
+	}
+
+	// --- Optional offset (unsigned integer <= UINT32_MAX) ---
+	size_t offset = 0;
+	auto off_it = body.find("offset");
+	if (off_it != body.end()) {
+		if (!off_it->is_number_integer()) {
+			reply(proto::Status::Refused, {{"message", "Invalid offset parameter."}});
+			return;
+		}
+		uint64_t ov = 0;
+		if (off_it->is_number_unsigned()) ov = off_it->get<uint64_t>();
+		else {
+			const auto signed_value = off_it->get<int64_t>();
+			if (signed_value < 0) {
+				reply(proto::Status::Refused, {{"message", "Invalid offset parameter."}});
+				return;
+			}
+			ov = static_cast<uint64_t>(signed_value);
+		}
+		if (ov > UINT32_MAX) {
+			reply(proto::Status::Refused, {{"message", "offset exceeds maximum value."}});
+			return;
+		}
+		offset = static_cast<size_t>(ov);
+	}
+
+	// --- Optional manage (boolean) ---
+	bool manage = false;
+	auto mg_it = body.find("manage");
+	if (mg_it != body.end()) {
+		if (!mg_it->is_boolean()) {
+			reply(proto::Status::Refused, {{"message", "Invalid manage parameter."}});
+			return;
+		}
+		manage = mg_it->get<bool>();
+	}
+	bool inspect = false;
+	auto in_it = body.find("inspect");
+	if (in_it != body.end()) {
+		if (!in_it->is_boolean()) {
+			reply(proto::Status::Refused, {{"message", "Invalid inspect parameter."}});
+			return;
+		}
+		inspect = in_it->get<bool>();
+	}
+
+	const uint32 now = NowMs();
+	CleanupSelections(now);
+	if (manage && (!WorldLeader::Leading() || WorldCluster::HandoverBegan() || WorldCluster::HandingOver())) {
+		reply(proto::Status::Refused, {{"message", "World is not accepting player actions during handover."}});
+		return;
+	}
+
 	std::vector<ClientListEntry*> entries;
 	ClientList::Instance()->GetClients("", entries);
-	const auto query = Strings::ToLower(body.value("q", std::string()));
+
 	entries.erase(std::remove_if(entries.begin(), entries.end(), [&](auto* c) {
-		return !c || !c->CharID() || (c->Online() != CLE_Status::InZone && c->Online() != CLE_Status::Zoning) ||
+		return !c || !c->CharID() ||
+			(c->Online() != CLE_Status::InZone && c->Online() != CLE_Status::Zoning) ||
 			Strings::ToLower(std::string(c->name())).find(query) == std::string::npos;
 	}), entries.end());
-	std::sort(entries.begin(), entries.end(), [](auto* a, auto* b) { return a->CharID() < b->CharID(); });
+
+	std::sort(entries.begin(), entries.end(),
+		[](auto* a, auto* b) { return a->CharID() < b->CharID(); });
+
 	json rows = json::array();
-	for (size_t i = body.value("offset", 0u); i < entries.size() && rows.size() < 50; ++i) {
+	for (size_t i = offset; i < entries.size() && rows.size() < 50; ++i) {
 		auto* c = entries[i];
 		auto t = Current(c);
-		std::string key;
-		if (body.value("manage", false) && c->Admin() == 0 && c->Online() == CLE_Status::InZone && t.Matches(t)) {
-			static uint64 serial = std::chrono::system_clock::now().time_since_epoch().count();
-			auto& slot = selections[t.character];
-			if (!slot.target.Matches(t)) slot = {t, std::to_string(++serial), NowMs()};
-			slot.seen = NowMs();
-			key = slot.key;
+		std::string sel_token;
+
+		if ((manage || inspect) && c->Admin() == 0 && c->Online() == CLE_Status::InZone) {
+			SelectionKey key{operator_key, t.character};
+			auto sel_it = selections.find(key);
+
+			if (sel_it != selections.end() &&
+			    (!sel_it->second.target.Matches(t) ||
+			     static_cast<uint32>(now - sel_it->second.created_ms) >= 30000u)) {
+				selections.erase(sel_it);
+				sel_it = selections.end();
+			}
+			if (sel_it != selections.end()) {
+				// Reuse only if exact target match and age < 30 s; never refresh created_ms.
+				sel_token = sel_it->second.token;
+			} else if (t.Complete() && selections.size() < kMaxSelections) {
+				auto token = GenerateToken();
+				if (!token.empty()) {
+					selections.emplace(key, Selection{t, token, now});
+					sel_token = token;
+				}
+				// RNG failure or map full: leave sel_token empty (never predictable).
+			}
 		}
-		rows.push_back({{"id", t.character}, {"name", c->name()}, {"level", c->level()},
-			{"zone", t.zone}, {"instance", t.instance}, {"state", c->Online() == CLE_Status::InZone ? "in zone" : "zoning"},
-			{"selection", key}});
+
+		const auto guild = c->GuildID() == GUILD_NONE ? 0u : c->GuildID();
+		const auto version = static_cast<EQ::versions::ClientVersion>(c->GetClientVersion());
+		rows.push_back({{"id", t.character}, {"name", hs::audit::CleanText(c->name())}, {"level", c->level()},
+			{"class_id", c->class_()}, {"class_name", GetClassIDName(c->class_())},
+			{"race", c->race()}, {"race_name", GetRaceIDName(c->race())},
+			{"guild_id", guild}, {"guild_name", guild ? hs::audit::CleanText(guild_mgr.GetGuildName(guild)) : ""},
+			{"client_version", c->GetClientVersion()}, {"client_name", EQ::versions::ClientVersionName(version)},
+			{"zone", t.zone}, {"instance", t.instance},
+			{"state", c->Online() == CLE_Status::InZone ? "in zone" : "zoning"},
+			{"selection", sel_token}});
 	}
+
 	reply(proto::Status::Ok, {{"rows", rows}, {"total", entries.size()}});
+}
+
+void RestartWarning(const json& body, const Replier& reply)
+{
+	// WorldLink adds "op". Only accept a minute count, never arbitrary broadcast text.
+	const auto field = body.find("minutes");
+	if (!WorldLeader::Leading() || WorldCluster::HandoverBegan() || WorldCluster::HandingOver() ||
+	    field == body.end() || !field->is_number_integer() ||
+	    *field < 0 || field->get<uint64_t>() > 60) {
+		reply(proto::Status::Refused, {{"message", "Expected a restart warning of 0 to 60 whole minutes."}});
+		return;
+	}
+	const auto minutes = field->get<unsigned>();
+	const std::string message = minutes
+		? fmt::format("Scheduled restart in {} minute{}. You may be disconnected.",
+			minutes, minutes == 1 ? "" : "s")
+		: "The scheduled restart has been cancelled.";
+
+	auto* zones = ZSList::Instance();
+	zones->SendEmoteMessageRaw(nullptr, 0, AccountStatus::Player, Chat::Yellow, message.c_str());
+	ServerPacket packet(ServerOP_WWMarquee, sizeof(WWMarquee_Struct));
+	auto* marquee = reinterpret_cast<WWMarquee_Struct*>(packet.pBuffer);
+	marquee->type       = Chat::Yellow;
+	marquee->priority   = 510;
+	marquee->duration   = 5000;
+	marquee->min_status = AccountStatus::Player;
+	marquee->max_status = AccountStatus::Player;
+	strn0cpy(marquee->message, message.c_str(), sizeof(marquee->message));
+	zones->SendPacketToOwners(&packet);
+	reply(proto::Status::Ok, {{"minutes", minutes}});
 }
 
 void PlayerAction(const json& body, const Replier& reply)
 {
-	const auto id = body.value("id", 0u);
-	auto it = selections.find(id);
-	auto* c = ClientList::Instance()->FindCLEByCharacterID(id);
-	if (it == selections.end() || it->second.key != body.value("selection", std::string()) ||
-		NowMs() - it->second.seen > 60000 || !c || c->Online() != CLE_Status::InZone ||
-		c->Admin() != 0 || !it->second.target.Matches(Current(c))) {
+	const auto world_epoch = WorldLeader::WorldEpoch();
+	if (!WorldLeader::Leading() || !world_epoch || WorldCluster::HandoverBegan() || WorldCluster::HandingOver()) {
+		reply(proto::Status::Refused, {{"message", "This world is not accepting player actions."}});
+		return;
+	}
+
+	// --- Strict operator_key validation (1..128 string) ---
+	auto op_it = body.find("operator_key");
+	if (op_it == body.end() || !op_it->is_string()) {
+		reply(proto::Status::Refused, {{"message", "Missing or invalid operator_key."}});
+		return;
+	}
+	const auto& operator_key = op_it->get_ref<const std::string&>();
+	if (operator_key.empty() || operator_key.size() > 128) {
+		reply(proto::Status::Refused, {{"message", "operator_key must be 1 to 128 characters."}});
+		return;
+	}
+
+	// --- id: integer in uint32 range ---
+	auto id_it = body.find("id");
+	if (id_it == body.end() || !id_it->is_number_integer()) {
+		reply(proto::Status::Refused, {{"message", "Missing or invalid player id."}});
+		return;
+	}
+	uint64_t id_val = 0;
+	if (id_it->is_number_unsigned()) id_val = id_it->get<uint64_t>();
+	else {
+		const auto signed_value = id_it->get<int64_t>();
+		if (signed_value < 0) {
+			reply(proto::Status::Refused, {{"message", "Missing or invalid player id."}});
+			return;
+		}
+		id_val = static_cast<uint64_t>(signed_value);
+	}
+	if (id_val > UINT32_MAX) {
+		reply(proto::Status::Refused, {{"message", "Player id exceeds maximum value."}});
+		return;
+	}
+	const auto player_id = static_cast<uint32_t>(id_val);
+
+	// --- selection: exactly 32 lowercase hex characters ---
+	auto sel_it = body.find("selection");
+	if (sel_it == body.end() || !sel_it->is_string()) {
+		reply(proto::Status::Refused, {{"message", "Missing or invalid selection token."}});
+		return;
+	}
+	const auto& sel_token = sel_it->get_ref<const std::string&>();
+	if (sel_token.size() != 32) {
+		reply(proto::Status::Refused, {{"message", "Invalid selection token format."}});
+		return;
+	}
+	for (char ch : sel_token) {
+		if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) {
+			reply(proto::Status::Refused, {{"message", "Invalid selection token format."}});
+			return;
+		}
+	}
+
+	// --- action: live player operations, including same-zone teleport/summon ---
+	auto act_it = body.find("action");
+	if (act_it == body.end() || !act_it->is_string()) {
+		reply(proto::Status::Refused, {{"message", "Missing or invalid action."}});
+		return;
+	}
+	const auto& action = act_it->get_ref<const std::string&>();
+	if (action != "kick" && action != "message" && action != "heal" && action != "kill" && action != "ban" && action != "teleport" && action != "summon" && action != "move_item" && action != "remove_item" && action != "set_coin" && action != "set_item" && action != "update_item") {
+		reply(proto::Status::Refused, {{"message", "Action is unsupported."}});
+		return;
+	}
+	json position = json::object();
+	json inventory_move = json::object();
+	json inventory_remove = json::object();
+	json inventory_coin = json::object();
+	json inventory_item = json::object();
+	if (action == "move_item") {
+		uint32_t from_slot = 0, to_slot = 0, expected_from = 0, expected_to = 0;
+		if (!ReadU32Field(body, "from_slot", 32767, from_slot) ||
+		    !ReadU32Field(body, "to_slot", 32767, to_slot) ||
+		    !ReadU32Field(body, "expected_from_item_id", UINT32_MAX, expected_from) ||
+		    !ReadU32Field(body, "expected_to_item_id", UINT32_MAX, expected_to) ||
+		    !hs::live::ValidPlayerInventoryMoveRequest(from_slot, to_slot, expected_from, expected_to)) {
+			reply(proto::Status::Refused, {{"message", "Inventory move request is invalid."}});
+			return;
+		}
+		inventory_move = {{"from_slot", from_slot}, {"to_slot", to_slot},
+			{"expected_from_item_id", expected_from}, {"expected_to_item_id", expected_to}};
+	}
+	else if (action == "remove_item") {
+		auto edit_it = body.find("inventory_remove");
+		if (edit_it == body.end() || !edit_it->is_object() || edit_it->size() != 3 ||
+		    !edit_it->contains("force_empty") || !edit_it->at("force_empty").is_boolean()) {
+			reply(proto::Status::Refused, {{"message", "Inventory removal request is invalid."}});
+			return;
+		}
+		uint32_t slot = 0, expected_item = 0;
+		if (!ReadU32Field(*edit_it, "slot", UINT32_MAX, slot) || !ReadU32Field(*edit_it, "expected_item_id", UINT32_MAX, expected_item) ||
+		    !hs::live::ValidPlayerInventoryRemove(slot, expected_item)) {
+			reply(proto::Status::Refused, {{"message", "Inventory removal request is invalid."}});
+			return;
+		}
+		inventory_remove = {{"slot", slot}, {"expected_item_id", expected_item}, {"force_empty", edit_it->at("force_empty")}};
+	}
+	else if (action == "set_item" || action == "update_item") {
+		auto edit_it = body.find("inventory_item");
+		uint32_t slot = 0, expected_item = 0, item_id = 0, color = 0;
+		if (edit_it == body.end() || !edit_it->is_object() ||
+			!ReadU32Field(*edit_it, "slot", INT16_MAX, slot) ||
+			!ReadU32Field(*edit_it, "expected_item_id", UINT32_MAX, expected_item) ||
+			(action == "set_item" && !ReadU32Field(*edit_it, "item_id", UINT32_MAX, item_id))) {
+			reply(proto::Status::Refused, {{"message", "Inventory item request is invalid."}});
+			return;
+		}
+		bool charges_present = false;
+		int32_t charges = 0;
+		if (edit_it->contains("charges")) {
+			const auto& value = edit_it->at("charges");
+			if (!value.is_number_integer() || value.get<int64_t>() < INT32_MIN || value.get<int64_t>() > INT32_MAX) {
+				reply(proto::Status::Refused, {{"message", "Inventory item request is invalid."}});
+				return;
+			}
+			charges = static_cast<int32_t>(value.get<int64_t>());
+			charges_present = true;
+		}
+		if ((edit_it->contains("attuned") && !edit_it->at("attuned").is_boolean()) ||
+			(edit_it->contains("color") && !ReadU32Field(*edit_it, "color", UINT32_MAX, color))) {
+			reply(proto::Status::Refused, {{"message", "Inventory item request is invalid."}});
+			return;
+		}
+		uint32_t augment_count = 0;
+		if (edit_it->contains("augments")) {
+			const auto& augments = edit_it->at("augments");
+			if (!augments.is_array() || augments.size() > hs::live::kPlayerInventoryAugmentSlots) {
+				reply(proto::Status::Refused, {{"message", "Inventory item request is invalid."}});
+				return;
+			}
+			augment_count = static_cast<uint32_t>(augments.size());
+			for (const auto& augment : augments) {
+				if (!augment.is_number_integer() || augment.get<int64_t>() < 0 || augment.get<uint64_t>() > UINT32_MAX) {
+					reply(proto::Status::Refused, {{"message", "Inventory item request is invalid."}});
+					return;
+				}
+			}
+		}
+		const bool valid = action == "set_item"
+			? hs::live::ValidPlayerInventorySet(slot, item_id, charges_present, charges, augment_count)
+			: hs::live::ValidPlayerInventoryUpdate(slot, expected_item, charges_present, charges, augment_count);
+		if (!valid) {
+			reply(proto::Status::Refused, {{"message", "Inventory item request is invalid."}});
+			return;
+		}
+		inventory_item = *edit_it;
+	}
+	else if (action == "set_coin") {
+		auto edit_it = body.find("inventory_coin");
+		uint32_t platinum = 0, gold = 0, silver = 0, copper = 0;
+		if (edit_it == body.end() || !edit_it->is_object() || edit_it->size() != 4 ||
+			!ReadU32Field(*edit_it, "platinum", hs::live::kPlayerCoinDenominationMax, platinum) ||
+			!ReadU32Field(*edit_it, "gold", hs::live::kPlayerCoinDenominationMax, gold) ||
+			!ReadU32Field(*edit_it, "silver", hs::live::kPlayerCoinDenominationMax, silver) ||
+			!ReadU32Field(*edit_it, "copper", hs::live::kPlayerCoinDenominationMax, copper) ||
+			!hs::live::ValidPlayerCoin(platinum, gold, silver, copper)) {
+			reply(proto::Status::Refused, {{"message", "Player coin request is invalid."}});
+			return;
+		}
+		inventory_coin = {{"platinum", platinum}, {"gold", gold}, {"silver", silver}, {"copper", copper}};
+	}
+	if (action == "teleport" || action == "summon") {
+		auto pos_it = body.find("position");
+		if (pos_it == body.end() || !pos_it->is_object() || pos_it->size() != 3) {
+			reply(proto::Status::Refused, {{"message", "Player movement requires bounded coordinates."}});
+			return;
+		}
+		for (const auto* field : {"x", "y", "z"}) {
+			auto value = pos_it->find(field);
+			if (value == pos_it->end() || !value->is_number()) {
+				reply(proto::Status::Refused, {{"message", "Player movement requires bounded coordinates."}});
+				return;
+			}
+			double number = value->get<double>();
+			if (!hs::live::FinitePositionComponent(number)) {
+				reply(proto::Status::Refused, {{"message", "Player movement coordinates are out of range."}});
+				return;
+			}
+			position[field] = number;
+		}
+	}
+
+	// --- message: required for "message", optional for "kick"; always safe empty for kick ---
+	std::string message;
+	if (action == "message") {
+		auto msg_it = body.find("message");
+		if (msg_it == body.end() || !msg_it->is_string()) {
+			reply(proto::Status::Refused, {{"message", "Message action requires a string message."}});
+			return;
+		}
+		message = msg_it->get_ref<const std::string&>();
+		std::string reason;
+		if (!hs::live::ValidPlayerMessage(message, reason)) {
+			reply(proto::Status::Refused, {{"message", reason}});
+			return;
+		}
+	}
+	if (action == "ban") {
+		auto reason_it = body.find("message");
+		if (reason_it == body.end() || !reason_it->is_string() ||
+			!hs::live::ValidPlayerBanReason(reason_it->get_ref<const std::string&>())) {
+			reply(proto::Status::Refused, {{"message", "Ban requires a valid reason."}});
+			return;
+		}
+		message = reason_it->get_ref<const std::string&>();
+	}
+	// kick: message stays empty (safe default for cluster payload)
+
+	// --- Live client validation ---
+	auto* c = ClientList::Instance()->FindCLEByCharacterID(player_id);
+	if (!c || c->Online() != CLE_Status::InZone) {
+		reply(proto::Status::Refused, {{"message", "Player is not in zone."}});
+		return;
+	}
+	if (c->Admin() != 0) {
+		reply(proto::Status::Refused, {{"message", "Cannot target an admin player."}});
+		return;
+	}
+
+	const auto t = Current(c);
+	if (!t.Complete() || !c->Server()) {
+		reply(proto::Status::Refused, {{"message", "Player session is not available."}});
+		return;
+	}
+
+	// --- Selector lookup and validation ---
+	SelectionKey key{operator_key, player_id};
+	auto sel_entry = selections.find(key);
+	if (sel_entry == selections.end()) {
+		reply(proto::Status::Refused, {{"message", "No valid selection for this player."}});
+		return;
+	}
+
+	const auto& stored = sel_entry->second;
+
+	if (stored.token != sel_token) {
+		reply(proto::Status::Refused, {{"message", "Selection token mismatch."}});
+		return;
+	}
+
+	const uint32 now = NowMs();
+	if (static_cast<uint32>(now - stored.created_ms) >= 30000u) {
+		selections.erase(sel_entry);
+		reply(proto::Status::Refused, {{"message", "Selection has expired. Refresh the roster."}});
+		return;
+	}
+
+	if (!stored.target.Matches(t)) {
+		selections.erase(sel_entry);
 		reply(proto::Status::Refused, {{"message", "Player changed sessions or zones. Refresh the roster."}});
 		return;
 	}
-	const auto t = it->second.target;
-	selections.erase(it);
-	const auto rid = ++action_id;
-	actions.emplace(rid, PendingAction{t.server, NowMs(), reply});
+	if (!WorldCluster::ZoneTakes(t.server, hs::cluster::op::kPlayerActionEpoch)) {
+		reply(proto::Status::Refused, {{"message", "The owning zone has not advertised safe player-action support."}});
+		return;
+	}
+
+	if (actions.size() >= kMaxSelections) {
+		reply(proto::Status::Refused, {{"message", "Player action queue is full. Try again shortly."}});
+		return;
+	}
+	uint32 rid = 0;
+	for (size_t attempt = 0; attempt <= actions.size(); ++attempt) {
+		++action_id;
+		if (action_id && !actions.contains({world_epoch, action_id})) { rid = action_id; break; }
+	}
+	if (!rid) {
+		reply(proto::Status::Failed, {{"message", "Could not allocate a player action request."}});
+		return;
+	}
+
+	// --- Reserve the request before consuming its selector. ---
+	const ActionKey pending_key{world_epoch, rid};
+	if (!actions.emplace(pending_key, PendingAction{t.server, now, reply}).second) {
+		reply(proto::Status::Failed, {{"message", "Could not reserve a player action request."}});
+		return;
+	}
+	selections.erase(sel_entry);
+
+	// The zone compares this absolute deadline against its system clock, so an action held by a freeze,
+	// reconnect or ownership move expires instead of executing after the dashboard has timed out.
+	const auto deadline_ms = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+		(std::chrono::system_clock::now() + std::chrono::milliseconds(hs::live::kPlayerActionDeadlineMs)).time_since_epoch()).count());
+	// --- Dispatch cluster command ---
 	WorldCluster::SendBody(c->Server(), {{"op", "player.action"}, {"serial", rid},
-		{"id", id}, {"zone", t.zone}, {"instance", t.instance}, {"server", t.server}, {"session", t.session},
-		{"action", body.at("action")}, {"message", body.at("message")}});
+		{"deadline_ms", deadline_ms}, {"world_epoch", world_epoch},
+		{"id", player_id}, {"account_id", t.account_id},
+		{"zone", t.zone}, {"instance", t.instance},
+		{"server", t.server}, {"session", t.session},
+		{"action", action}, {"message", message}, {"position", position},
+		{"inventory_move", inventory_move}, {"inventory_remove", inventory_remove}, {"inventory_coin", inventory_coin},
+		{"inventory_item", inventory_item}});
+}
+
+void PlayerInspect(const json& body, const Replier& reply)
+{
+	const auto world_epoch = WorldLeader::WorldEpoch();
+	if (!WorldLeader::Leading() || !world_epoch || WorldCluster::HandoverBegan() || WorldCluster::HandingOver()) {
+		reply(proto::Status::Refused, {{"message", "This world is not accepting player inspection."}});
+		return;
+	}
+	auto op_it = body.find("operator_key"), id_it = body.find("id"), sel_it = body.find("selection");
+	if (op_it == body.end() || !op_it->is_string() || op_it->get_ref<const std::string&>().empty() ||
+	    op_it->get_ref<const std::string&>().size() > 128 || id_it == body.end() || !id_it->is_number_integer() ||
+	    sel_it == body.end() || !sel_it->is_string()) {
+		reply(proto::Status::Refused, {{"message", "Invalid player inspection request."}});
+		return;
+	}
+	uint64_t id = 0;
+	if (id_it->is_number_unsigned()) id = id_it->get<uint64>();
+	else { const auto n = id_it->get<int64>(); if (n < 0) id = UINT64_MAX; else id = static_cast<uint64>(n); }
+	if (!id || id > UINT32_MAX) {
+		reply(proto::Status::Refused, {{"message", "Invalid player inspection target."}});
+		return;
+	}
+	const auto& token = sel_it->get_ref<const std::string&>();
+	if (token.size() != 32 || token.find_first_not_of("0123456789abcdef") != std::string::npos) {
+		reply(proto::Status::Refused, {{"message", "Invalid player selection."}});
+		return;
+	}
+	const uint32 player_id = static_cast<uint32>(id);
+	auto* c = ClientList::Instance()->FindCLEByCharacterID(player_id);
+	if (!c || c->Online() != CLE_Status::InZone || c->Admin() != 0 || !c->Server()) {
+		reply(proto::Status::Refused, {{"message", "Player is not available for inspection."}});
+		return;
+	}
+	const auto target = Current(c);
+	SelectionKey key{op_it->get<std::string>(), player_id};
+	auto selection = selections.find(key);
+	const uint32 now = NowMs();
+	if (!target.Complete() || selection == selections.end() || selection->second.token != token ||
+	    static_cast<uint32>(now - selection->second.created_ms) >= 30000u || !selection->second.target.Matches(target)) {
+		if (selection != selections.end()) selections.erase(selection);
+		reply(proto::Status::Refused, {{"message", "Player selection expired or changed. Refresh the roster."}});
+		return;
+	}
+	if (!WorldCluster::ZoneTakes(target.server, hs::cluster::op::kPlayerInspect)) {
+		reply(proto::Status::Refused, {{"message", "The owning zone has not advertised safe player-inspection support."}});
+		return;
+	}
+	if (inspections.size() >= kMaxSelections) {
+		reply(proto::Status::Refused, {{"message", "Player inspection queue is full."}});
+		return;
+	}
+	uint32 serial = 0;
+	for (size_t attempt = 0; attempt <= inspections.size(); ++attempt) {
+		++action_id;
+		if (action_id && !inspections.contains({world_epoch, action_id}) && !actions.contains({world_epoch, action_id})) {
+			serial = action_id;
+			break;
+		}
+	}
+	if (!serial) return reply(proto::Status::Failed, {{"message", "Could not allocate an inspection request."}});
+	const ActionKey pending{world_epoch, serial};
+	if (!inspections.emplace(pending, PendingInspect{target.server, now, reply}).second)
+		return reply(proto::Status::Failed, {{"message", "Could not reserve an inspection request."}});
+	selections.erase(selection);
+	const auto deadline_ms = static_cast<uint64>(std::chrono::duration_cast<std::chrono::milliseconds>(
+		(std::chrono::system_clock::now() + std::chrono::milliseconds(hs::live::kPlayerActionDeadlineMs)).time_since_epoch()).count());
+	WorldCluster::SendBody(c->Server(), {{"op", "player.inspect"}, {"serial", serial}, {"deadline_ms", deadline_ms},
+		{"world_epoch", world_epoch}, {"id", player_id}, {"account_id", target.account_id}, {"zone", target.zone},
+		{"instance", target.instance}, {"server", target.server}, {"session", target.session}});
 }
 
 void Rules(const Replier& reply)
@@ -587,12 +1138,19 @@ void Rules(const Replier& reply)
 	manager->ListRules("", names);
 	json values = json::object();
 	// Never return free-form strings (paths, keys or third-party configuration).
-	const auto count = RuleManager::IntRuleCount + RuleManager::RealRuleCount + RuleManager::BoolRuleCount;
+	const int numeric_count = RuleManager::IntRuleCount + RuleManager::RealRuleCount + RuleManager::BoolRuleCount;
+	const int count = numeric_count + RuleManager::StringRuleCount;
+	json string_names = json::array();
 	for (int i = 0; i < count && i < static_cast<int>(names.size()); ++i) {
+		if (i >= numeric_count) {
+			string_names.push_back(names[i]);
+			continue;
+		}
 		std::string value;
 		if (manager->GetRule(names[i], value)) values[names[i]] = value;
 	}
-	reply(proto::Status::Ok, {{"id", manager->GetActiveRulesetID()}, {"name", manager->GetActiveRuleset()}, {"values", values}});
+	reply(proto::Status::Ok, {{"id", manager->GetActiveRulesetID()}, {"name", manager->GetActiveRuleset()},
+		{"values", values}, {"string_names", string_names}});
 }
 
 // Every waiting request answered Unavailable (the link dropped or was replaced: hs-control never answers them).
@@ -675,6 +1233,42 @@ void HandleRequest(
 	else if (op == proto::op::kZonesList) {
 		reply(proto::Status::Ok, json{{"op", proto::op::kZonesList}, {"zones", ZonesJson()}});
 	}
+	else if (op == proto::op::kZoneStart) {
+		hs::control::protocol::ZoneStartRequest request;
+		std::string error;
+		if (!hs::control::protocol::ParseZoneStartRequest(body, request, error)) {
+			LogError("hs-control zone.start refused: invalid request ({})", error);
+			reply(proto::Status::Refused, json{{"status", "invalid_request"}, {"message", error}});
+			return;
+		}
+		if (!WorldLeader::Leading() || WorldCluster::HandoverBegan() || WorldCluster::HandingOver()) {
+			LogError("hs-control zone.start refused: World is not leading or handover is active");
+			reply(proto::Status::Refused, json{{"status", "disabled"}, {"leading", WorldLeader::Leading()},
+				{"handover_began", WorldCluster::HandoverBegan()}, {"handing_over", WorldCluster::HandingOver()},
+				{"message", "World is not leading or a handover is active."}});
+			return;
+		}
+		const auto& name = request.zone;
+		const std::string admin = request.actor.name.empty() ? "*hs-control" : request.actor.name;
+		const uint32 zone_id = ZoneID(name);
+		if (!zone_id || name != ZoneName(zone_id) || !GetZone(zone_id, 0)) {
+			LogError("hs-control zone.start refused: base zone [{}] is unavailable (id [{}])", name, zone_id);
+			reply(proto::Status::Refused, json{{"status", "invalid_zone"}, {"zone_id", zone_id}, {"zone", name},
+				{"message", "The requested base zone is unavailable."}});
+			return;
+		}
+		if (auto* running = ZSList::Instance()->FindByZoneID(zone_id); running && running->GetInstanceID() == 0) {
+			reply(proto::Status::Ok, json{{"status", running->IsBootingUp() ? "starting" : "running"}});
+			return;
+		}
+		const auto boot = WorldZoneHosts::Boot(zone_id, 0, hs::hosts::StartReason::GmBoot, false, admin);
+		if (!boot) {
+			LogError("hs-control zone.start refused: no eligible zone host for [{}]", name);
+			reply(proto::Status::Refused, json{{"status", "unavailable"}, {"message", "No eligible zone host is available."}});
+			return;
+		}
+		reply(proto::Status::Ok, json{{"status", "starting"}, {"boot", boot}});
+	}
 	else if (op == hs::cluster::op::kWorldHandover) {
 		WorldCluster::Handover(body, reply); // W5-3 (world-ha.md 3.6, hot-patch-ops.md 8.2 R-W1)
 	}
@@ -689,6 +1283,58 @@ void HandleRequest(
 	}
 	else if (op == "players.action") {
 		PlayerAction(body, reply);
+	}
+	else if (op == "players.inspect") {
+		PlayerInspect(body, reply);
+	}
+	else if (op == "restart.warning") {
+		RestartWarning(body, reply);
+	}
+	else if (op == "world.lock.read" || op == "world.lock.set") {
+		// Check and apply on the world loop, serialized with console and in-game changes.
+		const bool write = op == "world.lock.set";
+		if (!WorldLeader::Leading() || WorldCluster::HandoverBegan() || WorldCluster::HandingOver() ||
+		    body.size() != (write ? 3u : 1u) ||
+		    (write && (!body.contains("before") || !body.at("before").is_boolean() ||
+		               !body.contains("locked") || !body.at("locked").is_boolean() ||
+		               body.at("before") == body.at("locked") || body.at("before") != WorldConfig::get()->Locked))) {
+			reply(proto::Status::Refused, {{"message", "Invalid or stale lock request or world handover active"}});
+			return;
+		}
+		if (write) {
+			if (body.at("locked").get<bool>()) WorldConfig::LockWorld();
+			else WorldConfig::UnlockWorld();
+			if (LoginServerList::Instance()->Connected()) LoginServerList::Instance()->SendStatus();
+		}
+		reply(proto::Status::Ok, {{"locked", WorldConfig::get()->Locked}});
+	}
+	else if (op == "motd.read" || op == "motd.refresh") {
+		if (op == "motd.refresh") database.LoadVariables();
+		std::string variable;
+		database.GetVariable("MOTD", variable);
+		const std::string rule = RuleS(World, MOTD);
+		reply(proto::Status::Ok, {{"rule", rule}, {"variable", variable}, {"effective", rule.empty() ? variable : rule}});
+	}
+	else if (op == "server.reload") {
+		if (body.size() != 2 || !body.contains("id") || !body.at("id").is_number_unsigned() ||
+		    body.at("id") >= static_cast<int>(ServerReload::Max) ||
+		    !hs::control::OfferedReload(body.at("id").get<int>())) {
+			reply(proto::Status::Refused, {{"message", "Unsupported reload type"}});
+			return;
+		}
+		const auto type = static_cast<ServerReload::Type>(body.at("id").get<int>());
+		if (type == ServerReload::Variables) database.LoadVariables();
+		bool receipt_tracked = false;
+		const auto generation = ZSList::Instance()->SendServerReload(type, nullptr, &receipt_tracked);
+		reply(proto::Status::Ok, {{"dispatched", true}, {"generation", generation}, {"tracked", receipt_tracked}});
+	}
+	else if (op == "server.reload.status") {
+		if (body.size() != 2 || !body.contains("generation") || !body.at("generation").is_number_unsigned() ||
+		    body.at("generation").get<uint64>() == 0) {
+			reply(proto::Status::Refused, {{"message", "Invalid reload generation"}});
+			return;
+		}
+		reply(proto::Status::Ok, WorldCluster::ReloadStatusJson(body.at("generation").get<uint64>()));
 	}
 	else if (op == "rules.list") {
 		Rules(reply);
@@ -910,30 +1556,122 @@ uint32 ReleaseCapsMask()
 	return g_release_caps;
 }
 
-void PlayerResult(uint32 server, uint32 serial, bool ok)
+void PlayerResult(uint32 server, uint64 epoch, uint32 serial, bool ok, bool outcome_unknown, const std::string& message)
 {
-	auto it = actions.find(serial);
+	auto it = actions.find({epoch, serial});
 	if (it == actions.end() || it->second.server != server) return;
 	auto reply = std::move(it->second.reply);
 	actions.erase(it);
-	reply(ok ? proto::Status::Ok : proto::Status::Refused, {{"message", ok ? "Applied" : "Player unavailable"}});
+	const auto response = ok ? std::string("Applied") :
+		(hs::live::ValidPlayerResultMessage(message) ? message : std::string("Player unavailable"));
+	reply(ok ? proto::Status::Ok : outcome_unknown ? proto::Status::Failed : proto::Status::Refused,
+		{{"message", response}, {"outcome_unknown", outcome_unknown}});
+}
+
+void PlayerInspectResult(uint32 server, uint64 epoch, uint32 serial, const json& result)
+{
+	auto it = inspections.find({epoch, serial});
+	if (it == inspections.end() || it->second.server != server) return;
+	auto reply = std::move(it->second.reply);
+	inspections.erase(it);
+	auto u32 = [](const json& v) {
+		if (!v.is_number_integer()) return false;
+		if (v.is_number_unsigned()) return v.get<uint64>() <= UINT32_MAX;
+		return v.get<int64>() >= 0 && static_cast<uint64>(v.get<int64>()) <= UINT32_MAX;
+	};
+	auto i32 = [](const json& v) { return v.is_number_integer() &&
+		(v.is_number_unsigned() ? v.get<uint64>() <= INT32_MAX : v.get<int64>() >= -1 && v.get<int64>() <= INT32_MAX); };
+	auto i16 = [](const json& v) { return v.is_number_integer() &&
+		(v.is_number_unsigned() ? v.get<uint64>() <= INT16_MAX : v.get<int64>() >= INT16_MIN && v.get<int64>() <= INT16_MAX); };
+	bool valid_mask = false;
+	if (result.is_object()) {
+		const auto mask = result.find("possessions_mask");
+		valid_mask = mask != result.end() && mask->is_string() &&
+			hs::live::ValidPlayerPossessionsMask(mask->get_ref<const std::string&>());
+	}
+	if (result.is_object() && result.size() == 7 &&
+	    result.dump().size() <= hs::live::kPlayerInspectMaxBytes && result.contains("status") && result["status"].is_string()) {
+		const auto status = hs::live::ParsePlayerInspectStatus(result["status"].get_ref<const std::string&>());
+		if (status == hs::live::PlayerInspectStatus::Stale || status == hs::live::PlayerInspectStatus::Busy ||
+		    status == hs::live::PlayerInspectStatus::TooLarge) {
+			bool valid_failure = result.contains("kind") && result["kind"].is_number_integer() && result["kind"] == 1 &&
+				result.contains("truncated") && result["truncated"].is_boolean() &&
+				result.contains("cursor_locked") && result["cursor_locked"].is_boolean() && valid_mask &&
+				result.contains("coin") && result["coin"].is_object() && result["coin"].size() == 4 &&
+				result.contains("items") && result["items"].is_array();
+			if (valid_failure) {
+				for (const auto* field : {"platinum", "gold", "silver", "copper"})
+					valid_failure = valid_failure && result["coin"].contains(field) && u32(result["coin"][field]);
+			}
+			if (!valid_failure) {
+				reply(proto::Status::Failed, {{"message", "Zone returned an invalid or oversized player inspection."}});
+				return;
+			}
+			const auto reason = status == hs::live::PlayerInspectStatus::Stale ? "stale" :
+				status == hs::live::PlayerInspectStatus::Busy ? "busy" : "too_large";
+			const auto message = status == hs::live::PlayerInspectStatus::Stale ? "The selected player is no longer available." :
+				status == hs::live::PlayerInspectStatus::Busy ? "The selected player is busy. Try again shortly." :
+				"The player inspection exceeds the safe response limit.";
+			reply(proto::Status::Refused, {{"reason", reason}, {"message", message}});
+			return;
+		}
+	}
+	bool valid = result.is_object() && result.size() == 7 && result.dump().size() <= hs::live::kPlayerInspectMaxBytes &&
+		result.contains("status") && result["status"].is_string() &&
+		hs::live::ParsePlayerInspectStatus(result["status"].get_ref<const std::string&>()) == hs::live::PlayerInspectStatus::Ok &&
+		result.contains("kind") && result["kind"].is_number_integer() && result["kind"] == 1 &&
+		result.contains("truncated") && result["truncated"].is_boolean() &&
+		result.contains("cursor_locked") && result["cursor_locked"].is_boolean() && valid_mask &&
+		result.contains("coin") && result["coin"].is_object() && result["coin"].size() == 4 &&
+		result.contains("items") && result["items"].is_array() && result["items"].size() <= hs::live::kPlayerInspectMaxItems;
+	if (valid) {
+		const auto& coin = result["coin"];
+		for (const auto* field : {"platinum", "gold", "silver", "copper"}) valid = valid && coin.contains(field) && u32(coin[field]);
+		for (size_t i = 0; valid && i < result["items"].size(); ++i) {
+			const auto& item = result["items"][i];
+			valid = item.is_object() && item.size() == 12 && item.contains("index") && item["index"].is_number_integer() &&
+				item["index"] == i && item.contains("slot") && i32(item["slot"]) && item.contains("bag_slot") && i32(item["bag_slot"]) &&
+				(item["bag_slot"] == -1 || (item["bag_slot"].is_number_integer() && item["bag_slot"].get<int>() >= 0 && item["bag_slot"].get<int>() < 10)) &&
+				item.contains("parent_index") && i32(item["parent_index"]) &&
+				(item["parent_index"] == -1 || (item["parent_index"].is_number_integer() && item["parent_index"].get<int>() >= 0 && item["parent_index"].get<int>() < static_cast<int>(i))) &&
+				((item["bag_slot"] == -1) == (item["parent_index"] == -1)) &&
+				item.contains("item_id") && u32(item["item_id"]) && item["item_id"] != 0 && item.contains("name") &&
+				item["name"].is_string() && item["name"].get_ref<const std::string&>().size() <= 128 && item.contains("icon") &&
+				u32(item["icon"]) && item.contains("charges") && i16(item["charges"]) &&
+				item.contains("attuned") && item["attuned"].is_boolean() && item.contains("tint") && u32(item["tint"]) &&
+				item.contains("bag_slots") && u32(item["bag_slots"]) && item["bag_slots"].get<uint64>() <= 10 &&
+				item.contains("augments") && item["augments"].is_array() && item["augments"].size() == 6;
+			if (valid && item["parent_index"] != -1) {
+				const auto& parent = result["items"][static_cast<size_t>(item["parent_index"].get<int>())];
+				valid = parent["slot"] == item["slot"] && parent["bag_slots"].get<uint64>() > item["bag_slot"].get<uint64>();
+			}
+			if (valid) for (const auto& aug : item["augments"]) valid = valid && u32(aug);
+		}
+	}
+	if (!valid) {
+		return reply(proto::Status::Failed, {{"message", "Zone returned an invalid or oversized player inspection."}});
+	}
+	reply(proto::Status::Ok, result);
 }
 
 void Process()
 {
 	for (auto i = actions.begin(); i != actions.end();) {
-		if (NowMs() - i->second.sent < 4000) { ++i; continue; }
+		if (NowMs() - i->second.sent < hs::live::kPlayerActionPendingMs) { ++i; continue; }
 		auto reply = std::move(i->second.reply);
 		i = actions.erase(i);
 		reply(proto::Status::Failed, {{"message", "Zone did not confirm. Outcome unknown."}});
 	}
+	for (auto i = inspections.begin(); i != inspections.end();) {
+		if (NowMs() - i->second.sent < hs::live::kPlayerActionPendingMs) { ++i; continue; }
+		auto reply = std::move(i->second.reply);
+		i = inspections.erase(i);
+		reply(proto::Status::Failed, {{"message", "Zone did not answer inspection before timeout."}});
+	}
 	static uint32 sweep = 0;
 	if (NowMs() - sweep > 10000) {
 		sweep = NowMs();
-		for (auto i = selections.begin(); i != selections.end();) {
-			if (sweep - i->second.seen > 60000) i = selections.erase(i);
-			else ++i;
-		}
+		CleanupSelections(sweep);
 	}
 	if (!g_management.empty()) {
 		const uint32 now = NowMs();

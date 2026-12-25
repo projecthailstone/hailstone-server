@@ -109,6 +109,7 @@ describe('rowform.ts (the row form)', () => {
 			table: 'lootdrop_entries',
 			filters: { item_id: '5' },
 		});
+		expect(refLink({ column: 'zone_id_list', table: 'zone', target: 'zoneidnumber', zero_is_none: true, list_separator: '|' }, '1|2', tables)).toBeNull();
 		expect(parseKeyParam(t, keyParam({ id: '7' }))).toEqual({ id: '7' });
 		expect(parseKeyParam(t, '{"id":7}')).toEqual({ id: '7' });
 		expect(parseKeyParam(t, '{"name":"x"}')).toBeNull();

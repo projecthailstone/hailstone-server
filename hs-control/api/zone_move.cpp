@@ -60,6 +60,7 @@ void Audit(Services& s, hs::audit::Entry e)
 void RegisterZoneMove(http::Router& router, Services& s)
 {
 	router.AddSession("POST", "zones/{zone}/{instance}/move", auth::kClusterManage, [&s](Request& req, Reply reply) {
+		if (!BeginManual(s, reply)) return;
 		const auto zone_it = req.params.find("zone");
 		const auto inst_it = req.params.find("instance");
 		const std::string zone = zone_it == req.params.end() ? std::string() : zone_it->second;

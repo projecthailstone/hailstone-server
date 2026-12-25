@@ -16,6 +16,8 @@
 	along with this program. If not, see <http://www.gnu.org/licenses/>.
 */
 #pragma once
+#ifndef HS_COMMON_CLUSTER_H
+#define HS_COMMON_CLUSTER_H
 
 // The HsCluster link between world and the zone hosts (docs/server/world-ha.md 2.1, 3.5, 3.6, 4.4; slice W5-3).
 // One ServerOP, ServerOP_HsCluster (0x47C8, common/servertalk.h), carries one envelope, little-endian:
@@ -33,6 +35,7 @@
 //                      (C5-8): world takes the zones' resume.metrics
 //   resume.metrics     host -> world (C5-8, common/hailstone/resume_metrics.h), only to a world whose hello said so
 //   zone.resync        host -> world, one per running zone after an accepted world.hello (4.4 step 3)
+//   zone.reload.result host -> world, exact numbered reload generations and post-run outcome on that zone connection
 //   world.resync_done  world -> host, when world's resync wait is over (4.4 step 4); the host refreshes cross-zone
 //                      groups and raids from the DB and sends its LFP entries again (4.4 step 6)
 //   world.handover     world -> host, before a planned handover's RELEASE_LOCK: the host holds world-bound messages
@@ -65,6 +68,9 @@ constexpr const char* kWorldHello    = "world.hello";
 constexpr const char* kZoneResync    = "zone.resync";
 constexpr const char* kResyncDone    = "world.resync_done";
 constexpr const char* kWorldHandover = "world.handover"; // also hs-control -> world on HsControl, with a reply
+constexpr const char* kPlayerActionEpoch = "player.action.epoch"; // W -> H: deadline and leader-epoch validation
+constexpr const char* kPlayerInspect = "player.inspect.v1"; // W -> H: bounded live inventory inspection
+constexpr const char* kReloadResult = "zone.reload.result"; // H -> W: exact generations and post-run outcome
 } // namespace op
 
 // --- The envelope ---
@@ -95,9 +101,60 @@ struct WorldHello {
 	// world built before C5-8, so a newer zone sends them only to a world that reads them (a hot patch can run zones
 	// of a newer build against an older world, which would warn on every report)
 	bool        resume_metrics = false;
+	// A world built before Logs reload receipts omits this. A newer zone reports the Logs handler only when true.
+	bool        logs_reload_receipts = false;
 };
 nlohmann::json HelloJson(const WorldHello& hello);
 bool ParseHello(const nlohmann::json& body, WorldHello& out, std::string& error);
+
+struct ReloadResult {
+	uint64_t              world_epoch    = 0;
+	uint32_t              zone_server_id = 0;
+	uint32_t              type           = 0;
+	bool                  succeeded      = false;
+	std::vector<uint64_t> generations;
+};
+nlohmann::json ReloadResultJson(const ReloadResult& result);
+// Validates a receipt against its direct ZoneServer connection and current World epoch.
+bool ParseReloadResult(const nlohmann::json& body, uint64_t expected_epoch, uint32_t expected_zone_server_id,
+	                   ReloadResult& out, std::string& error);
+
+enum class ReloadState : uint8_t { Pending, Succeeded, Failed, Unknown };
+const char* ReloadStateName(ReloadState state);
+
+struct ReloadZoneStatus {
+	uint32_t    zone_server_id = 0;
+	ReloadState state = ReloadState::Pending;
+};
+
+struct ReloadStatus {
+	uint64_t                       world_epoch = 0;
+	uint64_t                       generation = 0;
+	uint32_t                       type = 0;
+	bool                           world_succeeded = true;
+	uint64_t                       started_ms = 0;
+	uint64_t                       timeout_ms = 0;
+	std::map<uint32_t, ReloadZoneStatus> zones;
+};
+
+class ReloadBook {
+public:
+	static constexpr uint64_t kReceiptTimeoutMs = 30000;
+	static constexpr size_t kMaxEntries = 128;
+
+	// Starts one numbered reload result. Reporting peers start Pending; peers that cannot speak this protocol start Unknown.
+	bool Begin(uint64_t world_epoch, uint64_t generation, uint32_t type, bool world_succeeded,
+	           const std::vector<uint32_t>& reporting_peers, const std::vector<uint32_t>& untracked_peers, uint64_t now_ms);
+	// Accepts only an expected peer's result for this epoch, generation and type. Duplicate results are ignored;
+	// a timed-out receipt may still resolve an unknown status while its generation remains in the bounded book.
+	bool Report(uint64_t world_epoch, uint32_t zone_server_id, uint32_t type, uint64_t generation, bool succeeded);
+	void Gone(uint32_t zone_server_id);
+	std::optional<ReloadStatus> Status(uint64_t generation, uint64_t now_ms);
+	nlohmann::json StatusJson(uint64_t generation, uint64_t now_ms);
+
+private:
+	std::map<uint64_t, ReloadStatus> entries_;
+};
 
 // The highest world epoch a host has seen, for the whole process (every zone's world link of a host shares it). Seeded
 // at start from hs_counters.world_epoch (3.5), so a restarted host refuses a lower world too.
@@ -365,3 +422,5 @@ constexpr uint64_t kReplyFlushMs    = 100; // the reply is on the wire before th
 void RunHandover(HandoverSteps& steps, const HandoverDecision& decision, const nlohmann::json& host_message);
 
 } // namespace hs::cluster
+
+#endif // HS_COMMON_CLUSTER_H

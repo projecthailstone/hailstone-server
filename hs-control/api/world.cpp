@@ -160,6 +160,13 @@ void RegisterWorld(http::Router& router, Services& s)
 			proto::op::kContentStatus, json::object(),
 			[reply, out](WorldLink::Result r) mutable {
 				if (r.answered && r.status == proto::Status::Ok) {
+					// Optional in older world replies. Never use the cached zones
+					// to estimate clients at character select or in transit.
+					for (const auto* key : {"online_clients", "world_uptime_s"}) {
+						const auto field = r.body.find(key);
+						if (field != r.body.end() && field->is_number_integer() && *field >= 0 &&
+						    *field <= 9007199254740991LL) out[key] = *field;
+					}
 					out["feed"] = json{
 						{"set", r.body.value("set", std::string())},
 						{"version", r.body.value("version", 0u)},

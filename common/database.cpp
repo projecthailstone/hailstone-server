@@ -18,6 +18,7 @@
 #include "common/data_verification.h"
 #include "common/database_schema.h"
 #include "common/database.h"
+#include "common/database/db_roles.h"
 #include "common/eq_packet_structs.h"
 #include "common/events/player_event_logs.h"
 #include "common/extprofile.h"
@@ -2276,17 +2277,15 @@ void Database::ClearBuyerDetails()
 
 uint64_t Database::GetNextTableId(const std::string &table_name)
 {
-	auto results = QueryDatabase(fmt::format("SHOW TABLE STATUS LIKE '{}'", table_name));
-
-	for (auto row: results) {
-		for (int row_index = 0; row_index < results.ColumnCount(); row_index++) {
-			std::string field_name = Strings::ToLower(results.FieldName(row_index));
-			if (field_name == "auto_increment") {
-				std::string value = row[row_index] ? row[row_index] : "null";
-				return Strings::ToUnsignedBigInt(value, 1);
-			}
-		}
-	}
-
-	return 1;
+	// Schema qualification cannot rewrite a table name inside a string
+	// literal. Select the physical role explicitly, using an exact name.
+	const auto& schema = hs::db::Schema(hs::db::TableRole(table_name));
+	auto results = QueryDatabase(fmt::format(
+		"SELECT AUTO_INCREMENT FROM information_schema.TABLES "
+		"WHERE TABLE_SCHEMA={} AND TABLE_NAME='{}' AND TABLE_TYPE='BASE TABLE'",
+		schema.empty() ? std::string("DATABASE()") : fmt::format("'{}'", Escape(schema)), Escape(table_name)
+	), false);
+	if (!results.Success() || results.RowCount() != 1) return 0;
+	auto row = results.begin();
+	return row[0] ? Strings::ToUnsignedBigInt(row[0], 0) : 0;
 }

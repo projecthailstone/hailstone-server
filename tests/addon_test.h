@@ -14,6 +14,11 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 
 class AddonTest : public Test::Suite {
 public:
@@ -36,7 +41,12 @@ private:
 
 	void setup() override
 	{
-		dir_ = (std::filesystem::temp_directory_path() / ("hs_addon_test_" + std::to_string(::getpid()))).string();
+	#ifdef _WIN32
+		const auto process_id = _getpid();
+	#else
+		const auto process_id = ::getpid();
+	#endif
+		dir_ = (std::filesystem::temp_directory_path() / ("hs_addon_test_" + std::to_string(process_id))).string();
 		std::filesystem::create_directories(dir_ + "/lib");
 		Write("main.lua", "return 1");
 		Write("util.lua", "local M = {} function M.twice(x) return x * 2 end return M");

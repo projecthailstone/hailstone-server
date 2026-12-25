@@ -29,6 +29,8 @@
 #include "common/shared_tasks.h"
 #include "zone/client.h"
 #include "zone/dynamic_zone.h"
+#include "zone/entity.h"
+#include "zone/task_reload.h"
 #include "zone/reward_selection_catalog.h"
 #include "zone/string_ids.h"
 #include "zone/worldserver.h"
@@ -55,12 +57,6 @@ static bool SupportsTaskRewardMethod(
 
 bool TaskManager::LoadTaskSets()
 {
-	// Clear all task sets in memory. Done so we can reload them on the fly if required by just calling
-	// this method again.
-	for (auto &task_set : m_task_sets) {
-		task_set.clear();
-	}
-
 	auto rows = TasksetsRepository::GetWhere(
 		content_db,
 		fmt::format(
@@ -68,6 +64,10 @@ bool TaskManager::LoadTaskSets()
 			MAXTASKSETS
 		)
 	);
+
+	if (content_db.TransactionStrictFailed()) {
+		return false;
+	}
 
 	for (auto &task_set: rows) {
 		m_task_sets[task_set.id].push_back(task_set.taskid);
@@ -96,6 +96,12 @@ bool TaskManager::LoadTaskRewardSets()
 		) {
 			active_reward_source_ids.insert(task_id);
 		}
+	}
+
+	// This manager is staged from scratch. A server with only legacy
+	// tasks has no selectable reward dependencies.
+	if (active_reward_source_ids.empty()) {
+		return true;
 	}
 
 	RewardSelectionCatalog catalog;
@@ -185,23 +191,77 @@ bool TaskManager::LoadTaskRewardSets()
 	return true;
 }
 
-bool TaskManager::LoadTasks(int single_task)
+bool TaskManager::LoadTasks()
 {
-	m_task_data.clear();
+	TaskManager staged;
+	if (!staged.ReadDefinitions(false)) {
+		return false;
+	}
+	*this = std::move(staged);
+	return true;
+}
 
-	std::string task_query_filter = fmt::format("id = {}", single_task);
-	if (single_task == 0) {
-		if (!LoadTaskSets()) {
-			LogTasks("LoadTaskSets failed");
+bool TaskManager::ReloadTasks()
+{
+	// The zone thread owns both the definitions and the journals. Do not
+	// cancel tasks and rebuild from the player DB: a failed read can look
+	// empty and reloading also retries awards and shared-task reconciliation.
+	TaskManager staged;
+	if (!staged.ReadDefinitions(true)) {
+		return false;
+	}
+	for (const auto& [id, client] : entity_list.GetClientList()) {
+		const auto* state = client->GetTaskState();
+		if (!state) {
+			continue;
 		}
-
-		task_query_filter = fmt::format("id > 0");
+		for (const auto& active : state->m_active_tasks) {
+			if (active.task_id == TASKSLOTEMPTY) {
+				continue;
+			}
+			if (!Tasks::CanRefreshActive(GetTaskData(active.task_id), staged.GetTaskData(active.task_id)) ||
+			    !Tasks::SameRewards(GetTaskRewardSet(active.task_id), staged.GetTaskRewardSet(active.task_id))) {
+				LogError("Task [{}] has incompatible active progress; keeping existing definitions", active.task_id);
+				return false;
+			}
+		}
+		if (!client->SaveTaskState()) {
+			LogError("Failed to save task state; keeping existing definitions");
+			return false;
+		}
 	}
 
-	task_query_filter += " AND enabled = 1";
+	*this = std::move(staged);
+	for (const auto& [id, client] : entity_list.GetClientList()) {
+		if (auto* state = client->GetTaskState()) {
+			state->m_last_offers.clear();
+			SendActiveTasksToClient(client);
+			SendCompletedTasksToClient(client, state);
+		}
+	}
+	return true;
+}
 
-	// load task level data
-	auto repo_tasks = TasksRepository::GetWhere(content_db, task_query_filter);
+bool TaskManager::ReadDefinitions(bool reloading)
+{
+	// Generated GetWhere returns an empty vector on a statement error. A
+	// strict transaction latches the error, including for truly empty tables.
+	// A nested zone unit starts lazily. Pin it with a row-free locking read
+	// before repository reads so the content router uses the same session.
+	if (!content_db.TransactionBeginStrict().Success()) {
+		return false;
+	}
+	if ((content_db.UnitActiveHere() && !content_db.QueryDatabase("SELECT 1 FOR UPDATE").Success()) ||
+	    !LoadTaskSets()) {
+		content_db.TransactionRollbackStrict();
+		return false;
+	}
+
+	auto repo_tasks = TasksRepository::GetWhere(content_db, "id > 0 AND enabled = 1");
+	if (content_db.TransactionStrictFailed()) {
+		content_db.TransactionRollbackStrict();
+		return false;
+	}
 	m_task_data.reserve(repo_tasks.size());
 
 	for (auto &task: repo_tasks) {
@@ -277,22 +337,13 @@ bool TaskManager::LoadTasks(int single_task)
 
 	LogInfo("Loaded [{}] task(s)", repo_tasks.size());
 
-	std::string activities_query_filter = fmt::format(
-		"taskid = {} and activityid < {} ORDER BY taskid, activityid ASC",
-		single_task,
-		MAXACTIVITIESPERTASK
+	auto task_activities = TaskActivitiesRepository::GetWhere(
+		content_db, fmt::format("activityid < {} ORDER BY taskid, activityid ASC", MAXACTIVITIESPERTASK)
 	);
-
-	// if loading only a single task
-	if (single_task == 0) {
-		activities_query_filter = fmt::format(
-			"activityid < {} ORDER BY taskid, activityid ASC",
-			MAXACTIVITIESPERTASK
-		);
+	if (content_db.TransactionStrictFailed()) {
+		content_db.TransactionRollbackStrict();
+		return false;
 	}
-
-	// load activity data
-	auto      task_activities = TaskActivitiesRepository::GetWhere(content_db, activities_query_filter);
 	for (auto &a: task_activities) {
 		int task_id     = a.taskid;
 		int step        = a.step;
@@ -417,12 +468,16 @@ bool TaskManager::LoadTasks(int single_task)
 
 	LogInfo("Loaded [{}] task activities", task_activities.size());
 
-	if (!LoadTaskRewardSets()) {
-		LogError(
-			"Selectable task rewards failed to load; legacy task rewards remain active"
-		);
+	const bool rewards_loaded = LoadTaskRewardSets();
+	if (!content_db.TransactionCommitStrict().Success()) {
+		return false;
 	}
-
+	if (!rewards_loaded) {
+		if (reloading) {
+			return false;
+		}
+		LogError("Selectable task rewards failed to load; legacy task rewards remain active");
+	}
 	return true;
 }
 
@@ -453,6 +508,10 @@ bool TaskManager::SaveClientState(Client *client, ClientTaskState *cts)
 			}
 
 			const auto task_data = GetTaskData(task_id);
+			if (!task_data) {
+				all_saved = false;
+				continue;
+			}
 
 			int slot = active_task.slot;
 			if (active_task.updated) {
@@ -538,7 +597,7 @@ bool TaskManager::SaveClientState(Client *client, ClientTaskState *cts)
 				continue;
 			}
 
-			active_task.updated = false;
+			// A successful activity write does not acknowledge a failed parent write.
 			for (int activity_index = 0; activity_index < task_data->activity_count; ++activity_index) {
 				active_task.activity[activity_index].updated = false;
 			}
@@ -1086,6 +1145,7 @@ bool TaskManager::IsTaskRepeatable(int task_id)
 void TaskManager::SendCompletedTasksToClient(Client *c, ClientTaskState *cts)
 {
 	int packet_length = 4;
+	uint32 visible_count = 0;
 
 	//vector<CompletedTaskInformation>::const_iterator iterator;
 	// The client only display the first 50 Completed Tasks send, so send the 50 most recent
@@ -1114,6 +1174,7 @@ void TaskManager::SendCompletedTasksToClient(Client *c, ClientTaskState *cts)
 		int task_id = cts->m_completed_tasks[i].task_id;
 		const auto task_data = GetTaskData(task_id);
 		if (!task_data) { continue; }
+		++visible_count;
 		packet_length = packet_length + 8 + task_data->title.size() + 1;
 	}
 
@@ -1121,7 +1182,7 @@ void TaskManager::SendCompletedTasksToClient(Client *c, ClientTaskState *cts)
 	char *buf   = (char *) outapp->pBuffer;
 
 	//*(uint32 *)buf = activity_state->CompletedTasks.size();
-	*(uint32 *) buf = last_task_to_send - first_task_to_send;
+	*(uint32 *) buf = visible_count;
 	buf = buf + 4;
 	//for(iterator=activity_state->CompletedTasks.begin(); iterator!=activity_state->CompletedTasks.end(); iterator++) {
 	//	int task_id = (*iterator).task_id;
@@ -1506,8 +1567,6 @@ bool TaskManager::LoadClientState(Client *client, ClientTaskState *cts)
 		fmt::format("charid = {} ORDER BY acceptedtime", character_id)
 	);
 
-	std::vector<int> remove;
-
 	for (auto &character_task: character_tasks) {
 		int task_id = character_task.taskid;
 		int slot    = character_task.slot;
@@ -1515,8 +1574,9 @@ bool TaskManager::LoadClientState(Client *client, ClientTaskState *cts)
 		const TaskInformation* task = GetTaskData(task_id);
 		if (!task)
 		{
-			LogError("Character [{}] has task [{}] which does not exist", character_id, task_id);
-			remove.push_back(task_id);
+			// A disabled, missing or temporarily unavailable definition is
+			// not evidence that the player abandoned the task.
+			LogError("Task definition [{}] unavailable; retaining saved progress", task_id);
 			continue;
 		}
 
@@ -1545,8 +1605,9 @@ bool TaskManager::LoadClientState(Client *client, ClientTaskState *cts)
 		}
 
 		if (task_info->task_id != TASKSLOTEMPTY) {
-			LogTasks("Error: slot [{}] for task [{}] is already occupied", slot, task_id);
-			remove.push_back(task_id);
+			// A previously unavailable task may now share a slot with a
+			// newer one. Keep both persisted assignments for reconciliation.
+			LogError("Slot [{}] for task [{}] already occupied; retaining saved progress", slot, task_id);
 			continue;
 		}
 
@@ -1574,13 +1635,6 @@ bool TaskManager::LoadClientState(Client *client, ClientTaskState *cts)
 			character_task.acceptedtime,
 			character_task.was_rewarded
 		);
-	}
-
-	if (!remove.empty())
-	{
-		std::string filter = fmt::format("charid = {} AND taskid IN ({})", character_id, fmt::join(remove, ","));
-		CharacterTasksRepository::DeleteWhere(database, filter);
-		CharacterActivitiesRepository::DeleteWhere(database, filter);
 	}
 
 	// Load Activities
@@ -1853,7 +1907,11 @@ void TaskManager::SyncClientSharedTaskWithPersistedState(Client *c, ClientTaskSt
 				shared_task = &cts->m_active_shared_task;
 
 				// has active shared task
-				if (cts->HasActiveSharedTask()) {
+				if (cts->HasActiveSharedTask() && shared_task->task_id == character_task.taskid) {
+					const auto task_data = GetTaskData(shared_task->task_id);
+					if (!task_data) {
+						continue;
+					}
 
 					LogTasksDetail(
 						"[SyncClientSharedTaskWithPersistedState] Client [{}] has shared_task, sync with database",
@@ -1862,6 +1920,10 @@ void TaskManager::SyncClientSharedTaskWithPersistedState(Client *c, ClientTaskSt
 
 					bool      fell_behind_state = false;
 					for (auto &a: activities) {
+						if (a.activity_id < 0 || a.activity_id >= task_data->activity_count) {
+							LogError("Skipping out-of-range shared activity [{}]", a.activity_id);
+							continue;
+						}
 
 						LogTasksDetail(
 							"shared_task loop local [{}] shared [{}]",
@@ -1894,7 +1956,6 @@ void TaskManager::SyncClientSharedTaskWithPersistedState(Client *c, ClientTaskSt
 						if (!shared_task->was_rewarded && IsActiveTaskComplete(*shared_task))
 						{
 							LogTasksDetail("Syncing shared task completion for client [{}]", c->GetName());
-							const auto task_data = GetTaskData(shared_task->task_id);
 							cts->AddReplayTimer(c, *shared_task, *task_data); // live updates a fresh timer
 							cts->DispatchEventTaskComplete(c, *shared_task, task_data->activity_count - 1);
 							cts->RewardTask(c, task_data, *shared_task);
@@ -1914,17 +1975,20 @@ void TaskManager::SyncClientSharedTaskRemoveLocalIfNotExists(Client *c, ClientTa
 {
 	// has active shared task
 	if (cts->HasActiveSharedTask()) {
-		auto members = SharedTaskMembersRepository::GetWhere(
-			database,
-			fmt::format(
-				"character_id = {}",
-				c->CharacterID()
-			)
-		);
-
-		// if we don't actually have a membership anywhere, remove ourself locally
-		if (members.empty()) {
-			const auto removed_task_id = cts->m_active_shared_task.task_id;
+		const auto removed_task_id = cts->m_active_shared_task.task_id;
+		const auto removed_task = GetTaskData(removed_task_id);
+		if (!removed_task) {
+			return;
+		}
+		// A failed membership lookup must never authorize deleting progress.
+		auto members = database.QueryDatabase(fmt::format(
+			"SELECT 1 FROM shared_task_members WHERE character_id = {} LIMIT 1", c->CharacterID()
+		));
+		if (!members.Success()) {
+			LogError("Cannot verify shared task membership; retaining local progress");
+			return;
+		}
+		if (!members.RowCount()) {
 			LogTasksDetail(
 				"Client [{}] Shared task [{}] doesn't exist in world, removing from local",
 				c->GetCleanName(),
@@ -1939,11 +2003,7 @@ void TaskManager::SyncClientSharedTaskRemoveLocalIfNotExists(Client *c, ClientTa
 			CharacterTasksRepository::DeleteWhere(database, delete_where);
 			CharacterActivitiesRepository::DeleteWhere(database, delete_where);
 
-			const auto removed_task = GetTaskData(removed_task_id);
-			if (
-				removed_task &&
-				removed_task->reward_method == METHODSELECT
-			) {
+			if (removed_task->reward_method == METHODSELECT) {
 				database.QueryDatabase(fmt::format(
 					"DELETE FROM character_task_reward_instances "
 					"WHERE character_id = {} AND task_id = {}",
@@ -1953,7 +2013,7 @@ void TaskManager::SyncClientSharedTaskRemoveLocalIfNotExists(Client *c, ClientTa
 			}
 
 			c->MessageString(Chat::Yellow, TaskStr::NO_LONGER_MEMBER_TITLE,
-							 m_task_data[removed_task_id].title.c_str());
+							 removed_task->title.c_str());
 
 			// remove as active task if doesn't exist
 			cts->m_active_shared_task = {};
@@ -2000,7 +2060,7 @@ void TaskManager::SyncClientSharedTaskStateToLocal(
 				(int) stm.front().shared_task_id
 			);
 
-			if (s.id > 0) {
+			if (s.id > 0 && GetTaskData(s.task_id)) {
 				LogTasksDetail("Creating entity");
 
 				// create task locally

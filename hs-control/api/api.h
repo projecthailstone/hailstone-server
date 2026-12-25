@@ -26,16 +26,23 @@
 #include "common/hs_control_protocol.h"
 #include "common/json/json.hpp"
 
+#include <atomic>
 #include <functional>
 #include <memory>
+#include <set>
 #include <string>
 
+class EQEmuConfig;
+
 namespace hs::control {
+namespace restarts { class Scheduler; }
 class Cluster;
 class Delivery;
 class HostLinks;
 class HostRoll;
 class Jobs;
+class SourceBuilder;
+class BackupExport;
 class LoopQueue;
 class NodeLinks;
 class Takeovers;
@@ -73,17 +80,31 @@ struct Services {
 	Delivery*           delivery = nullptr; // merged delivery of published change sets (slice M4b)
 	quests::git::Repo*  git      = nullptr; // the quests git repository (slice M4c); null: no export, no history
 	Jobs*               jobs     = nullptr; // job records (slice M5)
+	SourceBuilder*      source_builder = nullptr; // source build jobs (ServerUpdate parity)
+	BackupExport*       backup_export = nullptr;
 	quests::tests::Runner* tests = nullptr; // the quest test runner (slice M5); null: tests answer 503
 	ws::Hub*            hub      = nullptr; // the WebSocket's subscribers (slice M7); null: no events
+	std::shared_ptr<std::atomic_bool> hub_alive; // guards queued publications during shutdown
 	std::string         resume_key_file;   // resume.key (slice C5-1); empty: POST resume/rotate answers 503
 	NodeLinks*          nodes = nullptr;   // the node links on control.host_port (slice D5-4a); null: no listener
 	HostLinks*          hosts = nullptr;   // the zone hosts' links on the same listener (slice H5-6); null: none
 	std::string         server_dir;        // the server folder: releases/, current, state/, hailstorm.json (D5-6a)
+	std::string         crash_alert_destination_file; // private operator webhook file; empty disables dashboard management
 	Cluster*            cluster = nullptr; // placement (slice H5-7); null without the host listener
 	HostRoll*           roll    = nullptr; // the hosts' rolling restart (slice H5-8); null without the host listener
 	Takeovers*          takeovers = nullptr; // crash takeover (slice S5-20); null without the host listener
 	deploy::Engine*     deploy  = nullptr; // the running deploy (slice D5-6b); null: POST deploys can only dry-run
+	restarts::Scheduler* restarts = nullptr;
+	unsigned             manual_operations = 0; // event loop only
+	bool                 offline_maintenance = false;
+	std::string quest_source_helper;  // empty = disabled
+	std::string source_dir;           // empty = no local source checkout configured
+	std::set<std::string> live_position_hosts; // exact configured ZoneHost names; empty denies live-position access
 };
+
+void RegisterRestarts(http::Router& router, Services& services);
+// Hold an exclusion against scheduled restarts until this operation replies.
+bool BeginManual(Services& services, http::Reply& reply);
 
 // An event to the WebSocket's subscribers of `topic` (nothing without a hub). On the event loop.
 void PublishEvent(Services& services, const std::string& topic, const nlohmann::json& data);
@@ -92,7 +113,7 @@ void PublishEvent(Services& services, const std::string& topic, const nlohmann::
 nlohmann::json WorldEventData(const WorldLink& link);
 
 // Every section's routes, in the order hs-control registers them (hs-control/main.cpp).
-void RegisterAll(http::Router& router, Services& services);
+void RegisterAll(http::Router& router, Services& services, const EQEmuConfig* config = nullptr);
 
 // The route table as JSON: [{"method", "path", "access": "open"|"session", "permissions": [...]}], from a router
 // that `RegisterAll` filled. `hs-control routes:dump` prints it; the GUI's route-coverage test compares it with
@@ -200,6 +221,7 @@ void RegisterDeploys(http::Router& router, Services& services);
 // POST cluster/cold-start (cluster.manage, slice W5-4b; docs/server/world-ha.md 4.1): the next world boot is cold;
 // with nodes running world, the zone processes stop, world restarts and the zones start again.
 void RegisterCluster(http::Router& router, Services& services);
+void RegisterLivePositions(http::Router& router, Services& services);
 
 // Placement and the zone hosts (slice H5-7; docs/server/zone-hosts.md 6.3, 7.4): GET cluster (cluster.read), POST
 // hosts/{name}/drain|undrain|shutdown|log_level and POST zones/{zone}/{instance}/stop|isolate|clear (cluster.manage).

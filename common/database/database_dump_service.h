@@ -91,6 +91,6 @@ private:
 	std::string GetDumpFileNameWithPath();
 	std::string GetSetDumpPath();
 	void RemoveSqlBackup();
-	void BuildCredentialsFile();
+	bool BuildCredentialsFile();
 	void RemoveCredentialsFile();
 };

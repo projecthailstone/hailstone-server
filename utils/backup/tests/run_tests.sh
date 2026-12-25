@@ -162,7 +162,7 @@ touch "$d/binlog/main-bin.000005"
 # one of each: only the newest dump stays (with the defaults both would: 2 days < 7 daily)
 plan=$(DUMP_KEEP_DAILY=1 DUMP_KEEP_WEEKLY=1 DUMP_KEEP_MONTHLY=1 "$here/retention.sh" plan)
 echo "$plan" | grep -qx "drop $d/dumps/2025-01-01T040000Z" && ok retention_old_dump || bad retention_old_dump "$plan"
-echo "$plan" | grep -q "drop $d/dumps/2026-12-14T040000Z" && bad retention_keeps_new "$plan" || ok retention_keeps_new
+echo "$plan" | grep -qx "drop $d/dumps/2026-12-14T040000Z" && bad retention_keeps_new "$plan" || ok retention_keeps_new
 echo "$plan" | grep -qx "drop $d/dumps/.tmp-2026-12-01T040000Z" && ok retention_tmp || bad retention_tmp "$plan"
 # 40 days old: all but the two newest (000004, old too, and 000005), and the old-x file
 check retention_binlogs "drop $d/binlog/main-bin.000001 drop $d/binlog/main-bin.000002 drop $d/binlog/main-bin.000003 drop $d/binlog/old-x/main-bin.000009" \

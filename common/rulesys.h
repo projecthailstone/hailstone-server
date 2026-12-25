@@ -168,7 +168,8 @@ public:
 	static bool ListRulesets(Database* db, std::map<int, std::string>& l);
 
 	void ResetRules(bool reload = false);
-	bool LoadRules(Database* db, const std::string& rule_set_name, bool reload = false);
+	bool LoadRules(Database* db, const std::string& rule_set_name, bool reload = false,
+	               const std::string& overlay_rule_set_name = {});
 	void SaveRules(Database* db, const std::string& rule_set_name);
 	bool UpdateInjectedRules(Database* db, const std::string& rule_set_name, bool quiet_update = false);
 	bool UpdateOrphanedRules(Database* db, bool quiet_update = false);

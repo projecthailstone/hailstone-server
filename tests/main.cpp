@@ -58,6 +58,7 @@
 #include "tests/hailstone_resume_offer_test.h"
 #include "tests/hailstone_resync_test.h"
 #include "tests/server_management_test.h"
+#include "tests/barter_protocol_test.h"
 #include "tests/quest_npcs_test.h"
 #include "tests/zone_links_test.h"
 #include "tests/hextoi_32_64_test.h"
@@ -229,6 +230,7 @@ int main(int argc, char** argv)
 	tests.add(new HailstoneResyncTest());
 	tests.add(new HailstoneSelectMessageTest());
 	tests.add(new ServerManagementTest());
+	tests.add(new BarterProtocolTest());
 	tests.add(new QuestNpcsTest());
 	tests.add(new ZoneLinksTest());
 	tests.add(new ClientPolicyTest());

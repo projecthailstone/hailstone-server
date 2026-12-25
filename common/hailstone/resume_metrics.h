@@ -158,12 +158,14 @@ struct Metrics {
 
 // --- The report a zone sends to world (HsCluster op resume.metrics) ---
 //   {"op": "resume.metrics", "format": 1, "zone": "qrg", "zone_id": 3, "instance_id": 0, "since": <unix>,
-//    "at": <unix>, "counters": Metrics::ToJson()}
+//    "at": <unix>, "counters": Metrics::ToJson(), "ruleset_id": <optional active ID>}
 // `since` is when the zone process started counting; `at` when the report was made.
 struct ZoneReport {
 	std::string zone;
 	uint32      zone_id     = 0;
 	uint16      instance_id = 0;
+	bool        has_ruleset_id = false; // optional; absent from older zone builds
+	int32       ruleset_id = 0;
 	int64       since       = 0;
 	int64       at          = 0;
 	Metrics     counters;

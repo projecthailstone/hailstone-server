@@ -141,6 +141,7 @@ void Each(const std::shared_ptr<Run>& run, const std::vector<cs::Target>& target
 void RegisterCluster(http::Router& router, Services& s)
 {
 	router.AddSession("POST", "cluster/cold-start", auth::kClusterManage, [&s](Request& req, Reply reply) {
+		if (!BeginManual(s, reply)) return;
 		auto body = BodyObject(req, reply);
 		if (!body) {
 			return;

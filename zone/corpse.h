@@ -135,6 +135,7 @@ public:
 	bool IsCorpse() const { return true; }
 	bool IsPlayerCorpse() const { return m_is_player_corpse; }
 	bool IsNPCCorpse() const { return !m_is_player_corpse; }
+	bool IsDepopping() const { return m_player_corpse_depop; }
 	bool IsBecomeNPCCorpse() const { return m_become_npc; }
 	virtual void DepopNPCCorpse();
 	virtual void DepopPlayerCorpse();
@@ -235,6 +236,9 @@ public:
 	uint16 GetFirstLootSlotByItemID(uint32 item_id);
 	std::vector<int> GetLootList();
 	inline const LootItems &GetLootItems() { return m_item_list; }
+	uint64 GetLiveLootGeneration() const { return m_live_loot_generation; }
+	void BumpLiveLootGeneration() { if (++m_live_loot_generation == 0) ++m_live_loot_generation; }
+	void MarkLiveLootChanged() { m_is_corpse_changed = true; BumpLiveLootGeneration(); }
 	void LootCorpseItem(Client *c, const EQApplicationPacket *app);
 	void EndLoot(Client *c, const EQApplicationPacket *app);
 	void MakeLootRequestPackets(Client *c, const EQApplicationPacket *app);
@@ -310,6 +314,7 @@ private:
 	uint32                   m_consented_raid_id  = 0;
 	uint32                   m_consented_guild_id = 0;
 	LootItems                m_item_list;
+	uint64                   m_live_loot_generation = 1;
 	uint32                   m_copper;
 	uint32                   m_silver;
 	uint32                   m_gold;

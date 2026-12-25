@@ -2797,15 +2797,15 @@ void NPC::DoNPCEmote(uint8 event_, uint32 emote_id, Mob* t)
 	Strings::FindReplace(processed, "$mname", GetCleanName());
 	Strings::FindReplace(processed, "$mracep", GetRacePlural());
 	Strings::FindReplace(processed, "$mrace", GetRaceIDName(GetRace()));
-	Strings::FindReplace(processed, "$mclass", GetClassIDName(GetClass()));
 	Strings::FindReplace(processed, "$mclassp", GetClassPlural());
+	Strings::FindReplace(processed, "$mclass", GetClassIDName(GetClass()));
 
 	// Target Variables
 	Strings::FindReplace(processed, "$name", t ? t->GetCleanName() : "foe");
-	Strings::FindReplace(processed, "$class", t ? GetClassIDName(t->GetClass()) : "class");
 	Strings::FindReplace(processed, "$classp", t ? t->GetClassPlural() : "classes");
-	Strings::FindReplace(processed, "$race", t ? GetRaceIDName(t->GetRace()) : "race");
+	Strings::FindReplace(processed, "$class", t ? GetClassIDName(t->GetClass()) : "class");
 	Strings::FindReplace(processed, "$racep", t ? t->GetRacePlural() : "races");
+	Strings::FindReplace(processed, "$race", t ? GetRaceIDName(t->GetRace()) : "race");
 
 	if (emoteid == e->emoteid) {
 		if (event_ == EQ::constants::EmoteEventTypes::Hailed && t) {
@@ -2813,11 +2813,11 @@ void NPC::DoNPCEmote(uint8 event_, uint32 emote_id, Mob* t)
 		}
 
 		if (e->type == EQ::constants::EmoteTypes::Say) {
-			Say(processed.c_str());
+			Say("%s", processed.c_str());
 		} else if (e->type == EQ::constants::EmoteTypes::Emote) {
-			Emote(processed.c_str());
+			Emote("%s", processed.c_str());
 		} else if (e->type == EQ::constants::EmoteTypes::Shout) {
-			Shout(processed.c_str());
+			Shout("%s", processed.c_str());
 		} else if (e->type == EQ::constants::EmoteTypes::Proximity) {
 			entity_list.MessageCloseString(
 				this,

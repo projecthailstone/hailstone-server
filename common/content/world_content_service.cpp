@@ -24,6 +24,7 @@
 #include "common/zone_store.h"
 
 #include "glm/vec3.hpp"
+#include <cstdlib>
 #include <utility>
 
 WorldContentService::WorldContentService()
@@ -186,12 +187,21 @@ bool WorldContentService::DoesPassContentFiltering(const ContentFlags &f)
 
 void WorldContentService::ReloadContentFlags()
 {
-	std::vector<ContentFlagsRepository::ContentFlags> set_content_flags;
-	auto                                              flags = ContentFlagsRepository::All(*GetDatabase());
-
-	set_content_flags.reserve(flags.size());
-	for (auto &f: flags) {
-		set_content_flags.push_back(f);
+	// The generated All() returns an empty list on query failure too.
+	// Only a successful empty read should drop the last flag.
+	auto rows = GetDatabase()->QueryDatabase(ContentFlagsRepository::BaseSelect());
+	if (!rows.Success()) {
+		LogError("Could not read content flags, keeping the current flag and zone caches");
+		return;
+	}
+	std::vector<ContentFlagsRepository::ContentFlags> flags;
+	flags.reserve(rows.RowCount());
+	for (auto row = rows.begin(); row != rows.end(); ++row) {
+		auto& f = flags.emplace_back();
+		f.id = row[0] ? std::atoi(row[0]) : 0;
+		f.flag_name = row[1] ? row[1] : "";
+		f.enabled = row[2] ? static_cast<int8_t>(std::atoi(row[2])) : 0;
+		f.notes = row[3] ? row[3] : "";
 
 		LogInfo(
 			"Loaded content flag [{}] [{}]",
@@ -200,7 +210,7 @@ void WorldContentService::ReloadContentFlags()
 		);
 	}
 
-	SetContentFlags(set_content_flags);
+	SetContentFlags(flags);
 	LoadStaticGlobalZoneInstances();
 	ZoneStore::Instance()->LoadZones(*m_content_database);
 }

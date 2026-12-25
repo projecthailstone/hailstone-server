@@ -5,7 +5,7 @@ Step 5 waves are integrated. On 2026-12-18 the owner deferred the
 [remaining verification](step5-closeout.md#remaining-verification) and the
 unresolved world leadership incident to continue development. Keep the
 2 ms capture target and seven lost reconnects visible in release decisions.
-Spire remains available during the transition.
+Spire remains available during the transition. See the [Valorith Spire beta comparison](spire-parity.md) for remaining gaps.
 
 ## Live ops, first slice
 

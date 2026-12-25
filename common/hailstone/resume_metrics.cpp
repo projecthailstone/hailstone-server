@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <map>
 
 namespace hs::resume {
@@ -429,7 +430,7 @@ bool Metrics::SameCounts(const Metrics& o) const
 
 json ZoneReportJson(const ZoneReport& r)
 {
-	return json{
+	json out{
 		{"op", kMetricsOp},
 		{"format", kMetricsFormat},
 		{"zone", r.zone},
@@ -439,6 +440,8 @@ json ZoneReportJson(const ZoneReport& r)
 		{"at", r.at},
 		{"counters", r.counters.ToJson()},
 	};
+	if (r.has_ruleset_id) out["ruleset_id"] = r.ruleset_id;
+	return out;
 }
 
 bool ParseZoneReport(const json& body, ZoneReport& out, std::string& error)
@@ -472,6 +475,15 @@ bool ParseZoneReport(const json& body, ZoneReport& out, std::string& error)
 	out.zone        = body.contains("zone") && body["zone"].is_string() ? body["zone"].get<std::string>() : "";
 	out.zone_id     = static_cast<uint32>(zone_id);
 	out.instance_id = static_cast<uint16>(instance_id);
+	if (body.contains("ruleset_id")) {
+		if (!body["ruleset_id"].is_number_integer() || body["ruleset_id"].get<int64_t>() < 0 ||
+			body["ruleset_id"].get<int64_t>() > std::numeric_limits<int32>::max()) {
+			error = "ruleset_id must be a non-negative 32-bit integer";
+			return false;
+		}
+		out.has_ruleset_id = true;
+		out.ruleset_id = body["ruleset_id"].get<int32>();
+	}
 	out.since       = since;
 	out.at          = at;
 	return Metrics::FromJson(body["counters"], out.counters, error);
@@ -605,6 +617,7 @@ json ClusterResume(const json& world_reply, int64 now, const std::string& zone)
 				{"zone", r.zone},
 				{"zone_id", r.zone_id},
 				{"instance_id", r.instance_id},
+				{"ruleset_id", r.has_ruleset_id ? json(r.ruleset_id) : json(nullptr)},
 				{"since", r.since},
 				{"at", r.at},
 				{"received", received},

@@ -32,10 +32,13 @@
 #include "hs-control/workers.h"
 #include "hs-control/ws_hub.h"
 
+#include "common/event/event_loop.h"
 #include "cppunit/cpptest.h"
+#include "uv.h"
 
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 class HsControlWsTest : public Test::Suite {
@@ -50,6 +53,7 @@ public:
 		TEST_ADD(HsControlWsTest::HubTest);
 		TEST_ADD(HsControlWsTest::HubJobsTest);
 		TEST_ADD(HsControlWsTest::HubCloseTest);
+		TEST_ADD(HsControlWsTest::RetireLivePlayTopicTest);
 		TEST_ADD(HsControlWsTest::UpgradeTest);
 		TEST_ADD(HsControlWsTest::GateTest);
 	}
@@ -145,6 +149,44 @@ private:
 		TEST_ASSERT(!ws::TopicRefusal("audit", dev, &jobs).empty());
 		TEST_ASSERT(!ws::TopicRefusal("audit", ro, &jobs).empty());
 		TEST_ASSERT_EQUALS(std::string("unknown topic"), ws::TopicRefusal("logs", owner, &jobs));
+		const std::string live = "live/positions/zonehost-a/qeynos/0";
+		const auto key = ws::ParseLivePositionsTopic(live);
+		const std::set<std::string> allowed_hosts{"zonehost-a"};
+		TEST_ASSERT(key.has_value());
+		TEST_ASSERT_EQUALS(key->host, std::string("zonehost-a"));
+		TEST_ASSERT_EQUALS(key->zone, std::string("qeynos"));
+		TEST_ASSERT_EQUALS(key->instance_id, 0u);
+		TEST_ASSERT(!ws::ParseLivePositionsTopic("live/positions/zonehost-a/qeynos/00"));
+		TEST_ASSERT(!ws::ParseLivePositionsTopic("live/positions/zonehost-a/qeynos/01"));
+		TEST_ASSERT(ws::ParseLivePositionsTopic("live/positions/zonehost-a/qeynos/10").has_value());
+		TEST_ASSERT_EQUALS(std::string("live-position host is not configured"), ws::TopicRefusal(live, gm, &jobs));
+		TEST_ASSERT_EQUALS(std::string(), ws::TopicRefusal(live, gm, &jobs, &allowed_hosts));
+		TEST_ASSERT_EQUALS(std::string(), ws::TopicRefusal(live, owner, &jobs, &allowed_hosts));
+		TEST_ASSERT_EQUALS(std::string("needs live.positions.read"), ws::TopicRefusal(live, dev, &jobs, &allowed_hosts));
+		const std::string play = "live/play/zonehost-a/qeynos/66666666-6666-4666-8666-666666666666";
+		const auto play_key = ws::ParseLivePlayTopic(play);
+		TEST_ASSERT(play_key.has_value());
+		TEST_ASSERT_EQUALS(play_key->zone, std::string("qeynos"));
+		TEST_ASSERT_EQUALS(play_key->token, std::string("66666666-6666-4666-8666-666666666666"));
+		TEST_ASSERT(ws::HasMatchingLivePositionTopic({live}, *play_key));
+		TEST_ASSERT(!ws::HasMatchingLivePositionTopic({"live/positions/zonehost-a/qeynos/3"}, *play_key));
+		TEST_ASSERT(!ws::ParseLivePlayTopic("live/play/zonehost-a/qeynos/00000000-0000-0000-0000-000000000000"));
+		TEST_ASSERT_EQUALS(std::string(), ws::TopicRefusal(play, owner, &jobs, &allowed_hosts));
+		TEST_ASSERT_EQUALS(std::string("needs live.positions.read and cluster.manage"),
+		                   ws::TopicRefusal(play, gm, &jobs, &allowed_hosts));
+		TEST_ASSERT_EQUALS(std::string("needs live.positions.read and cluster.manage"),
+		                   ws::TopicRefusal(play, dev, &jobs, &allowed_hosts));
+		std::string message_error;
+		TEST_ASSERT(ws::ParseClientMessage(std::string("{\"type\":\"subscribe\",\"topics\":[\"") + play + "\"]}",
+		                                   message_error).has_value());
+		TEST_ASSERT_EQUALS(std::string("live-position host is not configured"),
+		                   ws::TopicRefusal("live/positions/zonehost-a-extra/qeynos/0", gm, &jobs, &allowed_hosts));
+		TEST_ASSERT_EQUALS(std::string("live-position host is not configured"),
+		                   ws::TopicRefusal("live/positions/Zonehost-a/qeynos/0", gm, &jobs, &allowed_hosts));
+		TEST_ASSERT_EQUALS(std::string("unknown topic"), ws::TopicRefusal("live/positions/zonehost-a/qeynos/x", owner, &jobs));
+		TEST_ASSERT(ws::HasNewLivePositionsSubscriber({11}, {22})); // A leaves and B joins between polls.
+		TEST_ASSERT(!ws::HasNewLivePositionsSubscriber({11}, {11}));
+		TEST_ASSERT(ws::HasNewLivePositionsSubscriber({11}, {11, 22}));
 		// deploy/<id> (slice D5-6a): deploy.read, which every role has (step5-plan.md 1.10)
 		for (const auto& c : {owner, dev, gm, ro}) {
 			TEST_ASSERT_EQUALS(std::string(), ws::TopicRefusal("deploy/12", c, &jobs));
@@ -168,6 +210,7 @@ private:
 		TEST_ASSERT_EQUALS(std::string("no such job"), ws::TopicRefusal("jobs/999", owner, &jobs));
 		TEST_ASSERT_EQUALS(std::string("no such job"), ws::TopicRefusal(t, dev, nullptr));
 	}
+
 
 	void JobStreamTest()
 	{
@@ -324,6 +367,7 @@ private:
 		namespace ws = hs::control::ws;
 		hs::control::Jobs jobs;
 		ws::Hub           hub(&jobs);
+		hub.SetLivePositionHosts({"zonehost-a"});
 		Sock              a, b;
 		const auto        ida = Join(hub, a, CallerOf(1, Role::Owner, "s1"));
 		const auto        idb = Join(hub, b, CallerOf(2, Role::ContentDeveloper, "s2"));
@@ -338,6 +382,23 @@ private:
 		TEST_ASSERT_EQUALS(size_t(2), b.got.back()["refused"].size());
 		TEST_ASSERT(hub.HasSubscribers("audit"));
 		TEST_ASSERT(!hub.HasSubscribers("content.version"));
+		hub.OnText(ida, R"({"type":"subscribe","topics":["live/positions/zonehost-a/qeynos/0","live/positions/zonehost-b/qeynos/0"]})");
+		TEST_ASSERT(hub.HasSubscribers("live/positions/zonehost-a/qeynos/0"));
+		TEST_ASSERT(!hub.HasSubscribers("live/positions/zonehost-b/qeynos/0"));
+		TEST_ASSERT_EQUALS(size_t(1), a.got.back()["topics"].size());
+		TEST_ASSERT_EQUALS(std::string("live-position host is not configured"), a.got.back()["refused"][0]["why"]);
+		const std::string play = "live/play/zonehost-a/qeynos/66666666-6666-4666-8666-666666666666";
+		hub.OnText(ida, std::string("{\"type\":\"subscribe\",\"topics\":[\"") + play + "\"]}");
+		TEST_ASSERT(hub.HasSubscribers(play));
+		auto no_manage = CallerOf(1, Role::Owner, "s1");
+		no_manage.perms &= ~static_cast<hs::control::auth::Permissions>(hs::control::auth::kClusterManage);
+		hub.UpdateCaller(ida, no_manage);
+		TEST_ASSERT(!hub.HasSubscribers(play));
+		hub.UpdateCaller(ida, CallerOf(1, Role::Owner, "s1"));
+		hub.OnText(ida, std::string("{\"type\":\"subscribe\",\"topics\":[\"") + play + "\"]}");
+		hub.DropLivePlayTopics(ida);
+		TEST_ASSERT(!hub.HasSubscribers(play));
+		TEST_ASSERT(hub.HasSubscribers("live/positions/zonehost-a/qeynos/0"));
 
 		a.got.clear();
 		b.got.clear();
@@ -357,7 +418,7 @@ private:
 		a.got.clear();
 		hub.Publish("world", json{{"connected", true}});
 		TEST_ASSERT(a.got.empty());
-		TEST_ASSERT_EQUALS(size_t(1), hub.TopicsOf(ida).size());
+		TEST_ASSERT_EQUALS(size_t(2), hub.TopicsOf(ida).size());
 
 		// a message over the limit closes the socket
 		hub.OnText(idb, std::string(ws::kMaxMessageBytes + 1, 'x'));
@@ -437,6 +498,38 @@ private:
 		hub.UpdateCaller(idb, std::nullopt);
 		TEST_ASSERT_EQUALS(ws::kCloseSessionEnded, b.closed);
 		TEST_ASSERT_EQUALS(size_t(0), hub.Count());
+	}
+
+	void RetireLivePlayTopicTest()
+	{
+		namespace ws = hs::control::ws;
+		ws::Hub hub;
+		hub.SetLivePositionHosts({"zonehost-a"});
+		Sock first, second;
+		auto c = CallerOf(70, Role::Owner, "retire-play");
+		const auto topic = std::string("live/play/zonehost-a/qeynos/66666666-6666-4666-8666-666666666666");
+		const auto first_id = Join(hub, first, c);
+		const auto second_id = Join(hub, second, c);
+		hub.OnText(first_id, json{{"type", "subscribe"}, {"topics", json::array({topic, "world"})}}.dump());
+		hub.OnText(second_id, json{{"type", "subscribe"}, {"topics", json::array({topic})}}.dump());
+		first.got.clear();
+		second.got.clear();
+		TEST_ASSERT(hub.HasSubscribers(topic));
+		hub.RetireLivePlayTopic(topic);
+		TEST_ASSERT(!hub.HasSubscribers(topic));
+		TEST_ASSERT(hub.TopicsOf(first_id).count("world"));
+		TEST_ASSERT(!hub.TopicsOf(first_id).count(topic));
+		TEST_ASSERT_EQUALS(size_t(1), first.got.size());
+		TEST_ASSERT_EQUALS(size_t(1), second.got.size());
+		for (const auto* sock : {&first, &second}) {
+			TEST_ASSERT_EQUALS(std::string("event"), sock->got[0]["type"].get<std::string>());
+			TEST_ASSERT_EQUALS(topic, sock->got[0]["topic"].get<std::string>());
+			TEST_ASSERT_EQUALS(std::string("stale"), sock->got[0]["data"]["status"].get<std::string>());
+		}
+		first.got.clear();
+		hub.RetireLivePlayTopic("live/play/zonehost-a/qeynos/not-a-token");
+		TEST_ASSERT(first.got.empty());
+		TEST_ASSERT(hub.TopicsOf(first_id).count("world"));
 	}
 
 	// --- Through the HTTP server, as a browser does it ---
@@ -578,13 +671,18 @@ private:
 		ctl::api::Services      services{workers, loop, auth, passwords};
 		ctl::Jobs               jobs;
 		ctl::ws::Hub            hub(&jobs);
+		hub.SetLivePositionHosts({"zonehost-a"});
 		services.hub = &hub;
+		services.hub_alive = std::make_shared<std::atomic_bool>(true);
 		ctl::api::WebSocketGate gate(services, hub);
+		std::vector<std::string> sent;
 
 		auto try_ticket = [&](const std::string& ticket, int& status, std::string& code) {
 			ctl::http::Request r;
 			r.query = "ticket=" + ticket;
-			return gate.Accept(r, ctl::http::WebSocketHandler::Peer{}, status, code);
+			ctl::http::WebSocketHandler::Peer peer;
+			peer.send = [&](const std::string& text) { sent.push_back(text); };
+			return gate.Accept(r, std::move(peer), status, code);
 		};
 		int         status = 0;
 		std::string code;
@@ -609,7 +707,13 @@ private:
 
 		gate.OnText(id, R"({"type":"subscribe","topics":["world"]})");
 		TEST_ASSERT_EQUALS(size_t(1), hub.TopicsOf(id).size());
-		ctl::api::PublishEvent(services, "world", json{{"connected", true}}); // no send function here: no crash
+		const auto subscribed_events = sent.size();
+		std::thread publisher([&] { ctl::api::PublishEvent(services, "world", json{{"connected", true}}); });
+		publisher.join();
+		TEST_ASSERT_EQUALS(subscribed_events, sent.size()); // publication is queued for the loop, not run on the caller
+		uv_run(EQ::EventLoop::Get().Handle(), UV_RUN_NOWAIT);
+		TEST_ASSERT_EQUALS(subscribed_events + 1, sent.size());
+		TEST_ASSERT(sent.back().find("\"connected\":true") != std::string::npos);
 		gate.OnClosed(id);
 		TEST_ASSERT_EQUALS(size_t(0), hub.Count());
 	}

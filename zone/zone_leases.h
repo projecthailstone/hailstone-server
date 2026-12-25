@@ -28,6 +28,7 @@ class Client;
 
 namespace ZoneLeases {
 
+bool CurrencyDelivery(); // opt-in strict admission while queued adjustments can be delivered
 hs::lease::Mode Mode();                  // Hailstorm:LeaseMode
 const hs::lease::Settings& Settings();   // hailstorm.json cluster
 

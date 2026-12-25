@@ -198,6 +198,9 @@ public:
 	);
 	virtual ~Mob();
 
+	// Per-object identity for binding live actor selections across entity ID reuse.
+	uint32 GetLiveActorToken() const { return m_live_actor_token; }
+
 	inline virtual bool IsMob() const { return true; }
 	inline virtual bool InZone() const { return true; }
 
@@ -1954,6 +1957,7 @@ private:
 	std::shared_ptr<HealRotation> m_target_of_heal_rotation;
 	bool m_manual_follow;
 	bool m_destroying;
+	uint32 m_live_actor_token = 0;
 
 	void SetHeroicStrBonuses(StatBonuses* n);
 	void SetHeroicStaBonuses(StatBonuses* n);

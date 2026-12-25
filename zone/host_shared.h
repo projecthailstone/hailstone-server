@@ -47,6 +47,9 @@ void QuestStore();
 // The log settings (EQEmuLogSys, relaxed atomics) and the player event settings (PlayerEventLogs, a snapshot), on
 // the host's connection: world's `Logs` reload.
 void LogSettings();
+// World only fans reloads out to existing zone links. Check for a missed
+// global Logs reload before the new zone starts using host settings.
+void CatchUpLogSettings();
 
 // The profanity list (EQ::ProfanityManager, a snapshot), on the host's connection: ServerOP_RefreshCensorship. False
 // when the last load failed (the list is then empty, as before).

@@ -16,6 +16,7 @@
 	along with this program. If not, see <http://www.gnu.org/licenses/>.
 */
 #include "common/hs_cluster.h"
+#include "common/server_reload_types.h"
 
 #include "common/hs_control_protocol.h"
 #include "common/hs_world_leader.h"
@@ -299,6 +300,7 @@ json HelloJson(const WorldHello& h)
 		{"warm", h.warm},
 		{"zone_server_id", h.zone_server_id},
 		{"resume_metrics", h.resume_metrics},
+		{"logs_reload_receipts", h.logs_reload_receipts},
 	};
 }
 
@@ -308,7 +310,144 @@ bool ParseHello(const json& body, WorldHello& out, std::string& error)
 	return GetU(body, "world_epoch", true, out.world_epoch, error) &&
 		GetString(body, "holder_id", 64, out.holder_id, error) && GetString(body, "build", 64, out.build, error) &&
 		GetBool(body, "warm", out.warm, error) && GetU(body, "zone_server_id", false, out.zone_server_id, error) &&
-		GetBool(body, "resume_metrics", out.resume_metrics, error);
+		GetBool(body, "resume_metrics", out.resume_metrics, error) &&
+		GetBool(body, "logs_reload_receipts", out.logs_reload_receipts, error);
+}
+
+json ReloadResultJson(const ReloadResult& result)
+{
+	return json{{"op", op::kReloadResult}, {"world_epoch", result.world_epoch},
+	            {"zone_server_id", result.zone_server_id}, {"type", result.type},
+	            {"succeeded", result.succeeded}, {"generations", result.generations}};
+}
+
+bool ParseReloadResult(const json& body, uint64_t expected_epoch, uint32_t expected_zone_server_id,
+	                   ReloadResult& out, std::string& error)
+{
+	out = ReloadResult{};
+	if (!body.is_object() || body.size() != 6 || !body.contains("op") || !body.contains("succeeded") ||
+	    body.at("op") != op::kReloadResult || expected_epoch == 0 || expected_zone_server_id == 0 ||
+	    !GetU(body, "world_epoch", true, out.world_epoch, error) ||
+	    !GetU(body, "zone_server_id", true, out.zone_server_id, error) ||
+	    !GetU(body, "type", true, out.type, error) || !GetBool(body, "succeeded", out.succeeded, error)) {
+		if (error.empty()) error = "reload result fields are invalid";
+		return false;
+	}
+	if (out.world_epoch != expected_epoch || out.zone_server_id != expected_zone_server_id ||
+	    out.type == 0 || out.type >= 64) {
+		error = "reload result does not match this world epoch, zone server, or reload type";
+		return false;
+	}
+	const auto it = body.find("generations");
+	if (it == body.end() || !it->is_array() || it->empty() || it->size() > 4096) {
+		error = "reload result generations are invalid";
+		return false;
+	}
+	uint64_t previous = 0;
+	for (const auto& generation : *it) {
+		if (!generation.is_number_unsigned() || generation.get<uint64_t>() == 0 || generation.get<uint64_t>() <= previous) {
+			error = "reload result generations must be strictly increasing positive integers";
+			return false;
+		}
+		previous = generation.get<uint64_t>();
+		out.generations.push_back(previous);
+	}
+	return true;
+}
+
+const char* ReloadStateName(ReloadState state)
+{
+	switch (state) {
+		case ReloadState::Pending:   return "pending";
+		case ReloadState::Succeeded: return "succeeded";
+		case ReloadState::Failed:    return "failed";
+		case ReloadState::Unknown:   return "unknown";
+	}
+	return "unknown";
+}
+
+bool ReloadBook::Begin(uint64_t world_epoch, uint64_t generation, uint32_t type, bool world_succeeded,
+	                   const std::vector<uint32_t>& reporting_peers, const std::vector<uint32_t>& untracked_peers,
+	                   uint64_t now_ms)
+{
+	if (!world_epoch || !generation || !type || entries_.contains(generation)) return false;
+	ReloadStatus status;
+	status.world_epoch = world_epoch;
+	status.generation = generation;
+	status.type = type;
+	status.world_succeeded = world_succeeded;
+	status.started_ms = now_ms;
+	status.timeout_ms = kReceiptTimeoutMs +
+		((reporting_peers.size() + untracked_peers.size() + 9) / 10) * 1000;
+	for (const auto id : reporting_peers) {
+		if (!id || status.zones.contains(id)) return false;
+		status.zones.emplace(id, ReloadZoneStatus{id, ReloadState::Pending});
+	}
+	for (const auto id : untracked_peers) {
+		if (!id || status.zones.contains(id)) return false;
+		status.zones.emplace(id, ReloadZoneStatus{id, ReloadState::Unknown});
+	}
+	entries_.emplace(generation, std::move(status));
+	while (entries_.size() > kMaxEntries) entries_.erase(entries_.begin());
+	return true;
+}
+
+bool ReloadBook::Report(uint64_t world_epoch, uint32_t zone_server_id, uint32_t type, uint64_t generation, bool succeeded)
+{
+	auto it = entries_.find(generation);
+	if (it == entries_.end() || it->second.world_epoch != world_epoch || it->second.type != type) return false;
+	auto zone = it->second.zones.find(zone_server_id);
+	if (zone == it->second.zones.end() || zone->second.state != ReloadState::Pending) return false;
+	zone->second.state = succeeded ? ReloadState::Succeeded : ReloadState::Failed;
+	return true;
+}
+
+void ReloadBook::Gone(uint32_t zone_server_id)
+{
+	for (auto& [generation, status] : entries_) {
+		auto it = status.zones.find(zone_server_id);
+		if (it != status.zones.end() && it->second.state == ReloadState::Pending) {
+			it->second.state = ReloadState::Unknown;
+		}
+	}
+}
+
+std::optional<ReloadStatus> ReloadBook::Status(uint64_t generation, uint64_t now_ms)
+{
+	auto it = entries_.find(generation);
+	if (it == entries_.end()) return std::nullopt;
+	auto status = it->second;
+	if (now_ms >= status.started_ms && now_ms - status.started_ms >= status.timeout_ms) {
+		for (auto& [id, zone] : status.zones) {
+			if (zone.state == ReloadState::Pending) zone.state = ReloadState::Unknown;
+		}
+	}
+	return status;
+}
+
+nlohmann::json ReloadBook::StatusJson(uint64_t generation, uint64_t now_ms)
+{
+	const auto status = Status(generation, now_ms);
+	if (!status) return json{{"found", false}, {"generation", generation}, {"outcome", "unknown"}};
+	bool failed = !status->world_succeeded;
+	bool pending = false;
+	bool unknown = false;
+	json zones = json::array();
+	for (const auto& [id, zone] : status->zones) {
+		failed |= zone.state == ReloadState::Failed;
+		pending |= zone.state == ReloadState::Pending;
+		unknown |= zone.state == ReloadState::Unknown;
+		zones.push_back({{"zone_server_id", id}, {"outcome", ReloadStateName(zone.state)}});
+	}
+	const auto outcome = failed ? "failed" : pending ? "pending" : unknown ? "unknown" : "succeeded";
+	json result{{"found", true}, {"world_epoch", status->world_epoch}, {"generation", status->generation},
+	            {"type", status->type}, {"world_outcome", status->world_succeeded ? "succeeded" : "failed"},
+	            {"outcome", outcome}, {"settled", !pending}, {"timeout_ms", status->timeout_ms}, {"zones", zones}};
+	if (status->type == static_cast<uint32_t>(ServerReload::Type::Logs)) {
+		// The legacy log loaders return void; a receipt proves handler completion, not successful DB reads.
+		result["verification"] = "handler_returned";
+	}
+	return result;
 }
 
 void EpochRecord::Seed(uint64_t epoch)

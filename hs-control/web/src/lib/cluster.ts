@@ -7,6 +7,21 @@ export function zoneText(z: { zone: string; zone_id: number; instance_id: number
 	return z.instance_id ? `${name}@${z.instance_id}` : name;
 }
 
+export type DynamicZoneStatus = {
+	instance_id: number;
+	token?: string;
+	status: string;
+	active?: boolean;
+	occupied?: boolean;
+	static?: boolean;
+};
+
+/** A restart is safe to offer only for a confirmed, empty dynamic base zone. */
+export function canRestartDynamicZone(z: DynamicZoneStatus): boolean {
+	return z.instance_id === 0 && z.status === 'ok' && z.active === true && z.occupied === false &&
+		z.static === false && typeof z.token === 'string' && z.token.trim().length > 0;
+}
+
 /** A drain's time left */
 export function drainText(left_s: number): string {
 	if (left_s <= 0) return 'draining (deadline passed)';
@@ -34,4 +49,12 @@ export function clusterTile(c: ClusterAnswer): { hosts: number; up: number; drai
 	}
 	t.isolated = c.placement.filter((p) => p.isolated).length;
 	return t;
+}
+
+/** Match Spire's visible zone-list polling cadence while backing off on large clusters. */
+export function clusterPollIntervalMs(zones: number): number {
+	if (zones > 1000) return 30_000;
+	if (zones > 500) return 10_000;
+	if (zones > 100) return 5_000;
+	return 1_000;
 }

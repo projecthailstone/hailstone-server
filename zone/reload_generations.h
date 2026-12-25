@@ -6,7 +6,7 @@
 //   Zone::Bootup                 OnBoot: the table's MAX, read before the zone loads its data
 //   ServerOP_HsReloadGeneration  OnNumbered: a duplicate is dropped, a new one is queued as a stock reload or a content
 //                                invalidation; a drop checks whether the table went back (Regressed): the zone rebases
-//   WorldServer::ProcessReload   OnProcessed: every queued numbered reload it covers is done (RunInvalidate: with
+//   WorldServer::ProcessReload   OnProcessed: the generations whose queued type this run covers (RunInvalidate: with
 //                                hs::reload_gen::kContentInvalidate)
 //   a zone state load            OnStateLoaded (zone_state.cpp LoadImpl): the zone's entities are as of the state's
 //                                generation; a catch-up is due
@@ -32,7 +32,7 @@ void OnBoot();
 // `out`. False for a duplicate or a bad payload.
 bool OnNumbered(const void *data, size_t size, ServerReload::Request &out,
                 std::optional<hs::content::invalidate::Invalidate> &invalidate);
-void OnProcessed(int kind);
+std::vector<uint64> OnProcessed(int kind, bool succeeded = true);
 void OnStateLoaded(const std::optional<uint64> &generation, const std::vector<uint64> &done);
 void OnWorldHello();
 void Tick();

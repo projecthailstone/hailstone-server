@@ -73,11 +73,15 @@ enum Perm : Permissions {
 	kLogsRead       = 1u << 25,
 	kAccountsRead   = 1u << 26,
 	kAccountsManage = 1u << 27,
+	kLivePositionsRead = 1u << 28,
+	kLiveActionsManage = 1u << 29,
+	kPlayersInspect = 1u << 30,
+	kLiveInspectRead = 1u << 31,
 
 };
 
-constexpr int         kPermissionCount = 28;
-constexpr Permissions kAllPermissions  = (1u << kPermissionCount) - 1;
+constexpr int         kPermissionCount = 32;
+constexpr Permissions kAllPermissions  = ~Permissions{0};
 
 // The names as the API shows them ("quests.edit", ...), in bit order.
 std::vector<std::string> PermissionNames(Permissions p);

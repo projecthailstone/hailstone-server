@@ -17,7 +17,9 @@
 */
 #include "zone/zone_host_cluster.h"
 #include <cstdlib>
+#include <cmath>
 
+#include "common/hs_live_ops.h"
 #include "common/hs_placement.h"
 
 #include <algorithm>
@@ -29,6 +31,17 @@ namespace hh = hs::hosts;
 using nlohmann::json;
 using zone_thread::ReportKind;
 using zone_thread::StopKind;
+
+namespace {
+constexpr uint64_t kLivePositionsTimeoutMs = 8000;
+constexpr uint64_t kControlStopTimeoutMs = 10000;
+
+bool ValidControlZoneName(const std::string &name)
+{
+	return !name.empty() && name.size() <= 32 &&
+		name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") == std::string::npos;
+}
+}
 
 const char *PeerName(Peer p)
 {
@@ -72,15 +85,15 @@ void ClusterOps::Event(const json &body)
 
 void ClusterOps::Answer(
 	const Waiting &w, hh::Status status, const std::string &reason, const std::string &message, const ZoneSpec *spec,
-	uint16_t port
+	uint16_t port, json data
 )
 {
-	Answer(w.peer, w.op, w.request_id, status, reason, message, spec, port);
+	Answer(w.peer, w.op, w.request_id, status, reason, message, spec, port, std::move(data));
 }
 
 void ClusterOps::Answer(
 	Peer peer, const std::string &op, uint32_t request_id, hh::Status status, const std::string &reason,
-	const std::string &message, const ZoneSpec *spec, uint16_t port
+	const std::string &message, const ZoneSpec *spec, uint16_t port, json data
 )
 {
 	hh::Reply r;
@@ -89,6 +102,7 @@ void ClusterOps::Answer(
 	r.reason  = reason;
 	r.message = message;
 	r.port    = port;
+	r.data    = std::move(data);
 	if (spec) {
 		r.zone        = spec->name;
 		r.instance_id = spec->instance;
@@ -121,9 +135,39 @@ void ClusterOps::Connected(Peer peer)
 
 void ClusterOps::Disconnected(Peer peer)
 {
+	for (auto &[key, live] : m_live_pending) {
+		if (live.waiting.peer == peer) {
+			live.cancelled->store(true, std::memory_order_release);
+			live.replied = true; // no response can be delivered on a disconnected link
+		}
+	}
 	auto &p     = State(peer);
 	p.connected = false;
 	p.accepted  = false;
+	for (auto &[key, control] : m_control_pending) {
+		if (control.waiting.peer == peer) {
+			control.cancelled->store(true, std::memory_order_release);
+			control.replied = true; // no response can be delivered on a disconnected link
+		}
+	}
+	for (auto action = m_control_stop_execs.begin(); action != m_control_stop_execs.end();) {
+		if (action->second.peer != peer) {
+			++action;
+			continue;
+		}
+		m_control_stop_uncertain.insert(action->first.first);
+		m_control_stop_deadlines.erase(action->first.first);
+		++action; // retain the execution identity so its owner-thread result clears uncertainty without replying
+	}
+	for (auto stop = m_control_stops.begin(); stop != m_control_stops.end();) {
+		if (stop->second.peer != peer) {
+			++stop;
+			continue;
+		}
+		m_control_stop_uncertain.insert(stop->first);
+		m_control_stop_deadlines.erase(stop->first);
+		stop = m_control_stops.erase(stop);
+	}
 	const auto mine = [peer](const auto &kv) { return kv.second.peer == peer; };
 	std::erase_if(m_starts, mine);
 	std::erase_if(m_stops, mine);
@@ -253,6 +297,7 @@ void ClusterOps::Tick(uint64_t now_ms)
 {
 	m_now_ms = now_ms;
 	DrainTick(now_ms);
+	LivePositionsTick(now_ms);
 	// A paused container still has an open TCP link. Keep a lightweight
 	// liveness signal independent of the five-second metrics collection.
 	auto &control = State(Peer::Control);
@@ -277,6 +322,43 @@ void ClusterOps::Tick(uint64_t now_ms)
 	}
 }
 
+void ClusterOps::LivePositionsTick(uint64_t now_ms)
+{
+	for (auto &[key, live] : m_live_pending) {
+		if (live.replied || now_ms < live.deadline_ms) {
+			continue;
+		}
+		live.cancelled->store(true, std::memory_order_release);
+		live.replied = true;
+		Answer(live.waiting, hh::Status::Failed, "timeout", "live-position capture timed out", &live.waiting.spec);
+	}
+	for (auto &[key, control] : m_control_pending) {
+		if (control.replied || now_ms < control.deadline_ms) {
+			continue;
+		}
+		control.cancelled->store(true, std::memory_order_release);
+		control.replied = true;
+		const bool retention = control.waiting.op == hh::op::kZoneControlKeep || control.waiting.op == hh::op::kZoneControlPlay;
+		Answer(control.waiting, hh::Status::Failed, retention ? "outcome_unknown" : "timeout",
+		       retention ? "zone retention outcome is unknown; inspect the zone before retrying" : "zone-control status timed out",
+		       &control.waiting.spec);
+	}
+	for (auto it = m_control_stop_deadlines.begin(); it != m_control_stop_deadlines.end();) {
+		if (now_ms < it->second) {
+			++it;
+			continue;
+		}
+		const auto key = it->first;
+		if (auto waiting = m_control_stops.find(key); waiting != m_control_stops.end()) {
+			Answer(waiting->second, hh::Status::Failed, "timeout",
+			       "zone stop outcome is unknown; inspect the zone before retrying", &waiting->second.spec);
+			m_control_stops.erase(waiting);
+		}
+		m_control_stop_uncertain.insert(key);
+		it = m_control_stop_deadlines.erase(it);
+	}
+}
+
 void ClusterOps::OnMessage(const std::string &op, const json &body, uint32_t request_id, uint64_t now_ms, Peer peer)
 {
 	m_now_ms = now_ms;
@@ -294,6 +376,11 @@ void ClusterOps::OnMessage(const std::string &op, const json &body, uint32_t req
 	}
 	const bool request = op == hh::op::kZoneStart || op == hh::op::kZoneStop || op == hh::op::kZonePause ||
 		op == hh::op::kZoneHold || op == hh::op::kZoneResume || op == hh::op::kZoneAbort || op == hh::op::kZoneExec ||
+		op == hh::op::kZoneLivePositions || op == hh::op::kZoneLiveMapGeometry || op == hh::op::kZoneLiveMapPick || op == hh::op::kZoneLiveInspect || op == hh::op::kZoneLiveAction ||
+		op == hh::op::kZoneLiveLootEdit ||
+		op == hh::op::kZoneControlStatus || op == hh::op::kZoneControlKeep ||
+		op == hh::op::kZoneControlPlay ||
+		op == hh::op::kZoneControlStop ||
 		op == hh::op::kHostDrain || op == hh::op::kHostUndrain || op == hh::op::kHostShutdown ||
 		op == hh::op::kHostLogLevel;
 	if (!request) {
@@ -313,6 +400,36 @@ void ClusterOps::OnMessage(const std::string &op, const json &body, uint32_t req
 	else if (op == hh::op::kZoneExec) {
 		Answer(peer, op, request_id, hh::Status::Refused, hh::kRefusalUnsupported,
 		       "zone.exec carries a function: the move designs add their own ops");
+	}
+	else if (op == hh::op::kZoneLivePositions) {
+		OnZoneLivePositions(peer, body, request_id);
+	}
+	else if (op == hh::op::kZoneLiveMapGeometry) {
+		OnZoneLiveMapGeometry(peer, body, request_id);
+	}
+	else if (op == hh::op::kZoneLiveMapPick) {
+		OnZoneLiveMapPick(peer, body, request_id);
+	}
+	else if (op == hh::op::kZoneLiveInspect) {
+		OnZoneLiveInspect(peer, body, request_id);
+	}
+	else if (op == hh::op::kZoneLiveAction) {
+		OnZoneLiveAction(peer, body, request_id);
+	}
+	else if (op == hh::op::kZoneLiveLootEdit) {
+		OnZoneLiveLootEdit(peer, body, request_id);
+	}
+	else if (op == hh::op::kZoneControlStatus) {
+		OnZoneControlStatus(peer, body, request_id);
+	}
+	else if (op == hh::op::kZoneControlKeep) {
+		OnZoneControlKeep(peer, body, request_id, false);
+	}
+	else if (op == hh::op::kZoneControlPlay) {
+		OnZoneControlKeep(peer, body, request_id, true);
+	}
+	else if (op == hh::op::kZoneControlStop) {
+		OnZoneControlStop(peer, body, request_id);
 	}
 	else if (op == hh::op::kZonePause || op == hh::op::kZoneHold || op == hh::op::kZoneResume ||
 	         op == hh::op::kZoneAbort) {
@@ -379,6 +496,9 @@ void ClusterOps::OnZoneStart(Peer peer, const json &body, uint32_t request_id)
 	}
 	if (s.zone_id) {
 		m_zone_ids[spec.Text()] = s.zone_id;
+	}
+	if (!s.boot_token.empty()) {
+		m_boot_tokens[spec.Text()] = s.boot_token;
 	}
 	std::string why;
 	if (!m_driver.Start(spec, &why)) {
@@ -455,6 +575,845 @@ void ClusterOps::OnZoneFreeze(Peer peer, const std::string &op, const json &body
 		return;
 	}
 	m_commands[id] = Waiting{request_id, op, spec, peer};
+}
+
+void ClusterOps::OnZoneLivePositions(Peer peer, const json &body, uint32_t request_id)
+{
+	if (peer != Peer::Control) {
+		Answer(peer, hh::op::kZoneLivePositions, request_id, hh::Status::Refused, hh::kRefusalUnsupported,
+		       "live positions are requested through hs-control");
+		return;
+	}
+	if (!m_live_positions_fn) {
+		Answer(peer, hh::op::kZoneLivePositions, request_id, hh::Status::Refused, hh::kRefusalUnsupported,
+		       "the host has no live-position collector");
+		return;
+	}
+
+	hh::ZoneCommand command;
+	std::string error;
+	if (!hh::ParseZoneCommand(body, command, error)) {
+		Answer(peer, hh::op::kZoneLivePositions, request_id, hh::Status::Refused, hh::kRefusalBadRequest, error);
+		return;
+	}
+	bool include_combat = false;
+	if (const auto it = body.find("combat"); it != body.end()) {
+		if (!it->is_boolean()) {
+			Answer(peer, hh::op::kZoneLivePositions, request_id, hh::Status::Refused, hh::kRefusalBadRequest,
+			       "combat must be a boolean");
+			return;
+		}
+		include_combat = it->get<bool>();
+	}
+	bool include_health = false;
+	if (const auto it = body.find("health"); it != body.end()) {
+		if (!it->is_boolean()) {
+			Answer(peer, hh::op::kZoneLivePositions, request_id, hh::Status::Refused, hh::kRefusalBadRequest,
+			       "health must be a boolean");
+			return;
+		}
+		include_health = it->get<bool>();
+	}
+	std::optional<uint32_t> since;
+	if (const auto it = body.find("since"); it != body.end()) {
+		uint64_t raw_since = 0;
+		bool valid_since = it->is_number_integer();
+		if (valid_since && it->is_number_unsigned()) raw_since = it->get<uint64_t>();
+		else if (valid_since) {
+			const auto signed_since = it->get<int64_t>();
+			valid_since = signed_since >= 0;
+			if (valid_since) raw_since = static_cast<uint64_t>(signed_since);
+		}
+		if (!valid_since || raw_since > UINT32_MAX) {
+			Answer(peer, hh::op::kZoneLivePositions, request_id, hh::Status::Refused, hh::kRefusalBadRequest,
+			       "since must be an unsigned 32-bit sequence");
+			return;
+		}
+		since = static_cast<uint32_t>(raw_since);
+	}
+
+	ZoneSpec spec;
+	if (!Resolve(command.zone, command.zone_id, command.instance_id, spec)) {
+		Answer(peer, hh::op::kZoneLivePositions, request_id, hh::Status::Refused, hh::kRefusalUnknownZone,
+		       "this host runs no " + (command.zone.empty() ? "zone " + std::to_string(command.zone_id) : command.zone));
+		return;
+	}
+	const auto zones = m_driver.Zones();
+	const auto running = std::find_if(zones.begin(), zones.end(), [&spec](const ZoneInfo &info) {
+		return info.spec == spec && info.state == ZoneState::Running;
+	});
+	auto *runner = m_driver.Find(spec);
+	if (running == zones.end() || !runner || runner->Ended()) {
+		Answer(peer, hh::op::kZoneLivePositions, request_id, hh::Status::Refused, hh::kRefusalBusy,
+		       "zone [" + spec.Text() + "] is not running");
+		return;
+	}
+	if (m_live_by_zone.count(spec.Text()) != 0 || m_control_by_zone.count(spec.Text()) != 0) {
+		Answer(peer, hh::op::kZoneLivePositions, request_id, hh::Status::Refused, hh::kRefusalBusy,
+		       "a live-position request is already pending for zone [" + spec.Text() + "]");
+		return;
+	}
+
+	auto cancelled = std::make_shared<std::atomic_bool>(false);
+	auto capture   = m_live_positions_fn;
+	const uint64_t exec_id = runner->Exec([cancelled, capture = std::move(capture), include_combat, include_health, since]() {
+		if (cancelled->load(std::memory_order_acquire)) {
+			return std::string(R"({"status":"cancelled"})");
+		}
+		return capture(include_combat, include_health, since);
+	});
+	if (exec_id == 0) {
+		Answer(peer, hh::op::kZoneLivePositions, request_id, hh::Status::Refused, hh::kRefusalBusy,
+		       "zone [" + spec.Text() + "] refused the live-position request");
+		return;
+	}
+
+	const auto live_key = std::make_pair(spec.Text(), exec_id);
+	m_live_pending.emplace(live_key, LiveWaiting{
+		Waiting{request_id, hh::op::kZoneLivePositions, spec, peer}, m_now_ms + kLivePositionsTimeoutMs,
+		cancelled, false
+	});
+	m_live_by_zone.emplace(spec.Text(), live_key);
+}
+
+void ClusterOps::OnZoneLiveMapGeometry(Peer peer, const json &body, uint32_t request_id)
+{
+	const auto refuse = [this, peer, request_id](const std::string &why) {
+		Answer(peer, hh::op::kZoneLiveMapGeometry, request_id, hh::Status::Refused, hh::kRefusalBadRequest, why);
+	};
+	if (peer != Peer::Control || !m_live_map_geometry_fn) {
+		Answer(peer, hh::op::kZoneLiveMapGeometry, request_id, hh::Status::Refused, hh::kRefusalUnsupported,
+		       "live map geometry is requested through hs-control");
+		return;
+	}
+	hh::ZoneCommand command;
+	std::string error;
+	if (!hh::ParseZoneCommand(body, command, error)) { refuse(error); return; }
+	for (auto it = body.begin(); it != body.end(); ++it) {
+		if (it.key() != "op" && it.key() != "zone" && it.key() != "zone_id" && it.key() != "instance_id" &&
+		    it.key() != "offset" && it.key() != "count") { refuse("request contains an unknown field"); return; }
+	}
+	const auto read_u32 = [&body](const char *key, uint32_t &out) {
+		const auto it = body.find(key);
+		if (it == body.end() || !it->is_number_integer()) return false;
+		if (it->is_number_unsigned()) {
+			const auto raw = it->get<uint64_t>();
+			if (raw > UINT32_MAX) return false;
+			out = static_cast<uint32_t>(raw);
+			return true;
+		}
+		const auto raw = it->get<int64_t>();
+		if (raw < 0 || static_cast<uint64_t>(raw) > UINT32_MAX) return false;
+		out = static_cast<uint32_t>(raw);
+		return true;
+	};
+	uint32_t offset = 0, count = 0;
+	if (!read_u32("offset", offset) || !read_u32("count", count) || count == 0 || count > 3000) {
+		refuse("offset and count must be unsigned and count must be 1 to 3000");
+		return;
+	}
+	ZoneSpec spec;
+	if (!Resolve(command.zone, command.zone_id, command.instance_id, spec)) {
+		Answer(peer, hh::op::kZoneLiveMapGeometry, request_id, hh::Status::Refused, hh::kRefusalUnknownZone,
+		       "this host does not run the requested zone");
+		return;
+	}
+	const auto zones = m_driver.Zones();
+	const auto running = std::find_if(zones.begin(), zones.end(), [&spec](const ZoneInfo &info) {
+		return info.spec == spec && info.state == ZoneState::Running;
+	});
+	auto *runner = m_driver.Find(spec);
+	if (running == zones.end() || !runner || runner->Ended()) {
+		Answer(peer, hh::op::kZoneLiveMapGeometry, request_id, hh::Status::Refused, hh::kRefusalBusy,
+		       "the selected zone is not running", &spec);
+		return;
+	}
+	if (m_live_by_zone.count(spec.Text()) != 0 || m_control_by_zone.count(spec.Text()) != 0) {
+		Answer(peer, hh::op::kZoneLiveMapGeometry, request_id, hh::Status::Refused, hh::kRefusalBusy,
+		       "another zone-thread request is already pending", &spec);
+		return;
+	}
+	auto cancelled = std::make_shared<std::atomic_bool>(false);
+	auto geometry_fn = m_live_map_geometry_fn;
+	const uint64_t exec_id = runner->Exec([cancelled, geometry_fn = std::move(geometry_fn), offset, count]() {
+		if (cancelled->load(std::memory_order_acquire)) return std::string(R"({"status":"cancelled"})");
+		return geometry_fn(offset, count);
+	});
+	if (exec_id == 0) {
+		Answer(peer, hh::op::kZoneLiveMapGeometry, request_id, hh::Status::Refused, hh::kRefusalBusy,
+		       "the selected zone refused the geometry request", &spec);
+		return;
+	}
+	const auto live_key = std::make_pair(spec.Text(), exec_id);
+	m_live_pending.emplace(live_key, LiveWaiting{
+		Waiting{request_id, hh::op::kZoneLiveMapGeometry, spec, peer}, m_now_ms + kLivePositionsTimeoutMs, cancelled, false
+	});
+	m_live_by_zone.emplace(spec.Text(), live_key);
+}
+
+void ClusterOps::OnZoneLiveMapPick(Peer peer, const json &body, uint32_t request_id)
+{
+	const auto refuse = [this, peer, request_id](const std::string &why) {
+		Answer(peer, hh::op::kZoneLiveMapPick, request_id, hh::Status::Refused, hh::kRefusalBadRequest, why);
+	};
+	if (peer != Peer::Control || !m_live_map_pick_fn) {
+		Answer(peer, hh::op::kZoneLiveMapPick, request_id, hh::Status::Refused, hh::kRefusalUnsupported,
+		       "live map picking is requested through hs-control");
+		return;
+	}
+	hh::ZoneCommand command;
+	std::string error;
+	if (!hh::ParseZoneCommand(body, command, error)) { refuse(error); return; }
+	for (auto it = body.begin(); it != body.end(); ++it) {
+		if (it.key() != "op" && it.key() != "zone" && it.key() != "zone_id" && it.key() != "instance_id" &&
+		    it.key() != "from" && it.key() != "to") { refuse("request contains an unknown field"); return; }
+	}
+	const auto read_point = [&body](const char *key, glm::vec3 &point) {
+		const auto it = body.find(key);
+		if (it == body.end() || !it->is_array() || it->size() != 3) return false;
+		float values[3];
+		for (size_t i = 0; i < 3; ++i) {
+			if (!(*it)[i].is_number()) return false;
+			const auto value = (*it)[i].get<double>();
+			if (!std::isfinite(value) || std::abs(value) > 2000000.0) return false;
+			values[i] = static_cast<float>(value);
+		}
+		point = {values[0], values[1], values[2]};
+		return true;
+	};
+	glm::vec3 from, to;
+	if (!read_point("from", from) || !read_point("to", to) || glm::length(to - from) < 0.01f) {
+		refuse("from and to must be finite, distinct 3D points within the map bounds");
+		return;
+	}
+	ZoneSpec spec;
+	if (!Resolve(command.zone, command.zone_id, command.instance_id, spec)) {
+		Answer(peer, hh::op::kZoneLiveMapPick, request_id, hh::Status::Refused, hh::kRefusalUnknownZone,
+		       "this host does not run the requested zone");
+		return;
+	}
+	const auto zones = m_driver.Zones();
+	const auto running = std::find_if(zones.begin(), zones.end(), [&spec](const ZoneInfo &info) {
+		return info.spec == spec && info.state == ZoneState::Running;
+	});
+	auto *runner = m_driver.Find(spec);
+	if (running == zones.end() || !runner || runner->Ended()) {
+		Answer(peer, hh::op::kZoneLiveMapPick, request_id, hh::Status::Refused, hh::kRefusalBusy,
+		       "the selected zone is not running", &spec);
+		return;
+	}
+	if (m_live_by_zone.count(spec.Text()) != 0 || m_control_by_zone.count(spec.Text()) != 0) {
+		Answer(peer, hh::op::kZoneLiveMapPick, request_id, hh::Status::Refused, hh::kRefusalBusy,
+		       "another zone-thread request is already pending", &spec);
+		return;
+	}
+	auto cancelled = std::make_shared<std::atomic_bool>(false);
+	auto pick_fn = m_live_map_pick_fn;
+	const auto exec_id = runner->Exec([cancelled, pick_fn = std::move(pick_fn), from, to]() {
+		if (cancelled->load(std::memory_order_acquire)) return std::string(R"({"status":"cancelled"})");
+		return pick_fn(from, to);
+	});
+	if (exec_id == 0) {
+		Answer(peer, hh::op::kZoneLiveMapPick, request_id, hh::Status::Refused, hh::kRefusalBusy,
+		       "the selected zone refused the map-pick request", &spec);
+		return;
+	}
+	const auto live_key = std::make_pair(spec.Text(), exec_id);
+	m_live_pending.emplace(live_key, LiveWaiting{
+		Waiting{request_id, hh::op::kZoneLiveMapPick, spec, peer}, m_now_ms + kLivePositionsTimeoutMs, cancelled, false
+	});
+	m_live_by_zone.emplace(spec.Text(), live_key);
+}
+
+void ClusterOps::OnZoneLiveInspect(Peer peer, const json &body, uint32_t request_id)
+{
+	const auto refuse = [this, peer, request_id](const std::string &why) {
+		Answer(peer, hh::op::kZoneLiveInspect, request_id, hh::Status::Refused, hh::kRefusalBadRequest, why);
+	};
+	if (peer != Peer::Control) {
+		Answer(peer, hh::op::kZoneLiveInspect, request_id, hh::Status::Refused, hh::kRefusalUnsupported,
+		       "live loot inspection is requested through hs-control");
+		return;
+	}
+	if (!m_live_inspect_fn) {
+		Answer(peer, hh::op::kZoneLiveInspect, request_id, hh::Status::Refused, hh::kRefusalUnsupported,
+		       "the host has no live inspection collector");
+		return;
+	}
+	if (!body.is_object()) {
+		refuse("request must be an object");
+		return;
+	}
+	const auto op_it = body.find("op");
+	if (op_it == body.end() || !op_it->is_string() || op_it->get<std::string>() != hh::op::kZoneLiveInspect) {
+		refuse("request operation is invalid");
+		return;
+	}
+	for (auto it = body.begin(); it != body.end(); ++it) {
+		if (it.key() != "op" && it.key() != "zone" && it.key() != "instance_id" && it.key() != "id" &&
+		    it.key() != "actor_kind" && it.key() != "token" && it.key() != "name") {
+			refuse("request contains an unknown field");
+			return;
+		}
+	}
+	hh::ZoneCommand command;
+	std::string error;
+	if (!hh::ParseZoneCommand(body, command, error)) {
+		refuse(error);
+		return;
+	}
+	const auto read_u32 = [&body](const char *key, uint32_t &out) {
+		const auto it = body.find(key);
+		if (it == body.end() || !it->is_number_integer()) return false;
+		if (it->is_number_unsigned()) {
+			const auto raw = it->get<uint64_t>();
+			if (raw == 0 || raw > UINT32_MAX) return false;
+			out = static_cast<uint32_t>(raw);
+			return true;
+		}
+		const auto raw = it->get<int64_t>();
+		if (raw <= 0 || static_cast<uint64_t>(raw) > UINT32_MAX) return false;
+		out = static_cast<uint32_t>(raw);
+		return true;
+	};
+	uint32_t id = 0, token = 0;
+	if (!read_u32("id", id) || !read_u32("token", token)) {
+		refuse("id and token must be positive 32-bit integers");
+		return;
+	}
+	const auto kind_it = body.find("actor_kind");
+	if (kind_it == body.end() || !kind_it->is_number_integer()) {
+		refuse("actor_kind must identify an NPC, pet, or NPC corpse");
+		return;
+	}
+	int64_t raw_kind = 0;
+	if (kind_it->is_number_unsigned()) {
+		const auto raw = kind_it->get<uint64_t>();
+		if (raw > UINT8_MAX) { refuse("actor_kind is invalid"); return; }
+		raw_kind = static_cast<int64_t>(raw);
+	}
+	else raw_kind = kind_it->get<int64_t>();
+	if (raw_kind != 1 && raw_kind != 2 && raw_kind != 3) {
+		refuse("actor_kind must identify an NPC, pet, or NPC corpse");
+		return;
+	}
+	const auto name_it = body.find("name");
+	if (name_it == body.end() || !name_it->is_string()) {
+		refuse("name must be a string");
+		return;
+	}
+	const auto name = name_it->get<std::string>();
+	if (!hs::live::ValidLiveActorName(name)) {
+		refuse("name must contain 1 to 189 bytes without control characters");
+		return;
+	}
+	if (!hs::live::ValidLiveNpcAction(id, 1, token, name, "heal")) {
+		refuse("NPC action selection is invalid");
+		return;
+	}
+	ZoneSpec spec;
+	if (!Resolve(command.zone, command.zone_id, command.instance_id, spec)) {
+		Answer(peer, hh::op::kZoneLiveInspect, request_id, hh::Status::Refused, hh::kRefusalUnknownZone,
+		       "this host does not run the requested zone");
+		return;
+	}
+	const auto zones = m_driver.Zones();
+	const auto running = std::find_if(zones.begin(), zones.end(), [&spec](const ZoneInfo &info) {
+		return info.spec == spec && info.state == ZoneState::Running;
+	});
+	auto *runner = m_driver.Find(spec);
+	if (running == zones.end() || !runner || runner->Ended()) {
+		Answer(peer, hh::op::kZoneLiveInspect, request_id, hh::Status::Refused, hh::kRefusalBusy,
+		       "the selected zone is not running", &spec);
+		return;
+	}
+	if (m_live_by_zone.count(spec.Text()) != 0 || m_control_by_zone.count(spec.Text()) != 0) {
+		Answer(peer, hh::op::kZoneLiveInspect, request_id, hh::Status::Refused, hh::kRefusalBusy,
+		       "another zone-thread request is already pending", &spec);
+		return;
+	}
+	auto cancelled = std::make_shared<std::atomic_bool>(false);
+	auto inspect = m_live_inspect_fn;
+	const auto actor_kind = static_cast<uint8_t>(raw_kind);
+	const uint64_t exec_id = runner->Exec([cancelled, inspect = std::move(inspect), id, actor_kind, token, name]() {
+		if (cancelled->load(std::memory_order_acquire)) return std::string(R"({"status":"cancelled"})");
+		return inspect(id, actor_kind, token, name);
+	});
+	if (exec_id == 0) {
+		Answer(peer, hh::op::kZoneLiveInspect, request_id, hh::Status::Refused, hh::kRefusalBusy,
+		       "the selected zone refused the live inspection request", &spec);
+		return;
+	}
+	const auto live_key = std::make_pair(spec.Text(), exec_id);
+	m_live_pending.emplace(live_key, LiveWaiting{
+		Waiting{request_id, hh::op::kZoneLiveInspect, spec, peer}, m_now_ms + kLivePositionsTimeoutMs, cancelled, false
+	});
+	m_live_by_zone.emplace(spec.Text(), live_key);
+}
+
+void ClusterOps::OnZoneLiveAction(Peer peer, const json &body, uint32_t request_id)
+{
+	const auto refuse = [this, peer, request_id](const std::string &why) {
+		Answer(peer, hh::op::kZoneLiveAction, request_id, hh::Status::Refused, hh::kRefusalBadRequest, why);
+	};
+	if (peer != Peer::Control) {
+		Answer(peer, hh::op::kZoneLiveAction, request_id, hh::Status::Refused, hh::kRefusalUnsupported,
+		       "live actor actions are requested through hs-control");
+		return;
+	}
+	if (!m_live_action_fn) {
+		Answer(peer, hh::op::kZoneLiveAction, request_id, hh::Status::Refused, hh::kRefusalUnsupported,
+		       "the host has no live action handler");
+		return;
+	}
+	if (!body.is_object()) {
+		refuse("request must be an object");
+		return;
+	}
+	const auto op_it = body.find("op");
+	if (op_it == body.end() || !op_it->is_string() || op_it->get<std::string>() != hh::op::kZoneLiveAction) {
+		refuse("request operation is invalid");
+		return;
+	}
+	for (auto it = body.begin(); it != body.end(); ++it) {
+		if (it.key() != "op" && it.key() != "zone" && it.key() != "instance_id" &&
+		    it.key() != "id" && it.key() != "actor_kind" && it.key() != "token" && it.key() != "name" && it.key() != "action" && it.key() != "position") {
+			refuse("request contains an unknown field");
+			return;
+		}
+	}
+	hh::ZoneCommand command;
+	std::string error;
+	if (!hh::ParseZoneCommand(body, command, error)) {
+		refuse(error);
+		return;
+	}
+	const auto read_u32 = [&body](const char *key, uint32_t &out) {
+		const auto it = body.find(key);
+		if (it == body.end() || !it->is_number_integer()) return false;
+		if (it->is_number_unsigned()) {
+			const auto raw = it->get<uint64_t>();
+			if (raw == 0 || raw > UINT32_MAX) return false;
+			out = static_cast<uint32_t>(raw);
+			return true;
+		}
+		const auto raw = it->get<int64_t>();
+		if (raw <= 0 || static_cast<uint64_t>(raw) > UINT32_MAX) return false;
+		out = static_cast<uint32_t>(raw);
+		return true;
+	};
+	uint32_t id = 0, token = 0;
+	if (!read_u32("id", id) || !read_u32("token", token)) {
+		refuse("id and token must be positive 32-bit integers");
+		return;
+	}
+	const auto kind_it = body.find("actor_kind");
+	uint8_t actor_kind = 0;
+	if (kind_it != body.end() && kind_it->is_number_integer()) {
+		const auto raw = kind_it->is_number_unsigned() ? kind_it->get<uint64_t>() : static_cast<uint64_t>(kind_it->get<int64_t>());
+		if (raw <= UINT8_MAX) actor_kind = static_cast<uint8_t>(raw);
+	}
+	if ((actor_kind != 1 && actor_kind != 2 && actor_kind != 3) || !body.contains("action") || !body.at("action").is_string()) {
+		refuse("a live NPC, pet or NPC corpse action is required");
+		return;
+	}
+	const auto action = body.at("action").get<std::string>();
+	if (!hs::live::ValidLiveNpcAction(id, actor_kind, token, "actor", action)) {
+		refuse("the live NPC, pet or NPC corpse action is unsupported");
+		return;
+	}
+	glm::vec3 position(0.0f);
+	if (action == "move") {
+		const auto pos = body.find("position");
+		if (pos == body.end() || !pos->is_object() || pos->size() != 3 || !pos->contains("x") || !pos->contains("y") || !pos->contains("z") ||
+		    !pos->at("x").is_number() || !pos->at("y").is_number() || !pos->at("z").is_number()) {
+			refuse("move requires numeric x, y and z position components");
+			return;
+		}
+		position = glm::vec3(pos->at("x").get<float>(), pos->at("y").get<float>(), pos->at("z").get<float>());
+		if (!hs::live::FinitePositionComponent(position.x) || !hs::live::FinitePositionComponent(position.y) || !hs::live::FinitePositionComponent(position.z)) {
+			refuse("move position is not finite or exceeds supported bounds");
+			return;
+		}
+	} else if (body.contains("position")) {
+		refuse("position is only valid for a move action");
+		return;
+	}
+	const auto name_it = body.find("name");
+	if (name_it == body.end() || !name_it->is_string()) {
+		refuse("name must be a string");
+		return;
+	}
+	const auto name = name_it->get<std::string>();
+	if (!hs::live::ValidLiveActorName(name)) {
+		refuse("name must contain 1 to 189 bytes without control characters");
+		return;
+	}
+	ZoneSpec spec;
+	if (!Resolve(command.zone, command.zone_id, command.instance_id, spec)) {
+		Answer(peer, hh::op::kZoneLiveAction, request_id, hh::Status::Refused, hh::kRefusalUnknownZone,
+		       "this host does not run the requested zone");
+		return;
+	}
+	const auto zones = m_driver.Zones();
+	const auto running = std::find_if(zones.begin(), zones.end(), [&spec](const ZoneInfo &info) {
+		return info.spec == spec && info.state == ZoneState::Running;
+	});
+	auto *runner = m_driver.Find(spec);
+	if (running == zones.end() || !runner || runner->Ended()) {
+		Answer(peer, hh::op::kZoneLiveAction, request_id, hh::Status::Refused, hh::kRefusalBusy,
+		       "the selected zone is not running", &spec);
+		return;
+	}
+	if (m_live_by_zone.count(spec.Text()) != 0 || m_control_by_zone.count(spec.Text()) != 0) {
+		Answer(peer, hh::op::kZoneLiveAction, request_id, hh::Status::Refused, hh::kRefusalBusy,
+		       "another zone-thread request is already pending", &spec);
+		return;
+	}
+	auto cancelled = std::make_shared<std::atomic_bool>(false);
+	auto action_fn = m_live_action_fn;
+	const uint64_t exec_id = runner->Exec([cancelled, action_fn = std::move(action_fn), id, actor_kind, token, name, action, position]() {
+		if (cancelled->load(std::memory_order_acquire)) return std::string(R"({"status":"cancelled"})");
+		return action_fn(id, actor_kind, token, name, action, position);
+	});
+	if (exec_id == 0) {
+		Answer(peer, hh::op::kZoneLiveAction, request_id, hh::Status::Refused, hh::kRefusalBusy,
+		       "the selected zone refused the live action", &spec);
+		return;
+	}
+	const auto live_key = std::make_pair(spec.Text(), exec_id);
+	m_live_pending.emplace(live_key, LiveWaiting{
+		Waiting{request_id, hh::op::kZoneLiveAction, spec, peer}, m_now_ms + kLivePositionsTimeoutMs, cancelled, false
+	});
+	m_live_by_zone.emplace(spec.Text(), live_key);
+}
+
+void ClusterOps::OnZoneLiveLootEdit(Peer peer, const json &body, uint32_t request_id)
+{
+	const auto refuse = [this, peer, request_id](const std::string &why) {
+		Answer(peer, hh::op::kZoneLiveLootEdit, request_id, hh::Status::Refused, hh::kRefusalBadRequest, why);
+	};
+	if (peer != Peer::Control) {
+		Answer(peer, hh::op::kZoneLiveLootEdit, request_id, hh::Status::Refused, hh::kRefusalUnsupported,
+		       "live loot edits are requested through hs-control");
+		return;
+	}
+	if (!m_live_loot_edit_fn) {
+		Answer(peer, hh::op::kZoneLiveLootEdit, request_id, hh::Status::Refused, hh::kRefusalUnsupported,
+		       "the host has no live loot edit handler");
+		return;
+	}
+	if (!body.is_object()) { refuse("request must be an object"); return; }
+	for (auto it = body.begin(); it != body.end(); ++it) {
+		if (it.key() != "op" && it.key() != "zone" && it.key() != "instance_id" && it.key() != "id" &&
+		    it.key() != "actor_kind" && it.key() != "token" && it.key() != "name" && it.key() != "edit") {
+			refuse("request contains an unknown field"); return;
+		}
+	}
+	const auto op_it = body.find("op");
+	if (op_it == body.end() || !op_it->is_string() || op_it->get<std::string>() != hh::op::kZoneLiveLootEdit ||
+	    !body.contains("edit") || !body.at("edit").is_object() || body.at("edit").dump().size() > 4096) {
+		refuse("request operation or edit payload is invalid"); return;
+	}
+	hh::ZoneCommand command;
+	std::string error;
+	if (!hh::ParseZoneCommand(body, command, error)) { refuse(error); return; }
+	const auto read_u32 = [&body](const char *key, uint32_t &out) {
+		const auto it = body.find(key);
+		if (it == body.end() || !it->is_number_integer()) return false;
+		if (it->is_number_unsigned()) {
+			const auto raw = it->get<uint64_t>();
+			if (raw == 0 || raw > UINT32_MAX) return false;
+			out = static_cast<uint32_t>(raw); return true;
+		}
+		const auto raw = it->get<int64_t>();
+		if (raw <= 0 || static_cast<uint64_t>(raw) > UINT32_MAX) return false;
+		out = static_cast<uint32_t>(raw); return true;
+	};
+	uint32_t id = 0, token = 0;
+	if (!read_u32("id", id) || id > UINT16_MAX || !read_u32("token", token)) {
+		refuse("id and token must be valid positive actor identifiers"); return;
+	}
+	const auto kind = body.find("actor_kind");
+	if (kind == body.end() || !kind->is_number_integer() ||
+	    !(kind->is_number_unsigned() ? (kind->get<uint64_t>() == 1 || kind->get<uint64_t>() == 3)
+	                                 : (kind->get<int64_t>() == 1 || kind->get<int64_t>() == 3))) {
+		refuse("actor_kind must identify an NPC or NPC corpse"); return;
+	}
+	const auto name_it = body.find("name");
+	if (name_it == body.end() || !name_it->is_string() || !hs::live::ValidLiveActorName(name_it->get_ref<const std::string &>())) {
+		refuse("name is invalid"); return;
+	}
+	ZoneSpec spec;
+	if (!Resolve(command.zone, command.zone_id, command.instance_id, spec)) {
+		Answer(peer, hh::op::kZoneLiveLootEdit, request_id, hh::Status::Refused, hh::kRefusalUnknownZone,
+		       "this host does not run the requested zone"); return;
+	}
+	const auto zones = m_driver.Zones();
+	const auto running = std::find_if(zones.begin(), zones.end(), [&spec](const ZoneInfo &info) {
+		return info.spec == spec && info.state == ZoneState::Running;
+	});
+	auto *runner = m_driver.Find(spec);
+	if (running == zones.end() || !runner || runner->Ended()) {
+		Answer(peer, hh::op::kZoneLiveLootEdit, request_id, hh::Status::Refused, hh::kRefusalBusy,
+		       "the selected zone is not running", &spec); return;
+	}
+	if (m_live_by_zone.count(spec.Text()) != 0 || m_control_by_zone.count(spec.Text()) != 0) {
+		Answer(peer, hh::op::kZoneLiveLootEdit, request_id, hh::Status::Refused, hh::kRefusalBusy,
+		       "another zone-thread request is already pending", &spec); return;
+	}
+	auto cancelled = std::make_shared<std::atomic_bool>(false);
+	auto edit = m_live_loot_edit_fn;
+	const auto actor_kind = static_cast<uint8_t>(kind->get<uint64_t>());
+	const auto name = name_it->get<std::string>();
+	const auto edit_json = body.at("edit").dump();
+	const uint64_t exec_id = runner->Exec([cancelled, edit = std::move(edit), id, actor_kind, token, name, edit_json]() {
+		if (cancelled->load(std::memory_order_acquire)) return std::string(R"({"status":"cancelled"})");
+		return edit(id, actor_kind, token, name, edit_json);
+	});
+	if (exec_id == 0) {
+		Answer(peer, hh::op::kZoneLiveLootEdit, request_id, hh::Status::Refused, hh::kRefusalBusy,
+		       "the selected zone refused the live loot edit", &spec); return;
+	}
+	const auto live_key = std::make_pair(spec.Text(), exec_id);
+	m_live_pending.emplace(live_key, LiveWaiting{
+		Waiting{request_id, hh::op::kZoneLiveLootEdit, spec, peer}, m_now_ms + kLivePositionsTimeoutMs, cancelled, false
+	});
+	m_live_by_zone.emplace(spec.Text(), live_key);
+}
+
+void ClusterOps::OnZoneControlStatus(Peer peer, const json &body, uint32_t request_id)
+{
+	const auto refuse = [this, peer, request_id](const std::string &why) {
+		Answer(peer, hh::op::kZoneControlStatus, request_id, hh::Status::Refused, hh::kRefusalBadRequest, why);
+	};
+	if (peer != Peer::Control) {
+		Answer(peer, hh::op::kZoneControlStatus, request_id, hh::Status::Refused, hh::kRefusalUnsupported,
+		       "zone control status is requested through hs-control");
+		return;
+	}
+	if (!body.is_object() || body.size() != 3 || !body.contains("op") || body.at("op") != hh::op::kZoneControlStatus ||
+	    !body.contains("zone") || !body.at("zone").is_string() || !body.contains("instance_id") ||
+	    !body.at("instance_id").is_number_integer() || body.at("instance_id") != 0) {
+		refuse("request requires only op, a zone short name, and base instance_id 0");
+		return;
+	}
+	const std::string zone = body.at("zone").get<std::string>();
+	if (!ValidControlZoneName(zone)) {
+		refuse("zone must be a lowercase short name");
+		return;
+	}
+	const auto zones = m_driver.Zones();
+	const auto found = std::find_if(zones.begin(), zones.end(), [&zone](const ZoneInfo &info) {
+		return info.spec.name == zone && info.spec.instance == 0;
+	});
+	ZoneSpec spec{zone, 0, false};
+	if (found == zones.end()) {
+		Answer(peer, hh::op::kZoneControlStatus, request_id, hh::Status::Ok, "", "", &spec, 0,
+		       json{{"status", "inactive"}});
+		return;
+	}
+	spec = found->spec;
+	if (found->state == ZoneState::Stopping) {
+		Answer(peer, hh::op::kZoneControlStatus, request_id, hh::Status::Ok, "", "", &spec, found->port,
+		       json{{"status", "stopping"}});
+		return;
+	}
+	if (found->state == ZoneState::Starting) {
+		json data{{"status", "starting"}, {"static", spec.is_static}};
+		if (const auto token = m_boot_tokens.find(spec.Text()); token != m_boot_tokens.end()) data["token"] = token->second;
+		Answer(peer, hh::op::kZoneControlStatus, request_id, hh::Status::Ok, "", "", &spec, found->port, std::move(data));
+		return;
+	}
+	if (!m_zone_occupied_fn) {
+		Answer(peer, hh::op::kZoneControlStatus, request_id, hh::Status::Refused, hh::kRefusalUnsupported,
+		       "the host has no owner-thread occupancy reader", &spec);
+		return;
+	}
+	if (m_live_by_zone.count(spec.Text()) != 0 || m_control_by_zone.count(spec.Text()) != 0) {
+		Answer(peer, hh::op::kZoneControlStatus, request_id, hh::Status::Refused, hh::kRefusalBusy,
+		       "a zone-thread request is already pending for " + spec.Text(), &spec);
+		return;
+	}
+	auto *runner = m_driver.Find(spec);
+	if (!runner || runner->Ended()) {
+		Answer(peer, hh::op::kZoneControlStatus, request_id, hh::Status::Ok, "", "", &spec, found->port,
+		       json{{"status", "inactive"}});
+		return;
+	}
+	const bool is_static = spec.is_static;
+	auto cancelled = std::make_shared<std::atomic_bool>(false);
+	auto occupied = m_zone_occupied_fn;
+	auto retention_remaining = m_zone_retention_remaining_fn;
+	const uint64_t exec_id = runner->Exec([cancelled, occupied = std::move(occupied), retention_remaining = std::move(retention_remaining), is_static]() {
+		if (cancelled->load(std::memory_order_acquire)) {
+			return std::string(R"({"status":"cancelled"})");
+		}
+		const uint32_t remaining = retention_remaining ? retention_remaining() : 0;
+		return json{{"status", "active"}, {"occupied", occupied()}, {"static", is_static},
+		            {"retained", remaining != 0}, {"remaining_ms", remaining}}.dump();
+	});
+	if (exec_id == 0) {
+		Answer(peer, hh::op::kZoneControlStatus, request_id, hh::Status::Refused, hh::kRefusalBusy,
+		       "zone [" + spec.Text() + "] refused the status request", &spec);
+		return;
+	}
+	const auto key = std::make_pair(spec.Text(), exec_id);
+	m_control_pending.emplace(key, LiveWaiting{
+		Waiting{request_id, hh::op::kZoneControlStatus, spec, peer}, m_now_ms + kLivePositionsTimeoutMs,
+		cancelled, false
+	});
+	m_control_by_zone.emplace(spec.Text(), key);
+}
+
+void ClusterOps::OnZoneControlKeep(Peer peer, const json &body, uint32_t request_id, bool play)
+{
+	const auto op = play ? hh::op::kZoneControlPlay : hh::op::kZoneControlKeep;
+	const uint32_t duration_ms = play ? 13'000 : 20'000;
+	const auto reject = [this, peer, request_id, op](const std::string &reason, const std::string &message) {
+		Answer(peer, op, request_id, hh::Status::Refused, reason, message);
+	};
+	if (peer != Peer::Control) {
+		reject(hh::kRefusalUnsupported, "dynamic-zone control is requested through hs-control");
+		return;
+	}
+	if (!body.is_object() || body.size() != 4 || body.value("op", std::string()) != op ||
+	    !body.contains("zone") || !body["zone"].is_string() || !body.contains("instance_id") ||
+	    !body["instance_id"].is_number_integer() || body["instance_id"] != 0 || !body.contains("token") ||
+	    !body["token"].is_string() || body["token"].get<std::string>().empty()) {
+		reject(hh::kRefusalBadRequest, "keep requires a base zone and matching boot token");
+		return;
+	}
+	const std::string zone = body["zone"].get<std::string>();
+	if (!ValidControlZoneName(zone)) {
+		reject(hh::kRefusalBadRequest, "zone must be a lowercase short name");
+		return;
+	}
+	const std::string key = ZoneSpec{zone, 0, false}.Text();
+	const auto token = m_boot_tokens.find(key);
+	if (token == m_boot_tokens.end() || token->second != body["token"].get<std::string>()) {
+		reject("stale", "zone boot token is missing or no longer current");
+		return;
+	}
+	const auto zones = m_driver.Zones();
+	const auto found = std::find_if(zones.begin(), zones.end(), [&zone](const ZoneInfo &info) {
+		return info.spec.name == zone && info.spec.instance == 0;
+	});
+	if (found == zones.end() || found->state != ZoneState::Running) {
+		reject("inactive", "base zone is not running");
+		return;
+	}
+	if (found->spec.is_static) {
+		reject("static", "static zones cannot be kept active by dynamic-zone control");
+		return;
+	}
+	if (!m_zone_retention_keep_fn || !m_zone_retention_remaining_fn) {
+		reject(hh::kRefusalUnsupported, "the host has no owner-thread retention handler");
+		return;
+	}
+	if (m_control_stops.count(key) || m_control_stop_uncertain.count(key)) {
+		reject(hh::kRefusalBusy, "a stop request is pending or has an unknown outcome for " + key);
+		return;
+	}
+	auto *runner = m_driver.Find(found->spec);
+	if (!runner || runner->Ended()) {
+		reject("inactive", "base zone is not running");
+		return;
+	}
+	const bool is_static = found->spec.is_static;
+	auto occupied = m_zone_occupied_fn;
+	auto keep = m_zone_retention_keep_fn;
+	auto remaining = m_zone_retention_remaining_fn;
+	auto cancelled = std::make_shared<std::atomic_bool>(false);
+	const uint64_t exec_id = runner->Exec([cancelled, occupied = std::move(occupied), keep = std::move(keep),
+	                                      remaining = std::move(remaining), is_static, duration_ms]() {
+		if (cancelled->load(std::memory_order_acquire)) return std::string(R"({"status":"cancelled"})");
+		if (!keep(duration_ms)) return std::string(R"({"status":"unavailable"})");
+		const uint32_t duration = remaining();
+		return json{{"status", "active"}, {"occupied", occupied ? occupied() : false}, {"static", is_static},
+		            {"retained", duration != 0}, {"remaining_ms", duration}}.dump();
+	});
+	if (exec_id == 0) {
+		reject(hh::kRefusalBusy, "zone refused the owner-thread retention request");
+		return;
+	}
+	const auto pending_key = std::make_pair(key, exec_id);
+	m_control_pending.emplace(pending_key, LiveWaiting{
+		Waiting{request_id, op, found->spec, peer}, m_now_ms + kLivePositionsTimeoutMs,
+		cancelled, false
+	});
+}
+
+void ClusterOps::OnZoneControlStop(Peer peer, const json &body, uint32_t request_id)
+{
+	const auto reject = [this, peer, request_id](const std::string &reason, const std::string &message) {
+		Answer(peer, hh::op::kZoneControlStop, request_id, hh::Status::Refused, reason, message);
+	};
+	if (peer != Peer::Control) {
+		reject(hh::kRefusalUnsupported, "dynamic-zone control is requested through hs-control");
+		return;
+	}
+	if (!body.is_object() || body.size() != 5 || body.value("op", std::string()) != hh::op::kZoneControlStop ||
+	    !body.contains("zone") || !body["zone"].is_string() || !body.contains("instance_id") ||
+	    !body["instance_id"].is_number_integer() || body["instance_id"] != 0 || !body.contains("token") ||
+	    !body["token"].is_string() || body["token"].get<std::string>().empty() || !body.contains("confirm") ||
+	    !body["confirm"].is_boolean() || !body["confirm"].get<bool>()) {
+		reject(hh::kRefusalBadRequest, "stop requires a base zone, matching boot token, and confirm:true");
+		return;
+	}
+	const std::string zone = body["zone"].get<std::string>();
+	if (!ValidControlZoneName(zone)) {
+		reject(hh::kRefusalBadRequest, "zone must be a lowercase short name");
+		return;
+	}
+	const std::string key = ZoneSpec{zone, 0, false}.Text();
+	const auto token = m_boot_tokens.find(key);
+	if (token == m_boot_tokens.end() || token->second != body["token"].get<std::string>()) {
+		reject("stale", "zone boot token is missing or no longer current");
+		return;
+	}
+	const auto zones = m_driver.Zones();
+	const auto found = std::find_if(zones.begin(), zones.end(), [&zone](const ZoneInfo &info) {
+		return info.spec.name == zone && info.spec.instance == 0;
+	});
+	if (found == zones.end() || found->state != ZoneState::Running) {
+		reject("inactive", "base zone is not running");
+		return;
+	}
+	if (found->spec.is_static) {
+		reject("static", "static zones cannot be stopped by dynamic-zone control");
+		return;
+	}
+	if (!m_zone_occupied_fn) {
+		reject(hh::kRefusalUnsupported, "the host has no owner-thread occupancy reader");
+		return;
+	}
+	if (m_control_stops.count(key) || m_control_stop_uncertain.count(key) ||
+	    m_control_by_zone.count(key) || m_live_by_zone.count(key)) {
+		reject(hh::kRefusalBusy, "a control request is already pending for " + key);
+		return;
+	}
+	auto *runner = m_driver.Find(found->spec);
+	if (!runner || runner->Ended()) {
+		reject("inactive", "base zone is not running");
+		return;
+	}
+	auto occupied = m_zone_occupied_fn;
+	const uint64_t exec_id = runner->Exec([occupied = std::move(occupied)]() {
+		if (occupied()) return std::string("occupied");
+		auto *self = zone_thread::Self();
+		if (!self) return std::string("unavailable");
+		self->StopSelf(zone_thread::StopKind::Shutdown);
+		return std::string("stopping");
+	});
+	if (exec_id == 0) {
+		reject(hh::kRefusalBusy, "zone refused the owner-thread stop check");
+		return;
+	}
+	Waiting waiting{request_id, hh::op::kZoneControlStop, found->spec, peer};
+	m_control_stop_execs.emplace(std::make_pair(key, exec_id), waiting);
+	m_control_stops.emplace(key, std::move(waiting));
+	m_control_stop_deadlines[key] = m_now_ms + kControlStopTimeoutMs;
 }
 
 void ClusterOps::OnHostCommand(Peer peer, const std::string &op, const json &body, uint32_t request_id)
@@ -556,9 +1515,55 @@ void ClusterOps::OnReport(const ZoneReport &z)
 			e.code   = r.code;
 			Event(hh::ZoneEventJson(e));
 			m_zone_ids.erase(key);
+			m_boot_tokens.erase(key);
 			break;
 		}
 		case ReportKind::Stopped: {
+			if (auto it = m_control_stops.find(key); it != m_control_stops.end()) {
+				Answer(it->second, hh::Status::Ok, "", "", &z.spec, z.port, json{{"status", "stopped"}});
+				m_control_stops.erase(it);
+				m_control_stop_deadlines.erase(key);
+			}
+			for (auto exec = m_control_stop_execs.begin(); exec != m_control_stop_execs.end();) {
+				if (exec->first.first == key) exec = m_control_stop_execs.erase(exec);
+				else ++exec;
+			}
+			m_control_stop_uncertain.erase(key);
+			if (auto active = m_live_by_zone.find(key); active != m_live_by_zone.end()) {
+				if (auto live = m_live_pending.find(active->second); live != m_live_pending.end()) {
+					live->second.cancelled->store(true, std::memory_order_release);
+					if (!live->second.replied) {
+						Answer(live->second.waiting, hh::Status::Failed, "zone_stopped",
+						       "zone stopped before live positions were available", &z.spec);
+					}
+					m_live_pending.erase(live);
+				}
+				m_live_by_zone.erase(active);
+			}
+			if (auto active = m_control_by_zone.find(key); active != m_control_by_zone.end()) {
+				if (auto control = m_control_pending.find(active->second); control != m_control_pending.end()) {
+					control->second.cancelled->store(true, std::memory_order_release);
+					if (!control->second.replied) {
+						Answer(control->second.waiting, hh::Status::Failed, "zone_stopped",
+						       "zone stopped before its control status was available", &z.spec);
+					}
+					m_control_pending.erase(control);
+				}
+				m_control_by_zone.erase(active);
+			}
+			for (auto control = m_control_pending.begin(); control != m_control_pending.end();) {
+				if (control->first.first != key) {
+					++control;
+					continue;
+				}
+				control->second.cancelled->store(true, std::memory_order_release);
+				if (!control->second.replied) {
+					Answer(control->second.waiting, hh::Status::Failed, "zone_stopped",
+					       "zone stopped before its control request completed", &z.spec);
+				}
+				control = m_control_pending.erase(control);
+			}
+			m_control_by_zone.erase(key);
 			if (auto it = m_stops.find(key); it != m_stops.end()) {
 				Answer(it->second, hh::Status::Ok, "", "", &z.spec, z.port);
 				m_stops.erase(it);
@@ -569,6 +1574,7 @@ void ClusterOps::OnReport(const ZoneReport &z)
 			e.code = r.code;
 			Event(hh::ZoneEventJson(e));
 			m_zone_ids.erase(key);
+			m_boot_tokens.erase(key);
 			break;
 		}
 		case ReportKind::Done: {
@@ -603,7 +1609,118 @@ void ClusterOps::OnReport(const ZoneReport &z)
 			e.code = r.code;
 			Event(hh::ZoneEventJson(e));
 			break;
-		case ReportKind::ExecDone:
+		case ReportKind::ExecDone: {
+			if (auto action = m_control_stop_execs.find(std::make_pair(key, r.id)); action != m_control_stop_execs.end()) {
+				const Waiting waiting = action->second;
+				m_control_stop_execs.erase(action);
+				if (r.code != zone_thread::kExecRan || r.text != "stopping") {
+					if (!m_control_stop_uncertain.count(key)) {
+						const auto reason = r.text == "occupied" ? "occupied" : "stop_failed";
+						Answer(waiting, hh::Status::Refused, reason,
+						       r.text == "occupied" ? "zone has players and was left running" : "zone did not accept the stop",
+						       &waiting.spec);
+					}
+					m_control_stops.erase(key);
+					m_control_stop_deadlines.erase(key);
+					m_control_stop_uncertain.erase(key);
+				}
+				break;
+			}
+			const auto live_key = std::make_pair(key, r.id);
+			auto live = m_live_pending.find(live_key);
+			if (live != m_live_pending.end()) {
+				auto &request = live->second;
+				if (!request.replied) {
+					if (r.code != zone_thread::kExecRan) {
+						Answer(request.waiting, hh::Status::Failed, "exec_failed",
+						       r.text.empty() ? "zone did not complete the live-position request" : r.text,
+						       &request.waiting.spec);
+					}
+					else {
+						json data = json::parse(r.text, nullptr, false);
+						if (!data.is_object() || !data.contains("status") || !data["status"].is_string()) {
+							Answer(request.waiting, hh::Status::Failed, "invalid_result",
+							       "zone returned an invalid live-position result", &request.waiting.spec);
+						}
+						else if (data["status"] == "ok") {
+							Answer(request.waiting, hh::Status::Ok, "", "", &request.waiting.spec, z.port,
+							       std::move(data));
+						}
+						else if ((request.waiting.op == hh::op::kZoneLiveInspect || request.waiting.op == hh::op::kZoneLiveAction ||
+						          request.waiting.op == hh::op::kZoneLiveLootEdit || request.waiting.op == hh::op::kZoneLiveMapGeometry ||
+						          request.waiting.op == hh::op::kZoneLiveMapPick) &&
+						         (data["status"] == "stale" || data["status"] == "refused" || data["status"] == "too_large" ||
+						          data["status"] == "disabled" || data["status"] == "invalid_selection" ||
+				          data["status"] == "unsafe_position" || data["status"] == "invalid_loot" || data["status"] == "invalid_operation" ||
+						          data["status"] == "invalid_item" || data["status"] == "outcome_unknown" ||
+						          ((request.waiting.op == hh::op::kZoneLiveMapGeometry || request.waiting.op == hh::op::kZoneLiveMapPick) &&
+						           (data["status"] == "unavailable" || data["status"] == "invalid_range" ||
+						            data["status"] == "invalid_geometry" || data["status"] == "invalid_ray" || data["status"] == "no_hit")))) {
+							Answer(request.waiting, hh::Status::Ok, "", "", &request.waiting.spec, z.port,
+							       std::move(data));
+						}
+						else {
+							const auto status = data["status"].get<std::string>();
+							const auto reply_status = status == "disabled" || status == "unavailable"
+								? hh::Status::Refused : hh::Status::Failed;
+							Answer(request.waiting, reply_status, status, "zone live-position capture did not complete",
+							       &request.waiting.spec);
+						}
+					}
+				}
+				m_live_pending.erase(live);
+				if (auto active = m_live_by_zone.find(key);
+				    active != m_live_by_zone.end() && active->second == live_key) {
+					m_live_by_zone.erase(active);
+				}
+			}
+			auto control = m_control_pending.find(live_key);
+			if (control != m_control_pending.end()) {
+				if (!control->second.replied) {
+					if (r.code != zone_thread::kExecRan) {
+						Answer(control->second.waiting, hh::Status::Failed, "exec_failed",
+						       r.text.empty() ? "zone did not complete the control status request" : r.text,
+						       &control->second.waiting.spec);
+					}
+					else if (const auto zones = m_driver.Zones(); std::none_of(zones.begin(), zones.end(),
+					             [&control](const ZoneInfo &info) {
+						             return info.spec == control->second.waiting.spec && info.state == ZoneState::Running;
+					             })) {
+						Answer(control->second.waiting, hh::Status::Failed, "zone_stopped",
+						       "zone stopped before its control status was delivered", &control->second.waiting.spec);
+					}
+					else {
+						json data = json::parse(r.text, nullptr, false);
+						if (data.is_object() && data.size() == 1 && data.value("status", std::string()) == "unavailable") {
+							Answer(control->second.waiting, hh::Status::Refused, "unavailable",
+							       "zone could not renew dynamic-zone retention", &control->second.waiting.spec);
+						}
+						else if (!data.is_object() || data.size() != 5 || data.value("status", std::string()) != "active" ||
+						    !data.contains("occupied") || !data["occupied"].is_boolean() ||
+						    !data.contains("static") || !data["static"].is_boolean() ||
+						    !data.contains("retained") || !data["retained"].is_boolean() ||
+						    !data.contains("remaining_ms") || !data["remaining_ms"].is_number_unsigned() ||
+						    data["retained"].get<bool>() != (data["remaining_ms"].get<uint32_t>() != 0)) {
+							Answer(control->second.waiting, hh::Status::Failed, "invalid_result",
+							       "zone returned an invalid control status", &control->second.waiting.spec);
+						}
+						else {
+							if (const auto token = m_boot_tokens.find(key); token != m_boot_tokens.end()) {
+								data["token"] = token->second;
+							}
+							Answer(control->second.waiting, hh::Status::Ok, "", "", &control->second.waiting.spec,
+							       z.port, std::move(data));
+						}
+					}
+				}
+				m_control_pending.erase(control);
+				if (auto active = m_control_by_zone.find(key);
+				    active != m_control_by_zone.end() && active->second == live_key) {
+					m_control_by_zone.erase(active);
+				}
+			}
+			break;
+		}
 		case ReportKind::PauseWait:
 			break;
 	}

@@ -54,6 +54,7 @@ set(zone_sources
 	effects.cpp
 	encounter.cpp
 	entity.cpp
+	live_positions.cpp
 	exp.cpp
 	expedition_request.cpp
 	fastmath.cpp
@@ -304,6 +305,7 @@ set(zone_headers
 	lua_stat_bonuses.h
 	lua_zone.h
 	map.h
+	live_positions.h
 	marketplace.h
 	masterentity.h
 	merc.h

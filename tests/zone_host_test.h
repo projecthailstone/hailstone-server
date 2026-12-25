@@ -11,6 +11,7 @@
 #include "cppunit/cpptest.h"
 #include "common/hs_zone_watch.h"
 #include "zone/zone_host.h"
+#include "zone/zone_thread.h"
 #include "zone/zone_thread_runner.h"
 
 #include "common/json/json.h"
@@ -68,6 +69,7 @@ inline int StandInZone(Seen &seen, const ZoneSpec &spec, uint16_t port, hs::watc
 	if (spec.name == "bad") {
 		return 3;
 	}
+	hs::zone_thread::Mark();
 	hs::watchdog::Bind(watch);
 	{
 		std::lock_guard<std::mutex> lock(seen.mutex);
@@ -86,6 +88,7 @@ inline int StandInZone(Seen &seen, const ZoneSpec &spec, uint16_t port, hs::watc
 		std::this_thread::sleep_for(std::chrono::milliseconds(2));
 	}
 	hs::watchdog::Bind(nullptr);
+	hs::zone_thread::Mark(false);
 	return 0;
 }
 

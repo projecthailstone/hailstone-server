@@ -315,8 +315,9 @@
 // world -> zones: a global reload with its generation (common/hs_reload_generation.h, hot-patch-ops.md 9.2, slice D5-8);
 // sent only on links negotiated at servertalk 3 or later, the others get ServerOP_ServerReloadRequest
 #define ServerOP_HsReloadGeneration 0x47B6
-#define SERVERTALK_VERSION 3 // 2: ServerOP_HsContentInvalidate format 2, with a GTID position (D5-13);
-                             // 3: ServerOP_HsReloadGeneration (D5-8)
+#define SERVERTALK_VERSION 4 // 2: ServerOP_HsContentInvalidate format 2, with a GTID position (D5-13);
+                             // 3: ServerOP_HsReloadGeneration (D5-8);
+                             // 4: Logs reload completion receipts (D5-8)
 #define SERVERTALK_MIN_PEER 1
 // The HsCluster link (docs/server/world-ha.md 2.1, slice W5-3; common/hs_cluster.h): one HSCL envelope, both ways
 // between world and the zone hosts. W's ops world.hello, zone.resync, world.resync_done, world.handover; H5-5c adds H's.

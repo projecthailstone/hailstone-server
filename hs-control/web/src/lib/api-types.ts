@@ -25,6 +25,8 @@ export const ROUTES = [
 	'GET audit',
 	'GET audit/verify',
 	'GET status',
+	'GET world-lock',
+	'POST world-lock',
 	'POST content/apply',
 	'POST content/published',
 	'POST quests/reload',
@@ -43,6 +45,8 @@ export const ROUTES = [
 	'GET quests',
 	'GET quests/file',
 	'POST quests/check',
+	'POST quests/source',
+	'GET quests/source',
 	'GET quests/history',
 	'GET quests/history/{sha}',
 	'POST quests/restore',
@@ -51,17 +55,119 @@ export const ROUTES = [
 	'POST quest-data/check',
 	'POST quests/tests',
 	'GET jobs/{id}',
+	'POST jobs/{id}/cancel',
 	'GET content/tables',
+	'GET emote-groups',
+	'GET emote-ids',
+	'GET expansion-stats',
+	'GET next-string-id',
+	'GET evolution-options',
+	'GET titles',
+	'POST titles',
+	'GET flags',
+	'POST flags',
 	'GET content/{table}',
 	'GET content/{table}/row',
 	'GET content/{table}/refs',
 	'GET policy',
 	'POST resume/rotate',
 	'GET cluster/resume',
+	'GET chat',
+	'GET chat/history',
+	'GET chat/spire-history',
+	'GET chat/owner-accounts',
+	'GET chat/validate',
+	'GET storage',
+	'POST mercenary-copy',
+	'POST mercenary-delete',
+	'POST mercenary-create',
+	'POST mercenary-move',
+	'POST mercenary-buff',
+	'POST mercenary-edit',
+	'POST mercenary-status',
+	'GET mercenary-reference',
+	'GET mercenary-history',
+	'GET currency-balances',
+	'GET currency-replacement',
+	'GET currency-account',
+	'GET currency-adjustments',
+	'POST currency-adjustments',
+	'GET zone-map',
+	'GET npc-search',
+	'GET npc-choices',
+	'GET merchants',
+	'GET merchant',
+	'GET loot-tables',
+	'GET loot-table',
+	'GET loot-choices',
+	'GET factions',
+	'GET faction',
+	'GET tasks',
+	'GET task',
+	'GET task-choices',
+	'GET recipes',
+	'GET recipe',
+	'GET npc-loot',
+	'GET npc-spell-lists',
+	'GET bot-spell-lists',
+	'GET aura-directory',
+	'GET npc-spell-users',
+	'GET spawn-npcs',
+	'GET spawn-groups',
+	'GET spawn-status',
+	'POST spawn-status',
+	'GET zone-paths',
+	'GET item-models',
+	'GET item-icons',
+	'GET item-icon-index',
+	'GET client-file-columns',
+	'GET client-files',
+	'GET configuration',
+	'PUT configuration/crash-webhook',
+	'DELETE configuration/crash-webhook',
+	'GET webhooks',
+	'POST webhooks',
+	'PUT webhooks/{id}',
+	'DELETE webhooks/{id}',
+	'POST quest-state/create',
+	'POST quest-state/update',
+	'POST quest-state/value',
+	'GET quest-state/spire-history',
+	'GET quest-state/history',
+	'GET quest-state',
+	'POST chat',
+	'GET crashes',
+	'POST crashes',
+	'GET crash-archive',
+	'POST crash-archive',
+	'GET support',
+	'POST support',
 	'GET players',
 	'POST players/action',
+	'POST players/heal',
+	'POST players/teleport',
+	'POST players/summon',
+	'POST players/kill',
+	'POST players/ban',
+	'POST players/inventory/move',
+	'POST players/inventory/remove',
+	'POST players/inventory/item',
+	'POST players/inventory/coin',
+	'POST players/inspect',
 	'GET rules',
+	'GET rule-zones',
+	'GET rule-catalog',
+	'POST rules',
+	'GET motd',
+	'POST motd',
+	'GET reloads',
+	'GET reloads/status',
+	'POST reloads',
 	'GET logs',
+	'GET log-settings',
+	'POST log-settings',
+	'GET player-events',
+	'POST player-events',
 	'GET accounts',
 	'POST accounts/moderate',
 	'GET processes',
@@ -69,7 +175,15 @@ export const ROUTES = [
 	'POST processes/{name}/stop',
 	'POST processes/{name}/restart',
 	'POST cluster/cold-start',
+	'GET live/positions',
+	'GET live/map-geometry',
+	'POST live/map-pick',
+	'GET live/inspect',
+	'POST live/action',
+	'POST live/loot',
 	'GET cluster',
+	'GET cluster/restarts',
+	'POST cluster/restarts',
 	'GET cluster/incidents',
 	'POST zones/{zone}/{instance}/pin',
 	'POST zones/{zone}/{instance}/unpin',
@@ -77,6 +191,11 @@ export const ROUTES = [
 	'POST hosts/{name}/undrain',
 	'POST hosts/{name}/shutdown',
 	'POST hosts/{name}/log_level',
+	'POST zones/{zone}/start',
+	'GET zones/control/status',
+	'POST zones/control/keep',
+	'POST zones/control/stop',
+	'POST zones/control/restart',
 	'POST zones/{zone}/{instance}/stop',
 	'POST zones/{zone}/{instance}/isolate',
 	'POST zones/{zone}/{instance}/clear',
@@ -86,6 +205,10 @@ export const ROUTES = [
 	'POST hosts/roll/abort',
 	'POST world/handover',
 	'GET releases',
+	'GET source/status',
+	'GET source/branches',
+	'POST source/branch',
+	'POST source/build',
 	'GET releases/{sha}',
 	'POST releases/{sha}/verify',
 	'POST deploys',
@@ -98,6 +221,9 @@ export const ROUTES = [
 	'POST deploys/{id}/abort',
 	'GET backups',
 	'POST backups/run',
+	'POST backups/export',
+	'GET backups/export/{id}/chunk',
+	'POST backups/export/{id}/cancel',
 	'GET ws',
 ] as const;
 // ROUTES END
@@ -135,7 +261,11 @@ export type Permission =
 	| 'rules.read'
 	| 'logs.read'
 	| 'accounts.read'
-	| 'accounts.manage';
+	| 'accounts.manage'
+	| 'live.positions.read'
+	| 'live.actions.manage'
+	| 'players.inspect'
+	| 'live.inspect.read';
 
 /** {"error": {"code", "message", "details"?}} */
 export interface ErrorBody {
@@ -215,6 +345,7 @@ export interface Token {
 export interface ZoneServer {
 	id: number;
 	short_name: string;
+	long_name?: string;
 	zone_id: number;
 	instance: number;
 	players: number;
@@ -226,6 +357,8 @@ export interface Status {
 	build: string;
 	spire_running: boolean;
 	world: { connected: boolean; since?: number | null; build?: string };
+	online_clients?: number;
+	world_uptime_s?: number;
 	zones?: ZoneServer[];
 	feed?: {
 		set: string;
@@ -349,6 +482,17 @@ export interface Validation {
 	conflicts: { table: string; key: Record<string, string | null>; op: string; why: string }[];
 	direct_edit_keys?: unknown[];
 	spawn_zones?: string[];
+}
+
+export interface LiveLootSnapshot {
+	status: 'ok';
+	kind: number;
+	editable: boolean;
+	/** SHA-256 compare token from newer zone hosts; absent on older compatible hosts. */
+	revision?: string;
+	coin: { platinum: number; gold: number; silver: number; copper: number };
+	/** Snapshot order on hosts that provide `revision`; older hosts may return their legacy loot slot. */
+	items: Array<{ index: number; item_id: number; name: string; icon: number; charges: number }>;
 }
 
 export interface ChangeSet {
@@ -478,9 +622,10 @@ export interface TableRef {
 	table: string;
 	target: string;
 	zero_is_none: boolean;
+	list_separator?: string;
 }
 
-export type LiveKind = 'scripts' | 'feed' | 'npc_types' | 'npc_tint' | 'spawn_groups' | 'spawn2' | 'reload' | 'document';
+export type LiveKind = 'zone_boot' | 'scripts' | 'feed' | 'npc_types' | 'npc_tint' | 'spawn_groups' | 'spawn2' | 'reload' | 'on_demand' | 'document';
 
 export interface TableDesc {
 	name: string;
@@ -500,12 +645,64 @@ export interface TableDesc {
 }
 
 export interface ContentItem {
+	item_evo_id?: string | null;
+	item_evolve_level?: string | null;
+	item_id?: string | null;
+	sub_type?: string | null;
+	required_amount?: string | null;
+	aura_type?: string | null;
+	spawn_type?: string | null;
+	movement?: string | null;
+	spell_id?: string | null;
+	npc_type?: string | null;
+	distance?: string | null;
+	duration?: string | null;
+	cast_time?: string | null;
+	icon?: string | null;
+	spell_name?: string;
+	spell_mana?: string | null;
+	spell_recast?: string | null;
+	bucket_name?: string | null;
+	bucket_value?: string | null;
+	bucket_comparison?: string | null;
+	casting_name?: string;
+	npc_name?: string;
+	npc_spells_id?: string | null;
+	spellid?: string | null;
+	manacost?: string | null;
+	recast_delay?: string | null;
+	resist_adjust?: string | null;
+	min_hp?: string | null;
+	max_hp?: string | null;
+	min_expansion?: string | null;
+	max_expansion?: string | null;
+	content_flags?: string | null;
+	content_flags_disabled?: string | null;
+	minlevel?: string | null;
+	maxlevel?: string | null;
+	priority?: string | null;
+	item_name?: string;
+	tradeskill?: string | null;
+	trivial?: string | null;
+	enabled?: string | null;
+	quest?: string | null;
+	recipe_id?: string | null;
+	iscontainer?: string | null;
+	componentcount?: string | null;
+	successcount?: string | null;
+	failcount?: string | null;
+	salvagecount?: string | null;
+	draft?: boolean;
+	emoteid?: string | null;
+	event_?: string | null;
+	type?: string | null;
 	key: RowValues;
 	label?: string | null;
 	zone?: string | null;
 }
 
 export interface ContentPage {
+	total?: number;
 	table: string;
 	items: ContentItem[];
 	next: string | null;
@@ -796,6 +993,58 @@ export interface BackupRequested {
 	state: 'requested';
 }
 
+export interface BackupExportOptions {
+	source?: 'database' | 'quests' | 'maps';
+	all_tables?: boolean;
+	content?: boolean;
+	player?: boolean;
+	bots?: boolean;
+	state?: boolean;
+	system?: boolean;
+	login?: boolean;
+	compress?: boolean;
+}
+
+/** A one-time schedule uses an absolute Unix second. Recurring schedules use local time and Sunday = 0. */
+export interface RestartSchedule {
+	id: number;
+	name: string;
+	enabled: boolean;
+	node: string;
+	process: string;
+	timezone: string;
+	time: string;
+	days: number[];
+	once_at: number | null;
+	warning_minutes: number;
+	next_run: number | null;
+}
+
+export interface RestartRun {
+	members?: { name: string; pid: number; started_at: number; role: string }[];
+	id: number;
+	schedule_id: number;
+	name: string;
+	node: string;
+	process: string;
+	restart_at: number;
+	status: string;
+	message: string;
+}
+
+export interface RestartState {
+	revision: number;
+	now: number;
+	targets: { node: string; name: string; members?: string[] }[];
+	schedules: RestartSchedule[];
+	active: RestartRun | null;
+	history: RestartRun[];
+}
+
+export type RestartChange =
+	| { action: 'save'; schedule: Omit<RestartSchedule, 'next_run'> }
+	| { action: 'cancel' | 'delete'; id: number };
+
 /** One zone on a zone host in GET cluster (slice H5-7, zone-hosts.md 6.3) */
 export interface ClusterZone {
 	zone: string;
@@ -873,4 +1122,319 @@ export interface ClusterAnswer {
 		note: string;
 	};
 	rules: Record<string, number | boolean>;
+}
+
+export type DefinitionKind = 'titles' | 'flags';
+export type Definition = Record<string, string>;
+export interface DefinitionPage<T = Definition> {
+	rows: T[];
+	more: boolean;
+}
+export interface DefinitionChange {
+	action: 'save' | 'delete';
+	row: Definition;
+	before: Definition | null;
+	reason: string;
+}
+export interface TitleGrant {
+	char_id: string;
+	name: string;
+	title_set: string;
+}
+export interface FlagUsage {
+	table: string;
+	column: string;
+	count: number;
+}
+
+export interface MotdState {
+	id: number;
+	stored: string;
+	available: boolean;
+	rule: string;
+	variable: string;
+	effective: string;
+}
+
+export interface ReloadOptions {
+	types: { id: number; name: string }[];
+	available: boolean;
+}
+
+export interface ReloadStatus {
+	found: boolean;
+	world_epoch?: number;
+	generation: number;
+	type?: number;
+	world_outcome?: 'succeeded' | 'failed';
+	timeout_ms?: number;
+	outcome: 'pending' | 'succeeded' | 'failed' | 'unknown';
+	settled?: boolean;
+	zones?: { zone_server_id: number; outcome: 'pending' | 'succeeded' | 'failed' | 'unknown' }[];
+}
+
+export interface PlayerEvent {
+	id: string;
+	character_id: string;
+	event_type_id: string;
+	event_type_name: string;
+	zone_id: string;
+	instance_id: string;
+	created_at: string;
+}
+
+export interface EventSetting {
+	id: string;
+	event_name: string;
+	event_enabled: string;
+	retention_days: string;
+	etl_enabled: string;
+}
+
+export type RuleType = 'int' | 'real' | 'bool' | 'string';
+export interface RuntimeRules {
+	id: number;
+	name: string;
+	values: Record<string, string>;
+	stored: Record<string, string>;
+	types?: Record<string, RuleType>;
+	notes?: Record<string, string>;
+}
+
+export interface LogCategory {
+	log_category_id: string;
+	log_category_description: string;
+	log_to_console: string;
+	log_to_file: string;
+	log_to_gmsay: string;
+	log_to_discord: string;
+	discord_webhook_id: string;
+}
+
+export interface ChatRow {
+	id: string;
+	name?: string;
+	owner?: string;
+	ownerId?: string;
+	minstatus?: string;
+	protected?: boolean;
+	phrase?: string;
+}
+
+export interface ZoneSummary {
+	id: string;
+	number: string;
+	version: string;
+	short: string;
+	long: string;
+	expansion: string;
+	bind: string;
+	combat: string;
+	min: string;
+	max: string;
+	type: string;
+	outdoor: string;
+	hotzone: string;
+	levitate: string;
+	x: string;
+	y: string;
+	z: string;
+}
+
+export interface ZonePoint {
+	kind: 'spawn' | 'door' | 'trap' | 'exit';
+	id: string;
+	version: string;
+	x: string;
+	y: string;
+	z: string;
+	heading: string;
+	label: string;
+}
+
+export interface Waypoint {
+	grid: string;
+	number: string;
+	x: string;
+	y: string;
+	z: string;
+	heading: string;
+	pause: string;
+	center: string;
+}
+
+export interface ZonePaths {
+	zone: ZoneSummary;
+	paths: Waypoint[];
+	more: boolean;
+}
+
+export interface ZonePage {
+	rows: ZoneSummary[];
+	more: boolean;
+}
+
+export interface ZoneDetail {
+	zone: ZoneSummary;
+	points: ZonePoint[];
+	more: boolean;
+}
+
+export interface IconRow {
+	id: string;
+	name: string;
+	icon: string;
+	slots: string;
+	type: string;
+}
+
+export interface IconPage {
+	rows: IconRow[];
+	more: boolean;
+}
+
+export interface StartupConfig {
+	worldAddressSet?: boolean;
+	localAddressSet?: boolean;
+	locked: boolean;
+	maxClients: number;
+	telnet: boolean;
+	worldHttp: boolean;
+	zoneLow: number;
+	zoneHigh: number;
+	defaultStatus: number;
+	autoUpdates: boolean;
+	migrateAtBoot: boolean;
+	migrationBatch: number;
+	reloadHistory: number;
+	crashWebhookConfigured: boolean;
+	crashWebhookManagementEnabled: boolean;
+}
+
+export interface WebhookRow {
+	id: string;
+	name: string;
+	fingerprint: string;
+	configured: boolean;
+	deleted: boolean;
+	missing: boolean;
+	inRange: boolean;
+	categories: string[];
+	events: string[];
+}
+
+export interface WebhookInventory {
+	rows: WebhookRow[];
+}
+
+export interface QuestStateRow {
+	id: string;
+	key: string;
+	account: string;
+	character: string;
+	npc: string;
+	bot: string;
+	zone: string;
+	instance: string;
+	scope: string;
+	state: string;
+	expires: string;
+	bytes: string;
+}
+
+export interface QuestStatePage {
+	summary: { total: string; global: string; active: string; expired: string; expiring: string };
+	rows: QuestStateRow[];
+	more: boolean;
+}
+
+export interface StoragePage {
+	id: string;
+	name: string;
+	rows: Record<string, string>[];
+	more: boolean;
+}
+
+export interface ChatPage {
+	total?: string;
+	rows: ChatRow[];
+	more: boolean;
+}
+
+export interface Petition {
+	dib: string;
+	petid: string;
+	charname: string;
+	senttime: string;
+	zone: string;
+	urgency: string;
+	ischeckedout: string;
+	checkouts: string;
+	revision: string;
+	owner: string;
+	state: 'open' | 'waiting' | 'escalated';
+	category: string;
+}
+
+export interface PetitionDetail extends Petition {
+	petitiontext: string;
+	gmtext: string;
+}
+
+export interface CrashRow {
+	id: string;
+	at: string;
+	node: string;
+	process: string;
+	kind: string;
+	pid: string;
+	exitCode: string;
+	signal: string;
+	zone: string;
+	release: string;
+	revision: string;
+	state: 'open' | 'resolved';
+	actor: string;
+	reason: string;
+	changedAt: string;
+}
+
+export interface CrashPage {
+	rows: CrashRow[];
+	more: boolean;
+}
+
+export interface SupportStaff {
+	id: string;
+	name: string;
+}
+
+export interface SupportHistory {
+	owner: string;
+	revision: string;
+	actor: string;
+	action: string;
+	reason: string;
+	at: string;
+}
+
+// --- source checkout (Deploy) ---
+
+export interface SourceBranchRequest {
+	branch: string;
+}
+
+export interface SourceBranchResult {
+	branch: string;
+	selected: boolean;
+}
+
+/** POST source/build: 40-character lowercase hex commit SHA shown by GET source/status. */
+export interface SourceBuildRequest {
+	sha: string;
+}
+
+export interface SourceBuildStarted {
+	job: number;
+	state: string;
 }

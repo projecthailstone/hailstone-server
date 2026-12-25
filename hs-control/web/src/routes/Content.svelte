@@ -18,15 +18,25 @@
 
 	const SECTIONS: Record<string, string> = {
 		npcs: 'NPCs',
+		bots: 'Bot spells',
+		auras: 'Auras',
+		tradeskills: 'Tradeskills',
+		currencies: 'Alternate currencies',
 		spells: 'Spells',
+		characters: 'Character data',
+		gathering: 'Fishing and forage',
+		skills: 'Skill caps',
+		strings: 'Strings database',
 		items: 'Items',
 		aas: 'AAs',
+		achievements: 'Achievements',
 		fellowship: 'Fellowship',
 		loot: 'Loot',
 		merchants: 'Merchants',
 		factions: 'Factions',
 		tasks: 'Tasks',
 		spawns: 'Spawns',
+		zones: 'Zones',
 		policy: 'Client policy',
 		quests: 'Quests',
 	};
@@ -43,6 +53,13 @@
 </script>
 
 <h1>Content</h1>
+{#if can('content.read')}
+	<div class="panel">
+		<h2>Direct changes</h2>
+		<p><a href="#/titles">Titles</a> and <a href="#/flags">Content flags</a> use audited writes outside drafts. Reload separately.</p>
+	</div>
+{/if}
+<h2>Change sets</h2>
 <p class="muted">
 	Edits go into the current draft (the selector at the top). A change set is validated and published as one content
 	version{can('changes.publish') ? '' : '; yours are submitted for review'}.
@@ -53,6 +70,13 @@
 {#each sections as [section, list] (section)}
 	<div class="panel">
 		<h2>{SECTIONS[section] ?? section}</h2>
+		{#if section === 'merchants' && can('content.read')}<p><a href="#/merchants">Merchant lists</a></p>{/if}
+		{#if section === 'loot' && can('content.read')}<p><a href="#/loot">Loot editor</a></p>{/if}
+		{#if section === 'tradeskills' && can('content.read')}<p><a href="#/tradeskills">Tradeskill editor</a></p>{/if}
+		{#if section === 'items' && can('content.read')}<p><a href="#/evolving-items">Evolving items</a></p>{/if}
+		{#if section === 'bots' && can('content.read')}<p><a href="#/bot-spell-lists">Bot spell lists</a></p>{/if}
+		{#if section === 'tasks' && can('content.read')}<p><a href="#/tasks">Task editor</a></p>{/if}
+		{#if section === 'factions' && can('content.read')}<p><a href="#/factions">Faction editor</a></p>{/if}
 		<table>
 			<tbody>
 				{#each list as t (t.name)}

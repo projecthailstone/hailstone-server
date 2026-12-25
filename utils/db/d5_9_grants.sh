@@ -4,6 +4,8 @@
 # (it uses `docker exec`), after hs-control of this build (it reads control.sealer_credentials_file) is installed.
 #
 #   d5_9_grants.sh [--dry-run]
+# In an unsplit database (no database.logs_schema), only the result enum is expanded in the configured Player schema;
+# no grants or sealer account are changed there.
 #
 #   1. finds the logs schema (hailstorm.json database.logs_schema) and the game accounts: the accounts of the
 #      configured game user names (`world database:grants --list-users`: eqemu_config.json's database user, and the
@@ -12,7 +14,8 @@
 #      or read-only user) is named and left alone;
 #   2. asks `world database:grants` for the SQL (from db_roles.cpp's kLogs): the privileged CREATE of hs_audit_log,
 #      the schema REVOKE, per-table grants, SELECT and INSERT of the unsealed columns only on hs_audit_log, the
-#      sealer's column grant;
+#      sealer's column grant. As root, it also expands hs_audit_log.result to include `requested` and `unknown` for durable action
+#      intent rows;
 #   3. checks, as root, before changing anything (also in --dry-run): no game account holds global privileges (the
 #      schema REVOKE could not narrow them), and the logs schema holds no table the SQL does not grant (the game user
 #      would lose it). Either stops the script;
@@ -23,7 +26,8 @@
 #      the credentials file, as the sealer. Exit 0 only when both pass.
 #   --dry-run prints the accounts, the checks and the grant SQL (no password) and changes nothing.
 #
-# Running it again is safe (every statement can repeat). After a release adds a logs table to kLogs, run it again.
+# Running it again is safe (every statement can repeat). Run it after releases that change the audit table shape or
+# add a logs table to kLogs.
 # hs-control picks up the sealer file when it restarts; until then its sealer (the game user) is refused and rows wait
 # unsealed, which is harmless: they are sealed in order once it runs as hs_sealer.
 #
@@ -53,7 +57,39 @@ root_sql() {
 in_server() { docker exec -w "$SERVER_DIR" "$SERVER_CONTAINER" "$@"; }
 
 logs=$(in_server jq -r '.database.logs_schema // empty' "$SERVER_DIR/hailstorm.json")
-[ -n "$logs" ] || { echo "FAIL no database.logs_schema in $SERVER_DIR/hailstorm.json: the audit log needs a logs schema of its own" >&2; exit 1; }
+if [ -z "$logs" ]; then
+  player_schema=$(in_server jq -r '.server.database.db // empty' "$SERVER_DIR/eqemu_config.json")
+  case "$player_schema" in
+    "") echo "FAIL no Player database name in $SERVER_DIR/eqemu_config.json" >&2; exit 1 ;;
+    *[!A-Za-z0-9_]*) echo "FAIL unexpected Player database name" >&2; exit 1 ;;
+  esac
+  current=$(root_sql <<EOF
+SELECT COLUMN_TYPE FROM information_schema.COLUMNS
+WHERE TABLE_SCHEMA = '$player_schema' AND TABLE_NAME = 'hs_audit_log' AND COLUMN_NAME = 'result';
+EOF
+)
+  case "$current" in
+    *"'requested'"*"'unknown'"*) echo "PASS unsplit audit result enum already supports requested and unknown"; exit 0 ;;
+    "") echo "FAIL hs_audit_log.result is missing in the configured Player database" >&2; exit 1 ;;
+  esac
+  if [ "$dry" = 1 ]; then
+    echo "would expand the audit result enum in the unsplit Player database"
+    exit 0
+  fi
+  root_sql <<EOF
+ALTER TABLE \`$player_schema\`.\`hs_audit_log\` MODIFY COLUMN \`result\` ENUM('ok','denied','failed','requested','unknown') NOT NULL;
+EOF
+  actual=$(root_sql <<EOF
+SELECT COLUMN_TYPE FROM information_schema.COLUMNS
+WHERE TABLE_SCHEMA = '$player_schema' AND TABLE_NAME = 'hs_audit_log' AND COLUMN_NAME = 'result';
+EOF
+)
+  case "$actual" in
+    *"'requested'"*"'unknown'"*) echo "PASS expanded audit result enum in unsplit Player database" ;;
+    *) echo "FAIL audit result enum expansion did not verify" >&2; exit 1 ;;
+  esac
+  exit 0
+fi
 case "$logs" in *[!A-Za-z0-9_]*) echo "FAIL unexpected logs schema name [$logs]" >&2; exit 1 ;; esac
 
 # the sealer's file, where hs-control looks for it (control_config.cpp ResolveUnder)
@@ -142,6 +178,7 @@ case "$pw" in *[!A-Za-z0-9]*) echo "FAIL the sealer password in $SEALER_FILE mus
   echo "CREATE USER IF NOT EXISTS 'hs_sealer'@'$SEALER_HOST' IDENTIFIED BY '$pw';"
   echo "ALTER USER 'hs_sealer'@'$SEALER_HOST' IDENTIFIED BY '$pw';"
   echo "$grants"
+  echo "ALTER TABLE \`$logs\`.\`hs_audit_log\` MODIFY COLUMN \`result\` ENUM('ok','denied','failed','requested','unknown') NOT NULL;"
 } | root_sql
 unset pw
 echo "applied"

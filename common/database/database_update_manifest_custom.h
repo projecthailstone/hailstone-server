@@ -1551,6 +1551,121 @@ CREATE TABLE IF NOT EXISTS `hs_zone_incidents` (
 		.phase = MigrationPhase::Expand,
 	},
 
+	// Internal triage only. No foreign key to petitions, which may be on
+	// the logs schema and can be cleared in game while the history is kept.
+	ManifestEntry{
+		.version = 40,
+		.description = "2026_12_19_hs_support_actions",
+		.check = "SHOW CREATE TABLE `hs_support_actions`",
+		.condition = "empty",
+		.match = "",
+		.sql = R"(
+CREATE TABLE IF NOT EXISTS `hs_support_actions` (
+  `dib` int unsigned NOT NULL,
+  `petid` int unsigned NOT NULL,
+  `senttime` bigint NOT NULL,
+  `charname` varbinary(256) NOT NULL,
+  `revision` int unsigned NOT NULL,
+  `actor_id` int unsigned NOT NULL,
+  `actor` varchar(64) NOT NULL,
+  `action` varchar(16) NOT NULL,
+  `reason` varchar(200) NOT NULL,
+  `at` datetime NOT NULL,
+  `owner_id` int unsigned NOT NULL,
+  `owner` varchar(64) NOT NULL,
+  `state` varchar(16) NOT NULL,
+  `category` varchar(16) NOT NULL,
+  PRIMARY KEY (`dib`, `petid`, `senttime`, `charname`, `revision`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+)",
+		.content_schema_update = false,
+		.phase = MigrationPhase::Expand,
+	},
+
+	// Append-only triage history stays on Player when process events reside on Logs.
+	// Event retention and resolution are independent of the zone crash ladder.
+	ManifestEntry{
+		.version = 41,
+		.description = "2026_12_20_hs_crash_actions",
+		.check = "SHOW CREATE TABLE `hs_crash_actions`",
+		.condition = "empty",
+		.match = "",
+		.sql = R"(
+CREATE TABLE IF NOT EXISTS `hs_crash_actions` (
+  `event_id` bigint unsigned NOT NULL,
+  `revision` int unsigned NOT NULL,
+  `actor_id` int unsigned NOT NULL,
+  `actor` varchar(64) NOT NULL,
+  `reason` varchar(200) NOT NULL,
+  `state` varchar(16) NOT NULL,
+  `at` bigint unsigned NOT NULL,
+  PRIMARY KEY (`event_id`, `revision`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+)",
+		.content_schema_update = false,
+		.phase = MigrationPhase::Expand,
+	},
+
+	// Queued adjustments and their durable delivery receipts belong to Player.
+	ManifestEntry{
+		.version = 42,
+		.description = "2026_12_20_hs_currency_adjustments",
+		.check = "SHOW CREATE TABLE `hs_currency_adjustments`",
+		.condition = "empty",
+		.match = "",
+		.sql = R"(
+CREATE TABLE IF NOT EXISTS `hs_currency_adjustments` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `actor_id` int unsigned NOT NULL,
+  `actor` varchar(64) NOT NULL,
+  `request_id` char(36) NOT NULL,
+  `character_id` int unsigned NOT NULL,
+  `character_name` varchar(64) NOT NULL,
+  `account_id` int unsigned NOT NULL,
+  `currency_id` int unsigned NOT NULL,
+  `item_id` int unsigned NOT NULL,
+  `operation` varchar(8) NOT NULL,
+  `amount` int unsigned NOT NULL,
+  `expected` int unsigned NOT NULL,
+  `desired` int unsigned NOT NULL,
+  `reason` varchar(240) NOT NULL,
+  `state` varchar(16) NOT NULL,
+  `at` bigint unsigned NOT NULL,
+  `expires` bigint unsigned NOT NULL,
+  `finished` bigint unsigned DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `request_key` (`request_id`),
+  KEY `delivery` (`character_id`,`state`,`currency_id`),
+  KEY `history` (`currency_id`,`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+)",
+		.content_schema_update = false,
+		.phase = MigrationPhase::Expand,
+	},
+
+	ManifestEntry{
+		.version = 43,
+		.description = "2026_12_21_hs_crash_archive",
+		.check = "SHOW CREATE TABLE `hs_crash_archive`",
+		.condition = "empty",
+		.match = "",
+		.sql = R"(
+	CREATE TABLE IF NOT EXISTS `hs_crash_archive` (
+	  `id` bigint unsigned NOT NULL,
+	  `server_version` varchar(50) NOT NULL,
+	  `fingerprint` char(32) NOT NULL,
+	  `created_at` datetime NOT NULL,
+	  `source_resolved` tinyint unsigned NOT NULL,
+	  `resolved` tinyint unsigned NOT NULL,
+	  `revision` int unsigned NOT NULL DEFAULT 0,
+	  PRIMARY KEY (`id`),
+	  INDEX `fingerprint_id` (`fingerprint`, `id`)
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+	)",
+		.content_schema_update = false,
+		.phase = MigrationPhase::Expand,
+	},
+
 // Used for testing
 //	ManifestEntry{
 //		.version = 9229,

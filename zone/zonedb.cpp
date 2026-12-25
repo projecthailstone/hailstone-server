@@ -2347,7 +2347,73 @@ bool ZoneDatabase::SaveMercenary(Merc* m)
 		return false;
 	}
 
+	auto save_buffs = [this, m](uint32 merc_id) -> bool {
+		auto* buffs = m->GetBuffs();
+		const int max_slots = m->GetMaxTotalSlots();
+
+		if (max_slots <= 0) {
+			return false;
+		}
+
+		auto del_result = QueryDatabase(
+			fmt::format("DELETE FROM merc_buffs WHERE MercId = {}", merc_id), false);
+
+		if (!del_result.Success()) {
+			TransactionFailStrict();
+			return false;
+		}
+
+		std::vector<MercBuffsRepository::MercBuffs> v;
+		auto e = MercBuffsRepository::NewEntity();
+
+		for (int slot_id = 0; slot_id < max_slots; ++slot_id) {
+			if (!IsValidBuff(buffs[slot_id])) {
+				continue;
+			}
+
+			e.MercId             = merc_id;
+			e.SpellId            = buffs[slot_id].spellid;
+			e.CasterLevel        = buffs[slot_id].casterlevel;
+			e.DurationFormula    = BuffSpell(buffs[slot_id]).buff_duration_formula;
+			e.TicsRemaining      = buffs[slot_id].ticsremaining;
+			e.InitialDuration    = buffs[slot_id].initialduration;
+			e.PoisonCounters     = CalculatePoisonCounters(BuffSpell(buffs[slot_id])) > 0 ? buffs[slot_id].counters : 0;
+			e.DiseaseCounters    = CalculateDiseaseCounters(BuffSpell(buffs[slot_id])) > 0 ? buffs[slot_id].counters : 0;
+			e.CurseCounters      = CalculateCurseCounters(BuffSpell(buffs[slot_id])) > 0 ? buffs[slot_id].counters : 0;
+			e.CorruptionCounters = CalculateCorruptionCounters(BuffSpell(buffs[slot_id])) > 0 ? buffs[slot_id].counters : 0;
+			e.HitCount           = buffs[slot_id].hit_number;
+			e.MeleeRune          = buffs[slot_id].melee_rune;
+			e.MagicRune          = buffs[slot_id].magic_rune;
+			e.dot_rune           = buffs[slot_id].dot_rune;
+			e.caston_x           = buffs[slot_id].caston_x;
+			e.caston_y           = buffs[slot_id].caston_y;
+			e.caston_z           = buffs[slot_id].caston_z;
+			e.Persistent         = buffs[slot_id].persistent_buff ? 1 : 0;
+			e.ExtraDIChance      = buffs[slot_id].ExtraDIChance;
+			e.instrument_mod     = buffs[slot_id].instrument_mod;
+
+			v.emplace_back(e);
+		}
+
+		if (!v.empty()) {
+			const auto inserted = MercBuffsRepository::InsertMany(*this, v);
+
+			if (inserted != static_cast<uint32>(v.size())) {
+				TransactionFailStrict();
+				return false;
+			}
+		}
+
+		return true;
+	};
+
+	// Single strict transaction covers both the mercenary row and its buffs.
+	if (!TransactionBeginStrict().Success()) {
+		return false;
+	}
+
 	if (!m->GetMercenaryID()) {
+		// New entity: lock nothing yet (no row exists), insert inside the transaction.
 		auto e = MercsRepository::NewEntity();
 
 		e.OwnerCharacterID = m->GetMercenaryCharacterID();
@@ -2377,23 +2443,58 @@ bool ZoneDatabase::SaveMercenary(Merc* m)
 		e = MercsRepository::InsertOne(*this, e);
 
 		if (!e.MercID) {
+			TransactionFailStrict();
+			TransactionRollbackStrict();
 			c->Message(Chat::Red, "Unable to save mercenary to the database.");
 			return false;
 		}
 
+		if (!save_buffs(e.MercID)) {
+			TransactionRollbackStrict();
+			return false;
+		}
+
+		if (!TransactionCommitStrict().Success()) {
+			return false;
+		}
+
+		// The enclosing save unit, if active, still owns the final commit.
 		m->SetMercID(e.MercID);
 		m->UpdateMercInfo(c);
-
-		database.SaveMercenaryBuffs(m);
 
 		return true;
 	}
 
-	auto e = MercsRepository::FindOne(*this, m->GetMercenaryID());
+	// Existing entity: SELECT ... FOR UPDATE scoped to owner before FindOne.
+	const uint32 merc_id = m->GetMercenaryID();
 
+	auto lock_result = QueryDatabase(
+		fmt::format(
+			"SELECT MercID FROM mercs WHERE MercID = {} AND OwnerCharacterID = {} LIMIT 1 FOR UPDATE",
+			merc_id, m->GetMercenaryCharacterID()),
+		false);
+
+	if (!lock_result.Success()) {
+		TransactionFailStrict();
+		TransactionRollbackStrict();
+		return false;
+	}
+
+	if (lock_result.RowCount() != 1) {
+		TransactionRollbackStrict();
+		return false;
+	}
+
+	auto e = MercsRepository::FindOne(*this, merc_id);
+
+	if (!e.MercID || e.OwnerCharacterID != m->GetMercenaryCharacterID()) {
+		TransactionRollbackStrict();
+		return false;
+	}
+
+	// Preserve the stored name. The spawn display name can omit spaces.
 	e.OwnerCharacterID = m->GetMercenaryCharacterID();
 	e.Slot             = c->GetMercSlot();
-	e.Name             = m->GetCleanName();
 	e.TemplateID       = m->GetMercenaryTemplateID();
 	e.SuspendedTime    = c->GetMercInfo().SuspendedTime;
 	e.IsSuspended      = m->IsSuspended();
@@ -2417,94 +2518,91 @@ bool ZoneDatabase::SaveMercenary(Merc* m)
 
 	const int updated = MercsRepository::UpdateOne(*this, e);
 
-	if (!updated) {
+
+	// The row is locked and owned, so 0 rows changed is fine unless a statement failed.
+	if (!updated && TransactionStrictFailed()) {
+		TransactionRollbackStrict();
 		c->Message(Chat::Red, "Unable to save mercenary to the database.");
+		return false;
+	}
+
+	if (!save_buffs(merc_id)) {
+		TransactionRollbackStrict();
+		return false;
+	}
+
+	if (!TransactionCommitStrict().Success()) {
 		return false;
 	}
 
 	m->UpdateMercInfo(c);
 
-	database.SaveMercenaryBuffs(m);
-
 	return true;
 }
 
-void ZoneDatabase::SaveMercenaryBuffs(Merc* m)
+bool ZoneDatabase::LoadMercenaryBuffs(Merc* m)
 {
-	auto buffs = m->GetBuffs();
+	auto* buffs = m->GetBuffs();
+	const int max_slots = m->GetMaxTotalSlots();
 
-	MercBuffsRepository::DeleteWhere(
-		*this,
-		fmt::format(
-			"`MercID` = {}",
-			m->GetMercenaryID()
-		)
+	if (max_slots <= 0) {
+		return false;
+	}
+
+	const auto capacity = static_cast<uint32>(max_slots);
+
+	if (!TransactionBeginStrict().Success()) {
+		return false;
+	}
+
+	const auto query_result = QueryDatabase(
+		fmt::format("SELECT MercBuffId FROM merc_buffs WHERE `MercID` = {} FOR UPDATE", m->GetMercenaryID()),
+		false
 	);
 
-	std::vector<MercBuffsRepository::MercBuffs> v;
-
-	auto e = MercBuffsRepository::NewEntity();
-
-	for (uint32 slot_id = 0; slot_id <= BUFF_COUNT; slot_id++) {
-		if (!IsValidBuff(buffs[slot_id])) {
-			continue;
-		}
-
-		e.MercId             = m->GetMercenaryID();
-		e.SpellId            = buffs[slot_id].spellid;
-		e.CasterLevel        = buffs[slot_id].casterlevel;
-		e.DurationFormula    = BuffSpell(buffs[slot_id]).buff_duration_formula;
-		e.TicsRemaining      = buffs[slot_id].ticsremaining;
-		e.InitialDuration    = buffs[slot_id].initialduration;
-		e.PoisonCounters     = CalculatePoisonCounters(BuffSpell(buffs[slot_id])) > 0 ? buffs[slot_id].counters : 0;
-		e.DiseaseCounters    = CalculateDiseaseCounters(BuffSpell(buffs[slot_id])) > 0 ? buffs[slot_id].counters : 0;
-		e.CurseCounters      = CalculateCurseCounters(BuffSpell(buffs[slot_id])) > 0 ? buffs[slot_id].counters : 0;
-		e.CorruptionCounters = CalculateCorruptionCounters(BuffSpell(buffs[slot_id])) > 0 ? buffs[slot_id].counters : 0;
-		e.HitCount           = buffs[slot_id].hit_number;
-		e.MeleeRune          = buffs[slot_id].melee_rune;
-		e.MagicRune          = buffs[slot_id].magic_rune;
-		e.dot_rune           = buffs[slot_id].dot_rune;
-		e.caston_x           = buffs[slot_id].caston_x;
-		e.caston_y           = buffs[slot_id].caston_y;
-		e.caston_z           = buffs[slot_id].caston_z;
-		e.Persistent         = buffs[slot_id].persistent_buff ? 1 : 0;
-		e.ExtraDIChance      = buffs[slot_id].ExtraDIChance;
-		e.instrument_mod     = buffs[slot_id].instrument_mod;
-
-		v.emplace_back(e);
+	if (!query_result.Success()) {
+		TransactionRollbackStrict();
+		return false;
 	}
-
-	if (!v.empty()) {
-		MercBuffsRepository::InsertMany(*this, v);
-	}
-}
-
-void ZoneDatabase::LoadMercenaryBuffs(Merc* m)
-{
-	auto      buffs     = m->GetBuffs();
-	const int max_slots = m->GetMaxBuffSlots();
 
 	const auto& l = MercBuffsRepository::GetWhere(
 		*this,
-		fmt::format(
-			"`MercID` = {}",
-			m->GetMercenaryID()
-		)
+		fmt::format("MercId = {} ORDER BY MercBuffId ASC", m->GetMercenaryID())
 	);
 
-	if (l.empty()) {
-		return;
+	if (l.size() != query_result.RowCount() || l.size() > capacity) {
+		TransactionRollbackStrict();
+		return false;
+	}
+
+	for (const auto& e : l) {
+		if (!IsValidSpell(e.SpellId)) {
+			TransactionRollbackStrict();
+			return false;
+		}
+	}
+
+	auto del_result = QueryDatabase(fmt::format("DELETE FROM merc_buffs WHERE MercId = {}", m->GetMercenaryID()), false);
+
+	if (!del_result.Success()) {
+		TransactionRollbackStrict();
+		return false;
+	}
+
+	if (del_result.RowsAffected() != static_cast<uint32>(l.size())) {
+		TransactionRollbackStrict();
+		return false;
+	}
+
+	if (!TransactionCommitStrict().Success()) {
+		return false;
 	}
 
 	uint32 slot_id = 0;
 
 	for (const auto& e : l) {
-		if (slot_id == BUFF_COUNT) {
-			break;
-		}
-
 		buffs[slot_id].spellid         = e.SpellId;
-		buffs[slot_id].spell_version = 0; // reads the current record (content-registry.md 9.2)
+		buffs[slot_id].spell_version   = 0;
 		buffs[slot_id].casterlevel     = e.CasterLevel;
 		buffs[slot_id].ticsremaining   = e.TicsRemaining;
 		buffs[slot_id].initialduration = e.InitialDuration;
@@ -2535,15 +2633,11 @@ void ZoneDatabase::LoadMercenaryBuffs(Merc* m)
 		if (CalculateCorruptionCounters(BuffSpell(buffs[slot_id])) > 0) {
 			buffs[slot_id].counters = e.CorruptionCounters;
 		}
+
+		++slot_id;
 	}
 
-	MercBuffsRepository::DeleteWhere(
-		*this,
-		fmt::format(
-			"`MercID` = {}",
-			m->GetMercenaryID()
-		)
-	);
+	return true;
 }
 
 bool ZoneDatabase::DeleteMercenary(uint32 mercenary_id)
@@ -3621,10 +3715,10 @@ bool ZoneDatabase::LoadFactionData()
 		return false;
 	}
 
-	max_faction = Strings::ToUnsignedInt(fmr_row[0]);
-	faction_array = new Faction *[max_faction + 1];
-
-	memset(faction_array, 0, (sizeof(Faction*) * (max_faction + 1)));
+	// This cache belongs to the zone thread. Keep the previous complete
+	// generation until all three queries succeed, including on hot reload.
+	const auto last_id = Strings::ToUnsignedInt(fmr_row[0]);
+	std::vector<std::unique_ptr<Faction>> pending(static_cast<size_t>(last_id) + 1);
 
 	std::vector<std::string> faction_ids;
 
@@ -3639,22 +3733,22 @@ bool ZoneDatabase::LoadFactionData()
 	for (auto fr_row : faction_results) {
 
 		uint32 index = Strings::ToUnsignedInt(fr_row[0]);
-		if (index > max_faction) {
+		if (index > last_id) {
 			Log(Logs::General, Logs::Error, "Faction '%u' is out-of-bounds for faction array size!", index);
 			continue;
 		}
 
 		// this should never hit since `id` is keyed..but, it alleviates any risk of lost pointers
-		if (faction_array[index] != nullptr) {
+		if (pending[index] != nullptr) {
 			Log(Logs::General, Logs::Error, "Faction '%u' has already been assigned! (Duplicate Entry)", index);
 			continue;
 		}
 
-		faction_array[index] = new Faction;
-		strn0cpy(faction_array[index]->name, fr_row[1], 50);
-		faction_array[index]->base = Strings::ToInt(fr_row[2]);
-		faction_array[index]->min = MIN_PERSONAL_FACTION;
-		faction_array[index]->max = MAX_PERSONAL_FACTION;
+		pending[index] = std::make_unique<Faction>();
+		strn0cpy(pending[index]->name, fr_row[1] ? fr_row[1] : "", 50);
+		pending[index]->base = Strings::ToInt(fr_row[2]);
+		pending[index]->min = MIN_PERSONAL_FACTION;
+		pending[index]->max = MAX_PERSONAL_FACTION;
 
 		faction_ids.push_back(fr_row[0]);
 	}
@@ -3672,24 +3766,25 @@ bool ZoneDatabase::LoadFactionData()
 		for (auto br_row : base_results) {
 
 			uint32 index = Strings::ToUnsignedInt(br_row[0]);
-			if (index > max_faction) {
+			if (index > last_id) {
 				LogError("Faction [{}] is out-of-bounds for faction array size in Base adjustment!", index);
 				continue;
 			}
 
-			if (faction_array[index] == nullptr) {
+			if (pending[index] == nullptr) {
 				LogError("Faction [{}] does not exist for Base adjustment!", index);
 				continue;
 			}
 
-			faction_array[index]->min = Strings::ToInt(br_row[1]);
-			faction_array[index]->max = Strings::ToInt(br_row[2]);
+			pending[index]->min = Strings::ToInt(br_row[1]);
+			pending[index]->max = Strings::ToInt(br_row[2]);
 		}
 
 		LogInfo("Loaded [{}] faction base(s)", Strings::Commify(std::to_string(base_results.RowCount())));
 	}
 	else {
-		LogInfo("Unable to load Faction Base data...");
+		LogError("Unable to load Faction Base data");
+		return false;
 	}
 
 	// load race, class and deity modifiers
@@ -3701,25 +3796,38 @@ bool ZoneDatabase::LoadFactionData()
 		for (auto mr_row : modifier_results) {
 
 			uint32 index = Strings::ToUnsignedInt(mr_row[0]);
-			if (index > max_faction) {
+			if (index > last_id) {
 				Log(Logs::General, Logs::Error, "Faction '%u' is out-of-bounds for faction array size in Modifier adjustment!", index);
 				continue;
 			}
 
-			if (faction_array[index] == nullptr) {
+			if (pending[index] == nullptr) {
 				Log(Logs::General, Logs::Error, "Faction '%u' does not exist for Modifier adjustment!", index);
 				continue;
 			}
 
-			faction_array[index]->mods[mr_row[2]] = Strings::ToInt(mr_row[1]);
+			pending[index]->mods[mr_row[2]] = Strings::ToInt(mr_row[1]);
 		}
 
 		LogInfo("Loaded [{}] faction modifier(s)", Strings::Commify(std::to_string(modifier_results.RowCount())));
 	}
 	else {
 		LogError("Unable to load Faction Modifier data");
+		return false;
 	}
 
+	auto next = std::make_unique<Faction*[]>(pending.size());
+	for (size_t i = 0; i < pending.size(); ++i) {
+		next[i] = pending[i].release();
+	}
+	if (faction_array) {
+		for (size_t i = 0; i <= max_faction; ++i) {
+			delete faction_array[i];
+		}
+		delete[] faction_array;
+	}
+	faction_array = next.release();
+	max_faction = last_id;
 	return true;
 }
 

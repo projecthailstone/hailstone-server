@@ -202,6 +202,7 @@ void RegisterProcesses(http::Router& router, Services& s)
 
 	for (const std::string action : {"start", "stop", "restart"}) {
 		router.AddSession("POST", "processes/{name}/" + action, auth::kClusterManage, [&s, action](Request& req, Reply reply) {
+			if (!BeginManual(s, reply)) return;
 			const auto name_it = req.params.find("name");
 			const auto name    = name_it == req.params.end() ? std::string() : name_it->second;
 			json body = json::object();

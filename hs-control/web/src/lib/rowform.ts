@@ -1,3 +1,12 @@
+import { dbStringProblems } from './dbStrings';
+import { evolutionTable, stageProblems } from './evolving';
+import { auraProblems } from './auras';
+import { botSpellProblems } from './botSpells';
+import { recipeProblems } from './recipes';
+import { emoteProblems } from './emotes';
+import { npcSpellProblems } from './npcSpells';
+import { merchantProblems } from './merchants';
+import { lootProblems, lootTables } from './loot';
 // The Content pages' row form (management.md, "The GUI's Content pages"; slice M8): one generic form per table,
 // grouped by the descriptor, checked as you type (columns.ts), and turned into one change set row
 // (PUT changesets/{id}/rows with partial: an update sends only the columns it changed, so the server fills the rest
@@ -87,7 +96,17 @@ export function keyOf(t: TableDesc, values: RowValues): RowValues {
 
 /** Problems by column: the type checks, and an empty key. Empty when the form can be saved. */
 export function fieldProblems(t: TableDesc, values: RowValues, mode: Mode): Record<string, string> {
-	const out: Record<string, string> = {};
+	const out: Record<string, string> = t.name === 'auras' ? auraProblems(values)
+		: t.name === 'db_str' ? dbStringProblems(values)
+		: t.name === evolutionTable ? stageProblems(values)
+		: t.name === 'bot_spells_entries' ? botSpellProblems(values)
+		: t.name === 'npc_emotes' ? emoteProblems(values)
+		: t.name === 'npc_spells_entries' ? npcSpellProblems(values)
+		: t.name === 'merchantlist' ? merchantProblems(values)
+		: lootTables.includes(t.name) ? lootProblems(t.name, values)
+		: t.name === 'npc_spells' && Number(values.id) > 0 && Number(values.parent_list) === Number(values.id)
+			? { parent_list: 'A list cannot be its own parent.' }
+		: t.name === 'tradeskill_recipe' || t.name === 'tradeskill_recipe_entries' ? recipeProblems(t.name, values) : {};
 	for (const c of editableColumns(t)) {
 		const v = values[c.name];
 		if (t.key.includes(c.name)) {
@@ -160,6 +179,8 @@ export type RefLink = { table: string; key: RowValues } | { table: string; filte
  */
 export function refLink(ref: TableRef, value: string | null | undefined, tables: TableDesc[]): RefLink | null {
 	if (value === null || value === undefined || value === '') return null;
+	// A delimited list names several target rows; the scalar link cannot represent them safely.
+	if (ref.list_separator) return null;
 	if (ref.zero_is_none && value === '0') return null;
 	const target = tables.find((x) => x.name === ref.table);
 	if (target && target.key.length === 1 && target.key[0] === ref.target) return { table: ref.table, key: { [ref.target]: value } };
@@ -196,6 +217,11 @@ export function parseKeyParam(t: TableDesc | null, s: string | undefined): RowVa
 /** What a table's publish does in game, for the page's note. */
 export function liveText(t: TableDesc): string {
 	switch (t.live) {
+		case 'zone_boot':
+			return 'Zones load published evolution stages on their next boot.';
+		case 'on_demand':
+			if (t.name === 'auras') return 'Newly created auras use the published definition. Existing auras keep their loaded settings.';
+			return 'Zones read published recipes from the content database on the next lookup.';
 		case 'feed':
 			return 'Goes live through the content feed (clients and zones get the new data at once).';
 		case 'npc_types':

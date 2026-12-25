@@ -15,6 +15,7 @@
 	You should have received a copy of the GNU General Public License
 	along with this program. If not, see <http://www.gnu.org/licenses/>.
 */
+#include "common/hs_currency.h"
 #include "client.h"
 #include "common/net/relayed_stream.h"
 #include "zone/zone_thread_runner.h"
@@ -5136,11 +5137,22 @@ bool Client::ChangeMercName(std::string new_name)
 		return false;
 	}
 
+	if (new_name.size() > 63)
+		return false;
+
+	{
+		HS_UNIT(unit, "merc rename", CharacterID());
+		auto result = database.QueryDatabase(
+			fmt::format("UPDATE mercs SET Name='{}' WHERE MercID={} AND OwnerCharacterID={}",
+						database.Escape(new_name), merc->GetMercenaryID(), CharacterID()),
+			false);
+		if (!result.Success() || result.RowsAffected() != 1)
+			return false;
+	}
+
 	strn0cpy(GetMercInfo().merc_name, new_name.c_str(), sizeof(GetMercInfo().merc_name));
 	merc->TempName(new_name.c_str());
-	merc->Save();
 	SendMercPersonalInfo();
-
 	ClearMercNameChange();
 	return true;
 }
@@ -7646,41 +7658,30 @@ int Client::AddAlternateCurrencyValue(
 		return 0;
 	}
 
-	int new_value = 0;
-	int old_value = 0;
-	auto iter = alternate_currency.find(currency_id);
-	if (iter == alternate_currency.end()) {
-		new_value = amount;
-	} else {
-		old_value = (*iter).second;
-		new_value = (*iter).second + amount;
-	}
+	const uint32 old_value = GetAlternateCurrencyValue(currency_id);
+	const uint32 new_value = hs::currency::ApplyDelta(old_value, amount);
+	if (new_value == old_value) return static_cast<int>(old_value);
 
-	if (new_value < 0) {
-		new_value = 0;
-		alternate_currency[currency_id] = 0;
-		database.UpdateAltCurrencyValue(CharacterID(), currency_id, 0);
-	} else {
-		alternate_currency[currency_id] = new_value;
-		database.UpdateAltCurrencyValue(CharacterID(), currency_id, new_value);
-	}
-
+	alternate_currency[currency_id] = new_value;
+	const bool saved = database.UpdateAltCurrencyValue(CharacterID(), currency_id, new_value);
+	if (persistence_succeeded) *persistence_succeeded = saved;
 	SendAlternateCurrencyValue(currency_id);
-	SendTaskPointsDelta(currency_id, static_cast<int64>(std::max(new_value, 0)) - old_value);
+	const int64 delta = static_cast<int64>(new_value) - old_value;
+	SendTaskPointsDelta(currency_id, delta);
 
 	QuestEventID event_id = amount > 0 ? EVENT_ALT_CURRENCY_GAIN : EVENT_ALT_CURRENCY_LOSS;
 	if (parse->PlayerHasQuestSub(event_id)) {
 		const std::string &export_string = fmt::format(
 			"{} {} {}",
 			currency_id,
-			std::abs(amount),
+			std::abs(delta),
 			new_value
 		);
 
 		parse->EventPlayer(event_id, this, export_string, 0);
 	}
 
-	return new_value;
+	return static_cast<int>(new_value);
 }
 
 void Client::SendAlternateCurrencyValues()

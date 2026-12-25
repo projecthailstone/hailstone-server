@@ -20,6 +20,7 @@
 #include "common/database/content_reads.h"
 #include "common/eq_packet_structs.h"
 #include "common/hs_cluster.h"
+#include "common/hs_live_ops.h"
 #include "common/hs_content_invalidate.h"
 #include "common/hs_world_warm.h"
 #include "common/hs_zone_routing.h"
@@ -29,6 +30,7 @@
 #include "zone/zone_paused_queue.h"
 
 #include <deque>
+#include <utility>
 #include <vector>
 
 class ServerPacket;
@@ -176,10 +178,12 @@ private:
 	// accepted world.hello; only to a world whose hello said resume_metrics
 	void SendResumeMetrics();
 	bool     m_world_takes_resume_metrics = false; // the last accepted world.hello's resume_metrics
+	bool     m_world_takes_logs_reload_receipts = false; // the last accepted world.hello's Logs receipt capability
 	bool     m_resume_metrics_sent    = false; // sent since this connection's hello (or since the zone unloaded)
 	uint64_t m_resume_metrics_last_ms = 0;     // when (ClusterNowMs), for the heartbeat
 	uint64_t m_resume_metrics_changes = 0;     // Metrics::changes when it was
 	uint64_t m_resume_metrics_next_ms = 0;     // not before (ClusterNowMs)
+	int      m_resume_metrics_ruleset_id = -1; // force a report when this zone thread changes ruleset
 
 	hs::cluster::HandoverHold m_hold;                 // world.handover until the next accepted world.hello
 	bool                      m_bypass_hold   = false;
@@ -187,6 +191,7 @@ private:
 	bool                      m_world_refused = false; // this connection's world.hello was refused
 	uint32                    m_zone_server_id = 0;
 	std::optional<uint64_t>   m_hello_epoch;          // this connection's accepted world.hello
+	hs::live::RecentActions m_recent_player_actions; // dedupe by leader epoch and action serial
 	bool                      m_resync_sent   = false; // zone.resync sent for it
 	uint32                    m_owner_request = 0;     // the last zone.owner's request id (S5-14)
 	bool                      m_forwarding    = false; // HandleForwarded runs (S5-17: past the move's gate)

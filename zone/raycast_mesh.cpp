@@ -820,6 +820,25 @@ public:
 		KSM::MarkMemoryForKSM(mLeafTriangles.data(), mLeafTriangles.size() * sizeof(RmUint32));
 	}
 
+	RmUint32 triangleCount(void) const override { return mTcount; }
+
+	bool copyTriangleChunk(RmUint32 first, RmUint32 count, std::vector<RmReal> &vertices) const override
+	{
+		vertices.clear();
+		if (first > mTcount || count > mTcount - first) return false;
+		vertices.reserve(static_cast<size_t>(count) * 9);
+		for (RmUint32 triangle = first; triangle < first + count; ++triangle) {
+			for (RmUint32 corner = 0; corner < 3; ++corner) {
+				const RmUint32 index = mIndices[static_cast<size_t>(triangle) * 3 + corner];
+				if (index >= mVcount) { vertices.clear(); return false; }
+				vertices.push_back(mVertices[index * 3]);
+				vertices.push_back(mVertices[index * 3 + 1]);
+				vertices.push_back(mVertices[index * 3 + 2]);
+			}
+		}
+		return true;
+	}
+
 	~MyRaycastMesh(void)
 	{
 		if (mNodes) { free(mNodes); }

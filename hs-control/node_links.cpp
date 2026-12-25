@@ -23,6 +23,7 @@
 #include "common/eqemu_logsys.h"
 #include "common/event/timer.h"
 #include "common/hs_node_protocol.h"
+#include "common/hs_node_system.h"
 #include "common/net/servertalk_server.h"
 #include "common/servertalk.h"
 
@@ -76,6 +77,13 @@ void ControlListener::OnIdentity(const std::string& identity, ConnFn connected, 
 	m_server->OnConnectionRemoved(identity, std::move(removed));
 }
 
+void ControlListener::RemoveIdentity(const std::string& identity)
+{
+	if (m_server) {
+		m_server->RemoveConnectionHandlers(identity);
+	}
+}
+
 // --- NodeLinks ---
 
 struct NodeLinks::Link {
@@ -98,6 +106,7 @@ NodeLinks::NodeLinks(ControlListener& listener, uint64_t request_timeout_ms)
 NodeLinks::~NodeLinks()
 {
 	m_timer.reset();
+	m_listener.RemoveIdentity(nproto::kIdentity);
 }
 
 void NodeLinks::Connected(std::shared_ptr<EQ::Net::ServertalkServerConnection> c)
@@ -143,8 +152,52 @@ void NodeLinks::Tick()
 	}
 }
 
+static json SystemSummary(const json& report, bool metrics = false)
+{
+	const auto it = report.find("system");
+	if (it == report.end() || !it->is_object() || !it->contains("os") || it->at("os") != "Linux") return nullptr;
+	const auto text = [&](const char* key) -> std::string_view {
+		const auto field = it->find(key);
+		if (field == it->end() || !field->is_string()) return {};
+		return field->get_ref<const std::string&>();
+	};
+	const auto number = [&](const char* key, int64_t maximum) -> int64_t {
+		const auto field = it->find(key);
+		if (field == it->end() || !field->is_number_integer()) return -1;
+		const auto n = field->get<int64_t>();
+		return n >= 0 && n <= maximum ? n : -1;
+	};
+	auto system = hs::node::LinuxSystem(text("kernel"), text("arch"), number("uptime_s", 1LL << 40),
+	                                    number("cpu_count", 1 << 20), text("platform"), text("platform_version"),
+	                                    number("process_count", 1 << 20));
+	if (!metrics) return system;
+
+	// These are optional samples, never carried forward from a previous report.
+	const auto percent = [](const json& value) {
+		if (!value.is_number()) return false;
+		const double n = value.get<double>();
+		return n >= 0 && n <= 100;
+	};
+	for (const auto* key : {"cpu_pct", "memory_pct"}) {
+		const auto field = it->find(key);
+		if (field != it->end() && percent(*field)) system[key] = *field;
+	}
+	for (const auto* key : {"disk_read_bps", "disk_write_bps", "net_rx_bps", "net_tx_bps"}) {
+		const auto rate = number(key, (1LL << 53) - 1);
+		if (rate >= 0) system[key] = rate;
+	}
+	const auto cores = it->find("cpu_cores");
+	if (cores != it->end() && cores->is_array() && !cores->empty() && cores->size() <= 1024) {
+		auto& samples = system["cpu_cores"] = json::array();
+		for (const auto& core : *cores) samples.push_back(percent(core) ? core : json(nullptr));
+	}
+	return system;
+}
+
 void NodeLinks::ApplyHello(Node& node, const json& hello, int64_t now)
 {
+	node.system        = SystemSummary(hello);
+	node.metrics_at    = 0;
 	node.machine       = hello.value("machine", std::string());
 	node.build         = hello.value("build", std::string());
 	node.node_protocol = hello.contains("node_protocol") && hello["node_protocol"].is_number_integer() ? hello["node_protocol"].get<int>() : 0;
@@ -154,6 +207,40 @@ void NodeLinks::ApplyHello(Node& node, const json& hello, int64_t now)
 	node.processes     = hello.contains("processes") && hello["processes"].is_array() ? hello["processes"] : json::array();
 	node.connected     = true;
 	node.since         = now;
+}
+
+// Keep configuration and exit history. A proc.started event's "at" is the
+// time of emission, not the started_at run identity used by restart commands.
+static void ClearProcessSample(json& p)
+{
+	p["memory"]     = nullptr;
+	p["started_at"] = nullptr;
+	p["uptime_s"]   = 0;
+	p["ready"]      = false;
+	p["host_ready"] = false;
+	p["detail"]     = "";
+	if (p.contains("watchdog") && p["watchdog"] == "armed") {
+		p["watchdog"] = "waiting";
+	}
+}
+
+void NodeLinks::ApplyStarted(Node& node, const json& started)
+{
+	const auto name = started.value("name", std::string());
+	for (auto& p : node.processes) {
+		if (p.is_object() && !name.empty() && p.value("name", std::string()) == name) {
+			ClearProcessSample(p);
+			p["pid"]   = started.value("pid", 0);
+			p["state"] = "running";
+			if (started.contains("ports")) {
+				p["ports"] = started["ports"];
+			}
+			if (started.contains("restarts")) {
+				p["restarts"] = started["restarts"];
+			}
+			return;
+		}
+	}
 }
 
 void NodeLinks::ApplyExit(Node& node, const json& exit_event)
@@ -173,11 +260,10 @@ void NodeLinks::ApplyExit(Node& node, const json& exit_event)
 	const auto name = exit.value("name", std::string());
 	for (auto& p : node.processes) {
 		if (p.is_object() && p.value("name", std::string()) == name) {
+			ClearProcessSample(p);
 			p["state"]     = exit.value("state", std::string("stopped"));
 			p["pid"]       = 0;
 			p["last_exit"] = exit;
-			p["ready"]     = false;
-			p["memory"]    = nullptr;
 			if (p["state"] != "backoff") {
 				p["ports"] = nullptr; // hs-node gave the block back (a backoff keeps it for the next attempt)
 			}
@@ -203,6 +289,7 @@ void NodeLinks::ApplyMetrics(Node& node, const json& metrics, int64_t now)
 	if (metrics.contains("releases") && metrics["releases"].is_array()) {
 		node.releases = metrics["releases"]; // a release staged after the hello (H5-8's roll looks for it here)
 	}
+	node.system = SystemSummary(metrics, true);
 	node.metrics_at = now;
 }
 
@@ -224,6 +311,7 @@ json NodeLinks::NodeJson(const Node& n)
 		{"pid", n.pid},
 		{"releases", n.releases},
 		{"port_pool", n.port_pool},
+		{"system", n.system},
 		{"processes", n.processes},
 		{"exits", json(std::vector<json>(n.exits.begin(), n.exits.end()))},
 		{"metrics_at", n.metrics_at ? json(n.metrics_at) : json(nullptr)},
@@ -292,15 +380,18 @@ std::string NodeLinks::Refusal(const std::string& node) const
 
 void NodeLinks::Request(const std::string& node, const std::string& op, json fields, Done done, uint64_t timeout_ms)
 {
-	auto fail = [&](std::string why) {
+	auto fail = [&](std::string why, bool incompatible_protocol = false) {
 		Result r;
 		r.error = std::move(why);
+		r.incompatible_protocol = incompatible_protocol;
 		if (done) {
 			done(std::move(r));
 		}
 	};
 	if (auto why = Refusal(node); !why.empty()) {
-		fail(why);
+		const auto it = m_nodes.find(node);
+		const bool incompatible = it != m_nodes.end() && it->second.connected && !Compatible(it->second);
+		fail(why, incompatible);
 		return;
 	}
 	const auto& n    = m_nodes.at(node);
@@ -316,15 +407,22 @@ void NodeLinks::Request(const std::string& node, const std::string& op, json fie
 	fields["op"] = op;
 	proto::Envelope e;
 	e.json       = proto::Dump(fields);
-	const auto id = link->second->pending.Add(SteadyMs(), timeout_ms ? timeout_ms : m_timeout_ms, std::move(done));
+	auto sent = std::make_shared<bool>(false);
+	const auto id = link->second->pending.Add(SteadyMs(), timeout_ms ? timeout_ms : m_timeout_ms,
+		[done = std::move(done), sent](proto::PendingRequests::Result result) mutable {
+			result.request_sent = *sent;
+			if (done) done(std::move(result));
+		});
 	e.request_id  = id;
 	std::string bytes, error;
 	if (!proto::Encode(e, bytes, &error)) {
-		link->second->pending.Resolve(id, proto::Status::Failed, json{{"op", op}, {"message", error}});
+		link->second->pending.Forget(id);
+		fail(fmt::format("could not encode request: {}", error));
 		return;
 	}
 	EQ::Net::DynamicPacket p;
 	p.PutData(0, bytes.data(), bytes.size());
+	*sent = true;
 	conn->Send(ServerOP_HsControlRequest, p);
 }
 
@@ -424,14 +522,7 @@ void NodeLinks::OnMessage(const std::string& uuid, uint16_t opcode, EQ::Net::Pac
 		ApplyMetrics(n, body, UnixNow());
 	}
 	else if (op == nproto::op::kStarted) {
-		// H5-6: a start (hs_process_events); the table itself comes with the next metrics
-		for (auto& p : n.processes) {
-			if (p.is_object() && p.value("name", std::string()) == body.value("name", std::string())) {
-				p["pid"]   = body.value("pid", 0);
-				p["state"] = "running";
-				break;
-			}
-		}
+		ApplyStarted(n, body);
 		if (m_on_event) {
 			m_on_event(body);
 		}

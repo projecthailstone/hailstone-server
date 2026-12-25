@@ -62,6 +62,7 @@ public:
 	            std::string& error);
 	// A peer of `identity` connected (after the shared-key handshake), or went.
 	void OnIdentity(const std::string& identity, ConnFn connected, ConnFn removed);
+	void RemoveIdentity(const std::string& identity);
 
 	bool               Listening() const { return m_listening; }
 	const std::string& Address() const { return m_address; }
@@ -103,7 +104,7 @@ public:
 
 	void OnEvent(EventFn fn) { m_on_event = std::move(fn); }
 
-	// Pure parts the unit tests drive: a hello, an exit or metrics merged into a node's record.
+	// Pure parts the unit tests drive: snapshots and process transitions merged into a node's record.
 	struct Node {
 		std::string               id;
 		std::string               machine;
@@ -113,6 +114,7 @@ public:
 		bool                      connected     = false;
 		int64_t                   since         = 0;
 		nlohmann::json            releases      = nlohmann::json::array();
+		nlohmann::json            system        = nullptr;
 		nlohmann::json            port_pool     = nlohmann::json::object();
 		nlohmann::json            processes     = nlohmann::json::array();
 		std::deque<nlohmann::json> exits;
@@ -120,6 +122,7 @@ public:
 		std::string               conn_uuid;
 	};
 	static void           ApplyHello(Node& node, const nlohmann::json& hello, int64_t now);
+	static void           ApplyStarted(Node& node, const nlohmann::json& started);
 	static void           ApplyExit(Node& node, const nlohmann::json& exit);
 	static void           ApplyMetrics(Node& node, const nlohmann::json& metrics, int64_t now);
 	static bool           Compatible(const Node& node);

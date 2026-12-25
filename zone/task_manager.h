@@ -36,9 +36,8 @@ class TaskManager {
 
 public:
 	int GetActivityCount(int task_id);
-	bool LoadTasks(int single_task = 0);
-	bool LoadTaskSets();
-	bool LoadTaskRewardSets();
+	bool LoadTasks();
+	bool ReloadTasks();
 	bool LoadClientState(Client *client, ClientTaskState *cts);
 	bool SaveClientState(Client *client, ClientTaskState *cts);
 	void SendTaskSelector(Client* client, Mob* mob, const std::vector<int>& tasks);
@@ -102,6 +101,9 @@ public:
 	}
 
 private:
+	bool ReadDefinitions(bool reloading);
+	bool LoadTaskSets();
+	bool LoadTaskRewardSets();
 	std::vector<int>                              m_task_sets[MAXTASKSETS];
 	std::unordered_map<uint32_t, TaskInformation> m_task_data;
 	std::unordered_map<uint32_t, RewardSelectionSet> m_task_reward_sets;

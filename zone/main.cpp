@@ -60,6 +60,7 @@
 #include "zone/zone_takeover_host.h"
 #include "zone/zone_state_link.h"
 #include "zone/zone_leases.h"
+#include "zone/live_positions.h"
 #include "zone/hailstone_zone_links.h"
 #include "zone/lua_parser.h"
 #include "zone/masterentity.h"
@@ -84,6 +85,7 @@
 #include "zone/zone_db.h"
 #include "zone/zone_thread_runner.h"
 #include "zone/zone_host.h"
+#include "zone/host_log_level.h"
 #include "zone/zone_host_cluster.h"
 #include "zone/host_world_link.h"
 #include "common/hs_build_id.h"
@@ -366,8 +368,7 @@ bool SetHostLogLevel(const std::string &category, int level, std::string &why)
 		return false;
 	}
 	auto &settings               = EQEmuLogSys::Instance()->log_settings[id];
-	settings.log_to_console      = static_cast<uint8>(level);
-	settings.is_category_enabled = level > 0 ? 1 : 0;
+	hs::zonehost::SetConsoleLevel(settings, static_cast<uint8>(level));
 	LogInfo("[host] Log category [{}] console level [{}] (host.log_level)", Logs::LogCategoryName[id], level);
 	return true;
 }
@@ -550,6 +551,27 @@ int RunHost(
 			LogWarning("[host] Drain warning not sent to zone [{}]: its inbox refused it", spec.Text());
 		}
 	});
+	ops.SetLivePositions([](bool include_combat, bool include_health, std::optional<uint32_t> since) {
+		return hs::live_positions::Capture(include_combat, include_health, since);
+	});
+	ops.SetLiveMapGeometry([](uint32_t first_triangle, uint32_t triangle_count) {
+		return hs::live_positions::CaptureMapGeometry(first_triangle, triangle_count);
+	});
+	ops.SetLiveMapPick([](const glm::vec3 &from, const glm::vec3 &to) {
+		return hs::live_positions::PickMapPoint(from, to);
+	});
+	ops.SetLiveInspect([](uint32_t id, uint8_t kind, uint32_t token, const std::string &name) {
+		return hs::live_positions::Inspect(id, kind, token, name);
+	});
+	ops.SetLiveAction([](uint32_t id, uint8_t kind, uint32_t token, const std::string &name, const std::string &action, const glm::vec3 &position) {
+		return hs::live_positions::Act(id, kind, token, name, action, position);
+	});
+	ops.SetLiveLootEdit([](uint32_t id, uint8_t kind, uint32_t token, const std::string &name, const std::string &edit_json) {
+		return hs::live_positions::EditLoot(id, kind, token, name, edit_json);
+	});
+	ops.SetZoneOccupied([]() { return !entity_list.GetClientList().empty(); });
+	ops.SetZoneRetentionKeep([](uint32_t duration_ms) { return zone && zone->KeepActiveForControl(duration_ms); });
+	ops.SetZoneRetentionRemaining([]() { return zone ? zone->ControlRetentionRemainingMs() : 0; });
 	ops.SetShutdown([&driver](hs::zone_thread::StopKind kind) {
 		if (kind == hs::zone_thread::StopKind::Shutdown) {
 			CatchSignal(SIGTERM); // the signal's path: every zone saves and ends, held zones settle as for a signal
@@ -1311,8 +1333,9 @@ int ZoneThreadMain(const ZoneStart &start)
 	npc_scale_manager = new NpcScaleManager;
 	npc_scale_manager->LoadScaleData();
 
-	if (RuleB(TaskSystem, EnableTaskSystem)) {
-		TaskManager::Instance()->LoadTasks();
+	if (RuleB(TaskSystem, EnableTaskSystem) && !TaskManager::Instance()->LoadTasks()) {
+		LogError("Task definitions failed to load; refusing to start the zone");
+		return failed_start();
 	}
 
 	if (!AchievementManager::Instance().Load()) {

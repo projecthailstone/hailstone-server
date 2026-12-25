@@ -54,6 +54,12 @@ void EQ::Net::ServertalkServer::OnConnectionRemoved(const std::string &type, std
 	m_on_disc.emplace(std::make_pair(type, cb));
 }
 
+void EQ::Net::ServertalkServer::RemoveConnectionHandlers(const std::string& type)
+{
+	m_on_ident.erase(type);
+	m_on_disc.erase(type);
+}
+
 void EQ::Net::ServertalkServer::ConnectionDisconnected(ServertalkServerConnection *conn)
 {
 	// a connection waiting for its peer's hello has an identifier but is not identified yet (D5-2a)

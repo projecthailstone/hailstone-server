@@ -656,7 +656,9 @@ void Clientlist::Process()
 				OpcodeManager::EmuToName(app->GetOpcode()),
 				o->EmuToEQ(app->GetOpcode()) == 0 ? app->GetProtocolOpcode() : o->EmuToEQ(app->GetOpcode()),
 				app->Size(),
-				(EQEmuLogSys::Instance()->IsLogEnabled(Logs::Detail, Logs::PacketClientServer) ? DumpPacketToString(app) : "")
+				// Login carries the mail key. Mail commands can include channel passwords.
+				(opcode != OP_MailLogin && opcode != OP_Mail &&
+				 EQEmuLogSys::Instance()->IsLogEnabled(Logs::Detail, Logs::PacketClientServer) ? DumpPacketToString(app) : "")
 			);
 
 			switch (opcode) {
@@ -692,8 +694,7 @@ void Clientlist::Process()
 					CharacterName = MailBoxString.substr(LastPeriod + 1);
 				}
 
-				LogInfo("Received login for user [{}] with key [{}]",
-					MailBox, Key);
+				LogInfo("Received login for user [{}]", MailBox);
 
 				if (!database.VerifyMailKey(CharacterName, (*it)->ClientStream->GetRemoteIP(), Key)) {
 					LogError("Chat Key for [{}] does not match, closing connection.", MailBox);
@@ -916,7 +917,7 @@ void Clientlist::ProcessOPMailCommand(Client *c, std::string command_string, boo
 
 	default:
 		c->SendHelp();
-		LogInfo("Unhandled OP_Mail command: [{}]", command_string.c_str());
+		LogInfo("Unhandled OP_Mail command");
 	}
 }
 
@@ -1050,7 +1051,7 @@ void Client::JoinChannels(std::string& channel_name_list, bool command_directed)
 		}
 	}
 
-	LogInfo("Client: [{}] joining channels [{}]", GetName().c_str(), channel_name_list.c_str());
+	LogInfo("Client: [{}] joining channels", GetName().c_str());
 
 	auto number_of_channels = ChannelCount();
 
@@ -1148,7 +1149,7 @@ void Client::JoinChannels(std::string& channel_name_list, bool command_directed)
 }
 
 void Client::LeaveChannels(std::string& channel_name_list, bool command_directed) {
-	LogInfo("Client: [{}] leaving channels [{}]", GetName().c_str(), channel_name_list.c_str());
+	LogInfo("Client: [{}] leaving channels", GetName().c_str());
 
 	auto current_pos = 0;
 
@@ -1675,7 +1676,7 @@ void Client::SetChannelPassword(std::string ChannelPassword) {
 	else
 		Message = "Password change on channel " + ChannelName;
 
-	LogInfo("Set password of channel [[{}]] to [[{}]] by [{}]", ChannelName.c_str(), Password.c_str(), GetName().c_str());
+	LogInfo("Set password of channel [[{}]] by [{}]", ChannelName.c_str(), GetName().c_str());
 
 	ChatChannel *RequiredChannel = ChannelList->FindChannel(ChannelName);
 

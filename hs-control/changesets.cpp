@@ -15,23 +15,28 @@
 	You should have received a copy of the GNU General Public License
 	along with this program. If not, see <http://www.gnu.org/licenses/>.
 */
+#include "hs-control/aura_sql.h"
 #include "hs-control/changesets.h"
 #include "hs-control/quests/test_runner.h"
 
 #include "common/content_aa.h"
 #include "common/content_apply.h"
 #include "common/content_audit.h"
+#include "common/content_feed.h"
 #include "common/database.h"
 #include "common/database/script_store.h"
 #include "common/eqemu_logsys.h"
 #include "common/hailstone/client_policy_changes.h"
 #include "common/hailstone/client_policy_store.h"
 #include "common/hs_audit.h"
+#include "hs-control/maintenance.h"
 #include "common/quest_data_domain.h"
 
 #include "fmt/format.h"
+#include "fmt/ranges.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <map>
 #include <set>
 
@@ -295,6 +300,128 @@ Current ReadCurrent(Database& db, const cc::TableInfo& t, const cc::RowValues& k
 	return c;
 }
 
+// Existing standings must never silently attach to a reused ID. A content
+// editor gets neither character identities nor counts. Avoid taking a lock
+// across the Player table, whose primary key starts with character ID.
+bool FactionIdFree(Database& player, const cc::RowValues& key)
+{
+	const auto id = key.find("id");
+	if (id == key.end() || !id->second || *id->second == "0") return false;
+	auto result = player.QueryDatabase("SELECT 1 FROM faction_values WHERE faction_id=" + Q(player, *id->second) +
+	                                   " LIMIT 1", false);
+	return result.Success() && !result.RowCount();
+}
+
+struct TaskEditPlan {
+	std::set<std::string> touched, protected_ids;
+	bool needs_drain = false;
+};
+
+std::string PlanTaskChanges(const std::vector<RowChange>& rows, TaskEditPlan& plan)
+{
+	auto& [touched, protected_ids, needs_drain] = plan;
+	std::set<std::string> new_ids;
+	for (const auto& c : rows) {
+		const bool task = c.table == "tasks";
+		if (!task && c.table != "task_activities") continue;
+		cc::RowValues key, before, after;
+		if (!cc::ParseCanonical(c.key, key) || (c.base_row && !cc::ParseCanonical(*c.base_row, before)) ||
+		    (c.new_row && !cc::ParseCanonical(*c.new_row, after))) return "Unreadable task change.";
+		const auto id = key[task ? "id" : "taskid"];
+		if (!id || id->empty() || id->find_first_not_of("0123456789") != std::string::npos)
+			return "Invalid task ID.";
+		if (task && (before["reward_method"] == "3" || after["reward_method"] == "3"))
+			return "Selectable rewards require their associated reward sets.";
+		touched.insert(*id);
+		if (task && c.op == Op::Insert) new_ids.insert(*id);
+		if (task) {
+			for (const auto* field : {"title", "description", "reward_text"}) {
+				before.erase(field);
+				after.erase(field);
+			}
+		} else {
+			for (const auto* field : {"target_name", "item_list", "description_override", "list_group"}) {
+				before.erase(field);
+				after.erase(field);
+			}
+		}
+		if (c.op != Op::Update || before != after) protected_ids.insert(*id);
+	}
+	needs_drain = std::any_of(protected_ids.begin(), protected_ids.end(), [&](const auto& id) {
+		return !new_ids.contains(id);
+	});
+	return {};
+}
+
+// Check the projected graph, including all activity moves, inside the
+// content transaction. Activity IDs index both the journal and saved counters.
+std::string CheckTaskChanges(Database& content, Database& player, const TaskEditPlan& plan)
+{
+	const auto& touched = plan.touched;
+	const auto& protected_ids = plan.protected_ids;
+	for (const auto& id : touched) {
+		auto task = content.QueryDatabase("SELECT enabled,lock_activity_id,reward_method FROM tasks WHERE id=" + id, false);
+		if (!task.Success()) return "Cannot check the task definition.";
+		if (!task.RowCount()) continue; // OrphansOf verifies the remaining links.
+		if (!task.begin()[0] || !task.begin()[2]) return "Incomplete task definition.";
+		if (std::atoi(task.begin()[2]) == 3) return "Selectable rewards require their associated reward sets.";
+		const bool enabled = std::atoi(task.begin()[0]) != 0;
+		const int lock = task.begin()[1] ? std::atoi(task.begin()[1]) : -1;
+		auto activities = content.QueryDatabase("SELECT activityid,req_activity_id,optional FROM task_activities WHERE taskid=" +
+		                                        id + " ORDER BY activityid LIMIT 21", false);
+		if (!activities.Success()) return "Cannot check task activities.";
+		const auto count = static_cast<int>(activities.RowCount());
+		if (count > 20 || lock < -1 || lock >= count) return "Invalid task lock or activity count.";
+		std::vector<int> requires_id;
+		bool required = false;
+		for (auto a = activities.begin(); a != activities.end(); ++a) {
+			if (!a[0] || !a[1] || !a[2] || std::atoi(a[0]) != static_cast<int>(requires_id.size()))
+				return "Number task activities consecutively from zero.";
+			const auto prerequisite = std::atoi(a[1]);
+			if (prerequisite < -1 || prerequisite >= count) return "Unknown task prerequisite.";
+			requires_id.push_back(prerequisite);
+			if (!std::atoi(a[2])) required = true;
+		}
+		if (enabled && !required) return "An enabled task needs a required activity.";
+		for (int i = 0; i < count; ++i) {
+			int cursor = i;
+			for (int n = 0; cursor != -1; ++n) {
+				if (n >= count) return "Task prerequisites form a cycle.";
+				cursor = requires_id[cursor];
+			}
+		}
+	}
+	if (!protected_ids.empty()) {
+		// Read only existence on the worker's Player connection, in one
+		// statement. Do not send character identifiers or counts to editors.
+		const auto ids = fmt::format("({})", fmt::join(protected_ids, ","));
+		std::string sql = "SELECT 0";
+		for (const auto* name : {"character_tasks", "character_activities", "character_enabledtasks", "completed_tasks",
+		                         "character_task_timers", "character_task_reward_instances", "character_task_reward_selections",
+		                         "shared_tasks", "completed_shared_tasks", "shroud_task_templates"}) {
+			const std::string_view table = name;
+			const bool legacy = table == "character_tasks" || table == "character_activities" ||
+			                    table == "character_enabledtasks" || table == "completed_tasks";
+			sql += fmt::format(" OR EXISTS(SELECT 1 FROM {} WHERE {} IN {})", name, legacy ? "taskid" : "task_id", ids);
+		}
+		auto used = player.QueryDatabase(sql, false);
+		if (!used.Success() || !used.RowCount() || !used.begin()[0] || std::string_view(used.begin()[0]) != "0")
+			return "Cannot verify that these task IDs are free of saved progress, rewards, timers and mission links.";
+	}
+	return {};
+}
+
+// Global loot is loaded outside the change-set descriptors. Deleting its
+// target would leave a dangling reference that CheckReferences cannot see.
+bool GlobalLootFree(Database& db, const cc::RowValues& key, bool lock)
+{
+	const auto id = key.find("id");
+	if (id == key.end() || !id->second) return false;
+	auto result = db.QueryDatabase("SELECT 1 FROM global_loot WHERE loottable_id=" + Q(db,*id->second) +
+	                               (lock ? " LIMIT 1 FOR UPDATE" : " LIMIT 1"),false);
+	return result.Success() && !result.RowCount();
+}
+
 // The checks of a change set's script rows (limits, syntax, headers against what is stored).
 std::vector<quests::Problem> CheckScripts(Database& db, const std::vector<RowChange>& rows, std::string& error, bool& ok)
 {
@@ -426,6 +553,43 @@ struct LockGuard {
 };
 
 } // namespace
+
+// An undo inserts the original entry, so even a reference that was
+// already missing would block restoration. Headers can stand alone.
+bool LootRestorable(Database& db, const cc::TableInfo& table, const cc::RowValues& row, bool lock)
+{
+	if (!cc::CheckRow(table,row).empty()) return false;
+	if (table.name == "loottable" || table.name == "lootdrop") return true;
+	if (table.name == "global_loot") {
+		// Reverting a global-loot entry restores its required table reference; lock that parent at publish time.
+		const auto loottable = row.find("loottable_id");
+		if (loottable == row.end() || !loottable->second) return false;
+		auto found = db.QueryDatabase(fmt::format(
+			"SELECT 1 FROM loottable WHERE id={}{}", Q(db, *loottable->second), lock ? " FOR UPDATE" : ""), false);
+		return found.Success() && found.RowCount() == 1;
+	}
+	const bool item = table.name == "lootdrop_entries";
+	if (!item && table.name != "loottable_entries") return false;
+	const auto drop = row.find("lootdrop_id");
+	const auto other = row.find(item ? "item_id" : "loottable_id");
+	if (drop == row.end() || !drop->second || other == row.end() || !other->second) return false;
+	auto found = db.QueryDatabase(fmt::format(
+		"SELECT 1 FROM lootdrop d CROSS JOIN {} r WHERE d.id={} AND r.id={}{}",
+		item ? "items" : "loottable", Q(db,*drop->second), Q(db,*other->second), lock ? " FOR UPDATE" : ""),false);
+	return found.Success() && found.RowCount() == 1;
+}
+
+// Restoring a deleted or replaced merchant slot must pass both the
+// descriptor checks and the item reference check. Lock that item again
+// during publication, since the draft may have been open for some time.
+bool MerchantRestorable(Database& db, const cc::TableInfo& table, const cc::RowValues& row, bool lock)
+{
+	const auto item = row.find("item");
+	if (item == row.end() || !item->second || !cc::CheckRow(table, row).empty()) return false;
+	auto found = db.QueryDatabase("SELECT 1 FROM items WHERE id=" + Q(db, *item->second) +
+	                              (lock ? " FOR UPDATE" : ""), false);
+	return found.Success() && found.RowCount() == 1;
+}
 
 Answer Answer::Error(int status, std::string code, std::string message, json details)
 {
@@ -595,7 +759,7 @@ Answer Show(Database& db, uint64_t id)
 	return a;
 }
 
-Answer PutRow(Database& db, uint64_t id, const Actor& a, const PutRequest& req)
+Answer PutRow(Database& db, uint64_t id, const Actor& a, const PutRequest& req, Database* player)
 {
 	const auto* t = cc::FindTable(req.table);
 	if (!t) {
@@ -714,6 +878,18 @@ Answer PutRow(Database& db, uint64_t id, const Actor& a, const PutRequest& req)
 	if (op != Op::Insert && !cur.row) {
 		return fail(Answer::Error(409, "conflict", fmt::format("{} {} does not exist", t->name, key_json)));
 	}
+	if (t->name == "faction_list" && op != Op::Update && !FactionIdFree(player ? *player : db, key))
+		return fail(Answer::Error(422, "invalid", "This faction ID cannot be safely allocated or retired."));
+	if (t->section == "factions" && cur.row && !cc::CheckRow(*t, *cur.row).empty())
+		return fail(Answer::Error(422, "invalid", "This legacy faction row cannot be safely restored."));
+	if (t->section == "loot" && cur.row && !LootRestorable(db,*t,*cur.row,false))
+		return fail(Answer::Error(422, "invalid", "This loot row cannot be safely restored."));
+	if (t->name == "loottable" && op == Op::Delete && !GlobalLootFree(db,key,false))
+		return fail(Answer::Error(422, "invalid", "Cannot verify that this table is unused by global loot."));
+	// A revert would have to reinsert this before-image. Keep legacy rows
+	// that cannot pass the merchant checks visible but read-only, even for deletes.
+	if (t->name == "merchantlist" && cur.row && !MerchantRestorable(db, *t, *cur.row, false))
+		return fail(Answer::Error(422, "invalid", "This legacy merchant slot cannot be safely restored."));
 	if (op != Op::Delete && !t->zone_column.empty()) {
 		// delivery names repop zones by short name (protocol::ValidShortName)
 		const auto& given = req.partial ? req.row : row;
@@ -784,6 +960,24 @@ Answer PutRow(Database& db, uint64_t id, const Actor& a, const PutRequest& req)
 	}
 	// the descriptor's own checks' warnings (hs_client_policy: a key Hailstone does not know is kept, and said)
 	json row_warnings = json::array();
+	if (op == Op::Insert && (t->name == "loottable" || t->name == "lootdrop")) {
+		// An explicit ID can repair dangling references. It can also attach
+		// unexpected loot to NPCs and prevent a later standalone deletion.
+		const auto target = Q(db,*key.at("id"));
+		const auto sql = t->name == "loottable" ?
+			"SELECT EXISTS(SELECT 1 FROM npc_types WHERE loottable_id=" + target +
+			") OR EXISTS(SELECT 1 FROM loottable_entries WHERE loottable_id=" + target +
+			") OR EXISTS(SELECT 1 FROM global_loot WHERE loottable_id=" + target + ")" :
+			"SELECT EXISTS(SELECT 1 FROM loottable_entries WHERE lootdrop_id=" + target +
+			") OR EXISTS(SELECT 1 FROM lootdrop_entries WHERE lootdrop_id=" + target + ")";
+		auto linked = db.QueryDatabase(sql,false);
+		if (!linked.Success() || !linked.RowCount() || !linked.begin()[0])
+			return fail(Answer::Error(503,"db_error","Cannot verify existing loot references."));
+		if (*linked.begin()[0] == '1') {
+			row_warnings.push_back({{"path",""},{"line",0},{"kind","reference"},{"error",false},
+				{"message","Existing rows reference this ID. Creating it reconnects them and may prevent a later revert."}});
+		}
+	}
 	if (op != Op::Delete && !t->document && t->check_row) {
 		std::vector<std::string> errors, warnings;
 		t->check_row(row, errors, warnings);
@@ -915,7 +1109,7 @@ Answer DeleteRow(Database& db, uint64_t id, const Actor& a, const std::string& t
 	return ans;
 }
 
-Answer Transition(Database& db, uint64_t id, const Actor& a, Action action, const std::string& note)
+Answer Transition(Database& db, uint64_t id, const Actor& a, Action action, const std::string& note, Database* player)
 {
 	if (action != Action::Submit && action != Action::Approve && action != Action::Reject && action != Action::Abandon) {
 		return Answer::Error(400, "invalid", "not a state change");
@@ -944,7 +1138,7 @@ Answer Transition(Database& db, uint64_t id, const Actor& a, Action action, cons
 		}
 		PublishOptions o;
 		o.validate_only = true;
-		auto v          = Publish(db, id, a, o);
+		auto v          = Publish(db, id, a, o, player);
 		if (!v.ok()) {
 			v.message = "not approved: " + v.message;
 			return v;
@@ -1067,7 +1261,7 @@ Answer Revert(Database& db, uint64_t id, const Actor& a)
 	return Show(db, rid);
 }
 
-Answer Publish(Database& db, uint64_t id, const Actor& a, const PublishOptions& o)
+Answer Publish(Database& db, uint64_t id, const Actor& a, const PublishOptions& o, Database* player)
 {
 	namespace hc = hs::content;
 
@@ -1112,7 +1306,7 @@ Answer Publish(Database& db, uint64_t id, const Actor& a, const PublishOptions& 
 		}
 		if (d.review) {
 			// a content developer's publish is submitted for review (owner's answer 33)
-			auto t = Transition(db, id, a, Action::Submit, "");
+			auto t = Transition(db, id, a, Action::Submit, "", player);
 			if (t.ok()) {
 				t.status          = 202;
 				t.body["message"] = "submitted for review: an admin or owner approves and publishes it";
@@ -1158,6 +1352,17 @@ Answer Publish(Database& db, uint64_t id, const Actor& a, const PublishOptions& 
 	};
 	if (HasErrors(problems)) {
 		return refuse(422, "check_failed", "the scripts do not pass their checks");
+	}
+
+	TaskEditPlan task_plan;
+	if (auto issue = PlanTaskChanges(rows, task_plan); !issue.empty()) return refuse(422,"invalid",issue);
+	const bool needs_drain = task_plan.needs_drain || std::any_of(rows.begin(),rows.end(),[](const auto& c) {
+		return c.table == "tradeskill_recipe" && c.op == Op::Delete;
+	});
+	MaintenanceGuard maintenance{player ? *player : db};
+	if (needs_drain && !o.validate_only &&
+	    (!o.offline_maintenance || !maintenance.Acquire())) {
+		return Answer::Error(409, "busy", "Stop world and all zones cleanly, inhibit restarts and run standalone hs-control --offline-maintenance.");
 	}
 
 	// 4. one transaction
@@ -1210,6 +1415,23 @@ Answer Publish(Database& db, uint64_t id, const Actor& a, const PublishOptions& 
 			rollback();
 			return Answer::Error(500, "db_error", fmt::format("{} could not be read", t->name));
 		}
+		if (t->section == "factions" && cur.row && !cc::CheckRow(*t, *cur.row).empty()) {
+			rollback();
+			return refuse(422, "invalid", "This legacy faction row cannot be safely restored.");
+		}
+		if (t->section == "loot" && cur.row && !LootRestorable(db,*t,*cur.row,true)) {
+			rollback();
+			return refuse(422, "invalid", "This loot row cannot be safely restored.");
+		}
+		if (t->name == "loottable" && c->op == Op::Delete && !GlobalLootFree(db,key,true)) {
+			rollback();
+			return refuse(422, "invalid", "Cannot verify that this table is unused by global loot.");
+		}
+		// Also guard drafts created before the merchant checks were introduced.
+		if (t->name == "merchantlist" && cur.row && !MerchantRestorable(db, *t, *cur.row, true)) {
+			rollback();
+			return refuse(422, "invalid", "This legacy merchant slot cannot be safely restored.");
+		}
 		const auto conflict = cc::CheckBase(*c, cur.hash);
 		if (conflict != cc::Conflict::None) {
 			validation["conflicts"].push_back(json{
@@ -1243,6 +1465,10 @@ Answer Publish(Database& db, uint64_t id, const Actor& a, const PublishOptions& 
 		});
 	}
 
+	// PEQ also makes (merchantid, item) unique. Collect the final assignments
+	// before writing so a slot swap cannot collide halfway through publication.
+	using MerchantItem = std::pair<std::string, std::string>;
+	std::map<MerchantItem, const RowChange*> assigned;
 	// the column checks again, on what is written (the schema may have changed since the rows were drafted)
 	for (const auto* c : order) {
 		const auto*   t = cc::FindTable(c->table);
@@ -1254,6 +1480,11 @@ Answer Publish(Database& db, uint64_t id, const Actor& a, const PublishOptions& 
 			rollback();
 			return refuse(422, "invalid", fmt::format("row {} {} cannot be read back", c->table, c->key));
 		}
+		if (t->name == "merchantlist" && row["merchantid"] && row["item"] &&
+		    !assigned.emplace(MerchantItem{*row["merchantid"], *row["item"]}, c).second) {
+			rollback();
+			return refuse(422, "invalid", "A merchant cannot offer the same item in multiple slots.");
+		}
 		for (const auto& bad : cc::CheckRow(*t, row)) {
 			validation["problems"].push_back(json{{"path", ""}, {"line", 0}, {"kind", "column"}, {"message", bad}, {"error", true}});
 		}
@@ -1261,6 +1492,28 @@ Answer Publish(Database& db, uint64_t id, const Actor& a, const PublishOptions& 
 	if (!validation["problems"].empty()) {
 		rollback();
 		return refuse(422, "invalid", "rows do not fit their columns");
+	}
+
+	// Release only keys another slot needs. All touched rows are locked and
+	// checked above. Reinsert full rows in this same transaction, retaining
+	// the original update in the audit, reference checks and revert.
+	std::set<const RowChange*> reinsert;
+	for (const auto* c : order) {
+		if (c->table != "merchantlist" || c->op != Op::Update || !current.at(c).row) {
+			continue;
+		}
+		const auto& before = *current.at(c).row;
+		const auto target = assigned.find({*before.at("merchantid"), *before.at("item")});
+		if (target == assigned.end() || target->second == c) {
+			continue;
+		}
+		auto release = *c;
+		release.op = Op::Delete;
+		if (!cc::WriteChange(db, *cc::FindTable(c->table), release, {}, error)) {
+			rollback();
+			return refuse(500, "db_error", error);
+		}
+		reinsert.insert(c);
 	}
 
 	// 6. the rows, columns from the descriptor only (a document through its hooks); 9. the scripts'
@@ -1280,9 +1533,37 @@ Answer Publish(Database& db, uint64_t id, const Actor& a, const PublishOptions& 
 		if (!t->updated_by_column.empty() && c->op != Op::Delete) {
 			extra[t->updated_by_column] = Q(db, ("hs-control:" + a.name).substr(0, 64));
 		}
-		if (!cc::WriteChange(db, *t, *c, extra, error)) {
+		std::optional<RowChange> insertion;
+		if (reinsert.count(c)) {
+			insertion = *c;
+			insertion->op = Op::Insert;
+		}
+		if (!cc::WriteChange(db, *t, insertion ? *insertion : *c, extra, error)) {
 			rollback();
 			return refuse(500, "db_error", error);
+		}
+	}
+	if (std::any_of(rows.begin(), rows.end(), [](const RowChange& c) { return c.table == "skill_caps"; })) {
+		auto result = db.QueryDatabase(std::string("SELECT class_id, skill_id, level, cap, class_ FROM skill_caps"), false);
+		if (!result.Success()) {
+			rollback();
+			return refuse(500, "db_error", "Could not verify the final skill-cap table.");
+		}
+		std::vector<hs::content::SkillCap> caps;
+		caps.reserve(result.RowCount());
+		for (auto row = result.begin(); row != result.end(); ++row) {
+			if (!row[0] || !row[1] || !row[2] || !row[3] || !row[4] ||
+			    std::strtoll(row[0], nullptr, 10) != std::strtoll(row[4], nullptr, 10)) {
+				rollback();
+				return refuse(422, "validation_failed", "Every skill-cap row needs class_ equal to class_id and non-null feed fields.");
+			}
+			caps.push_back({std::strtoll(row[0], nullptr, 10), std::strtoll(row[1], nullptr, 10),
+				std::strtoll(row[2], nullptr, 10), std::strtoll(row[3], nullptr, 10)});
+		}
+		hs::content::Rows fed;
+		if (!hs::content::SkillCapRows(caps, fed, error)) {
+			rollback();
+			return refuse(422, "validation_failed", error);
 		}
 	}
 
@@ -1307,24 +1588,101 @@ Answer Publish(Database& db, uint64_t id, const Actor& a, const PublishOptions& 
 		}
 	}
 
+	if (auto issue = CheckTaskChanges(db, player ? *player : db, task_plan); !issue.empty()) {
+		rollback();
+		return refuse(422, "invalid", issue);
+	}
+
+	// Learned recipe IDs and made counts belong to Player. Do not let
+	// deletion or reuse attach them to a different recipe.
+	std::set<uint32_t> recipe_keys;
+	for (const auto& change : rows) {
+		if (change.table != "tradeskill_recipe" || change.op == Op::Update) continue;
+		cc::RowValues key;
+		if (!cc::ParseCanonical(change.key, key) || !key["id"]) {
+			rollback();
+			return refuse(422, "invalid", "Invalid recipe key.");
+		}
+		recipe_keys.insert(static_cast<uint32_t>(std::strtoul(key["id"]->c_str(), nullptr, 10)));
+	}
+	if (!recipe_keys.empty()) {
+		auto learned = (player ? *player : db).QueryDatabase(fmt::format(
+			"SELECT 1 FROM char_recipe_list WHERE recipe_id IN ({}) LIMIT 1", fmt::join(recipe_keys, ",")), false);
+		if (!learned.Success() || learned.RowCount()) {
+			rollback();
+			return refuse(422, "invalid", "Cannot confirm recipe IDs are free of learned recipes and combine counts.");
+		}
+	}
+
+	if (needs_drain) {
+		validation["warnings"].push_back(json{{"path",""},{"line",0},{"kind","maintenance"},{"error",false},
+			{"message","Publication requires stopped worlds and zones, restarts inhibited and standalone hs-control --offline-maintenance."}});
+	}
+	if (needs_drain && o.validate_only) {
+		auto online = (player ? *player : db).QueryDatabase(std::string("SELECT 1 FROM hs_character_online LIMIT 1"), false);
+		if (!online.Success() || online.RowCount()) {
+			rollback();
+			return refuse(409, "busy", "Drain online and zoning characters before changing existing task objectives or rewards or deleting recipes.");
+		}
+	}
+
+	// A task with zero amount awards the NPC template's standings. A
+	// nonzero amount points to the player faction with the same numeric ID.
+	// Check the proposed state, including task edits in this transaction.
+	for (const auto* c : order) {
+		if (c->op == Op::Update || (c->table != "faction_list" && c->table != "npc_faction")) continue;
+		cc::RowValues key;
+		cc::ParseCanonical(c->key, key);
+		const bool faction = c->table == "faction_list";
+		if (faction && !FactionIdFree(player ? *player : db, key)) {
+			rollback();
+			return refuse(422, "invalid", "This faction ID cannot be safely allocated or retired.");
+		}
+		if (c->op == Op::Delete) {
+			auto tasks = db.QueryDatabase(fmt::format(
+				"SELECT 1 FROM tasks WHERE faction_reward={} AND COALESCE(faction_amount,0){}0 LIMIT 1",
+				Q(db, *key.at("id")), faction ? "<>" : "="), false);
+			if (!tasks.Success() || tasks.RowCount()) {
+				rollback();
+				return refuse(422, "invalid", "Cannot verify that this faction is unused by task rewards.");
+			}
+		}
+	}
+
 	// references after the writes (rows this change set adds or removes count), and rows left naming a deleted one
 	{
 		const auto esc   = EscOf(db);
-		const auto count = [&](const std::string& table, const std::string& column, const std::string& value) -> std::optional<uint64_t> {
-			auto r = db.QueryDatabase(cc::CountSql(table, column, value, esc), false);
+		const auto count = [&](const std::string& table, const std::string& column, const std::string& value,
+		                       char list_separator) -> std::optional<uint64_t> {
+			auto r = db.QueryDatabase(cc::CountSql(table, column, value, esc, list_separator), false);
 			if (!r.Success() || !r.RowCount() || !r.begin()[0]) {
 				return std::nullopt;
 			}
 			return std::strtoull(r.begin()[0], nullptr, 10);
 		};
-		const auto refs = cc::CheckReferences(rows, count);
-		for (const auto& w : refs.warnings) {
-			validation["warnings"].push_back(json{{"path", ""}, {"line", 0}, {"kind", "reference"}, {"message", w}, {"error", false}});
+		const auto count_composite = [&](const std::string& table, const std::vector<std::string>& columns,
+		                                 const std::vector<std::string>& values) -> std::optional<uint64_t> {
+			const auto sql = cc::CountSql(table, columns, values, esc);
+			if (sql.empty()) {
+				return std::nullopt;
+			}
+			auto r = db.QueryDatabase(sql, false);
+			if (!r.Success() || !r.RowCount() || !r.begin()[0]) {
+				return std::nullopt;
+			}
+			return std::strtoull(r.begin()[0], nullptr, 10);
+		};
+		const auto refs        = cc::CheckReferences(rows, count, count_composite);
+		const auto grid_spawns = cc::CheckGridSpawns(db, rows);
+		for (const auto* result : {&refs, &grid_spawns}) {
+			for (const auto& w : result->warnings) {
+				validation["warnings"].push_back(json{{"path", ""}, {"line", 0}, {"kind", "reference"}, {"message", w}, {"error", false}});
+			}
+			for (const auto& e : result->errors) {
+				validation["problems"].push_back(json{{"path", ""}, {"line", 0}, {"kind", "reference"}, {"message", e}, {"error", true}});
+			}
 		}
-		for (const auto& e : refs.errors) {
-			validation["problems"].push_back(json{{"path", ""}, {"line", 0}, {"kind", "reference"}, {"message", e}, {"error", true}});
-		}
-		if (!refs.errors.empty()) {
+		if (!refs.errors.empty() || !grid_spawns.errors.empty()) {
 			rollback();
 			return refuse(422, "validation_failed", "references do not hold");
 		}
@@ -1343,6 +1701,111 @@ Answer Publish(Database& db, uint64_t id, const Actor& a, const PublishOptions& 
 			}
 			return out;
 		};
+		// Mob::MakeAura checks both spells, including player_1, on every cast.
+		// Validate even unchanged links on edited definitions after all draft writes.
+		std::set<uint32_t> aura_ids;
+		for (const auto* c : order) {
+			if (c->table != "auras" || c->op == Op::Delete) continue;
+			cc::RowValues key;
+			if (!cc::ParseCanonical(c->key, key) || !key.count("type") || !key.at("type")) {
+				rollback();
+				return refuse(422, "invalid", "An aura needs a casting spell key");
+			}
+			aura_ids.insert(static_cast<uint32_t>(std::strtoul(key.at("type")->c_str(), nullptr, 10)));
+		}
+		if (!aura_ids.empty()) {
+			auto result = db.QueryDatabase(fmt::format(
+				"SELECT a.type FROM auras a JOIN spells_new s ON s.id=a.type JOIN spells_new e ON e.id=a.spell_id "
+				"JOIN npc_types n ON n.id=a.npc_type WHERE a.type IN ({}) "
+				"AND ASCII(s.player_1)>0 AND ASCII(e.player_1)>0 AND {} AND NOT {}",
+				in_list(aura_ids), HasPersistentEffect(AuraSpell::Cast), HasPersistentEffect(AuraSpell::Effect)), false);
+			if (!result.Success()) {
+				rollback();
+				return refuse(500, "db_error", "Could not verify aura spells and NPCs");
+			}
+			for (auto row = result.begin(); row != result.end(); ++row)
+				aura_ids.erase(static_cast<uint32_t>(std::strtoul(row[0], nullptr, 10)));
+			if (!aura_ids.empty()) {
+				validation["problems"].push_back(json{{"path", ""}, {"line", 0}, {"kind", "reference"}, {"error", true},
+					{"message", fmt::format("Aura {} needs an NPC template and valid spells with player_1. Only the casting spell must contain PersistentEffect (351)", *aura_ids.begin())}});
+				rollback();
+				return refuse(422, "validation_failed", "Invalid aura references");
+			}
+		}
+		const auto evolution = cc::CheckEvolutionChains(db, rows);
+		if (!evolution.ok) {
+			rollback();
+			return refuse(500, "db_error", "Could not verify evolution chains");
+		}
+		for (const auto& message : evolution.warnings)
+			validation["warnings"].push_back(json{{"path", ""}, {"line", 0}, {"kind", "evolution"}, {"error", false}, {"message", message}});
+		if (!evolution.errors.empty()) {
+			for (const auto& message : evolution.errors)
+				validation["problems"].push_back(json{{"path", ""}, {"line", 0}, {"kind", "evolution"}, {"error", true}, {"message", message}});
+			rollback();
+			return refuse(422, "validation_failed", "Check evolution chains");
+		}
+		// A draft can move or delete the last component. Check both recipes against the final
+		// database state, including new items, while these writes can still be rolled back.
+		const auto recipes = cc::RecipeIdsOf(rows);
+		if (!recipes.empty()) {
+			auto result = db.QueryDatabase(fmt::format(
+				"SELECT r.id, r.enabled, r.quest, COALESCE(SUM(e.iscontainer = 1),0), "
+				"COALESCE(SUM(e.componentcount),0), COALESCE(SUM(e.successcount),0), "
+				"MIN(CASE WHEN e.id IS NOT NULL AND i.id IS NULL AND "
+				"(e.iscontainer = 0 OR e.item_id > 255) THEN e.item_id END) "
+				"FROM tradeskill_recipe r LEFT JOIN tradeskill_recipe_entries e ON e.recipe_id=r.id "
+				"LEFT JOIN items i ON i.id=e.item_id WHERE r.id IN ({}) GROUP BY r.id,r.enabled,r.quest",
+				in_list(recipes)), false);
+			if (!result.Success()) {
+				rollback();
+				return refuse(500, "db_error", "could not check tradeskill recipes");
+			}
+			for (auto row = result.begin(); row != result.end(); ++row) {
+				const auto number = [&](int i) { return row[i] ? std::strtoull(row[i], nullptr, 10) : 0ULL; };
+				const auto problem = row[6] ? fmt::format("item {} does not exist", row[6]) :
+					cc::RecipeProblem(number(1), number(2), number(3), number(4), number(5));
+				if (!problem.empty()) {
+					validation["problems"].push_back(json{
+						{"path", ""}, {"line", 0}, {"kind", "recipe"}, {"error", true},
+						{"message", fmt::format("Recipe {}: {}", row[0], problem)}
+					});
+				}
+			}
+			// Manual combines match a bag type OR item ID, then the
+			// component multiset. Flags and skill do not disambiguate.
+			// Ten slots bound a valid signature to under 150 bytes.
+			auto collisions = db.QueryDatabase(fmt::format(
+				"WITH inputs AS (SELECT e.recipe_id id,"
+				" GROUP_CONCAT(CONCAT(e.item_id,':',e.componentcount) ORDER BY e.item_id) sig,"
+				" COUNT(*) <> COUNT(DISTINCT e.item_id) repeated"
+				" FROM tradeskill_recipe_entries e JOIN tradeskill_recipe r ON r.id=e.recipe_id"
+				" WHERE r.enabled AND e.componentcount>0 GROUP BY e.recipe_id HAVING SUM(e.componentcount)<=10)"
+				" SELECT a.id,b.id FROM inputs a JOIN inputs b ON b.sig=a.sig"
+				" JOIN tradeskill_recipe_entries x ON x.recipe_id=a.id AND x.iscontainer=1"
+				" JOIN tradeskill_recipe_entries y ON y.recipe_id=b.id AND y.iscontainer=1"
+				" LEFT JOIN items i ON i.id=x.item_id LEFT JOIN items j ON j.id=y.item_id"
+				" WHERE a.id IN ({}) AND (a.repeated OR (a.id<>b.id AND (x.item_id=y.item_id"
+				" OR (x.item_id>255 AND i.bagtype=y.item_id) OR (y.item_id>255 AND j.bagtype=x.item_id)))) LIMIT 1",
+				in_list(recipes)), false);
+			if (!collisions.Success()) {
+				rollback();
+				return refuse(500, "db_error", "Could not compare tradeskill inputs.");
+			}
+			if (collisions.RowCount()) {
+				auto match = collisions.begin();
+				validation["problems"].push_back(json{
+					{"path", ""}, {"line", 0}, {"kind", "recipe"}, {"error", true},
+					{"message", std::string_view(match[0]) == match[1]
+						? fmt::format("Recipe {}: combine duplicate component rows into one quantity", match[0])
+						: fmt::format("Recipes {} and {} match the same manual combine. Change the inputs or disable one.", match[0],match[1])}
+				});
+			}
+			if (!validation["problems"].empty()) {
+				rollback();
+				return refuse(422, "validation_failed", "check recipe entries");
+			}
+		}
 		const auto tints = cc::TintIdsOf(rows);
 		if (!tints.empty() && cc::FindTable("npc_types") && cc::FindTable("npc_types")->loaded) {
 			auto r = db.QueryDatabase(
@@ -1357,10 +1820,24 @@ Answer Publish(Database& db, uint64_t id, const Actor& a, const PublishOptions& 
 		const auto groups = cc::SpawnGroupIdsOf(rows);
 		if (!groups.empty() && cc::FindTable("spawn2") && cc::FindTable("spawn2")->loaded) {
 			auto r = db.QueryDatabase(
-				fmt::format("SELECT DISTINCT zone FROM spawn2 WHERE spawngroupID IN ({}) LIMIT {}", in_list(groups), protocol::kMaxZones),
+				fmt::format("SELECT DISTINCT zone FROM spawn2 WHERE spawngroupID IN ({}) LIMIT {}", in_list(groups), protocol::kMaxZones + 1),
 				false
 			);
-			for (auto row = r.begin(); r.Success() && row != r.end(); ++row) {
+			if (!r.Success()) {
+				rollback();
+				return refuse(500, "db_error", "Could not resolve the zones affected by spawn group edits");
+			}
+			if (r.RowCount() > protocol::kMaxZones) {
+				if (o.repop) {
+					rollback();
+					return refuse(422, "invalid", "Too many zones for a single repop. Split the change or publish for next boot.");
+				}
+				validation["warnings"].push_back(json{
+					{"path", ""}, {"line", 0}, {"kind", "spawns"}, {"error", false},
+					{"message", "The affected zone list is incomplete. More zones use these groups than one repop can target."},
+				});
+			}
+			for (auto row = r.begin(); row != r.end(); ++row) {
 				const std::string z = row[0] ? row[0] : "";
 				if (!z.empty() && !protocol::ValidShortName(z)) {
 					// a spawn point of a changed group in a zone no delivery can name (PEQ data): not repopped
@@ -1375,6 +1852,10 @@ Answer Publish(Database& db, uint64_t id, const Actor& a, const PublishOptions& 
 					effect_options.more_zones.push_back(z);
 				}
 			}
+		}
+		if (o.repop && zones.size() > protocol::kMaxZones) {
+			rollback();
+			return refuse(422, "invalid", "Too many zones for a single repop. Split the change or publish for next boot.");
 		}
 		validation["spawn_zones"] = zones;
 		if (!zones.empty()) {
@@ -1566,8 +2047,27 @@ Answer Publish(Database& db, uint64_t id, const Actor& a, const PublishOptions& 
 		}
 	}
 
+	// Recheck immediately before commit. A locking read sees arrivals since
+	// validation. With separate schemas keep the Player read transaction
+	// open just for this window, without making any player-side writes.
+	Database* lease_db = player ? player : &db;
+	const bool separate = needs_drain && lease_db != &db;
+	if (separate && !lease_db->TransactionBeginStrict().Success()) {
+		rollback();
+		return refuse(503, "db_error", "Cannot check character leases for this content edit.");
+	}
+	if (needs_drain) {
+		if (!maintenance.Drained(true)) {
+			if (separate) lease_db->TransactionRollbackStrict();
+			rollback();
+			return refuse(409, "busy", "World or zone ownership changed during maintenance. Check the drain and retry.");
+		}
+	}
+
 	// 11. commit
-	if (!store.Commit(error)) {
+	const bool committed = store.Commit(error);
+	if (separate) lease_db->TransactionRollbackStrict();
+	if (!committed) {
 		open = false;
 		MarkFailed(db, id, json{{"problems", json::array({json{{"message", error}}})}});
 		return Answer::Error(500, "db_error", "the publish could not be committed: " + error);

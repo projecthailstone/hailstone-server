@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # One-time setup of the runtime directory and database, run inside hailstorm-server:
 #   docker compose exec server hst-setup
+# HST_CONTROL_ONLY=1 is for a fresh HS Control installation. Keep the
+# setting for later setup runs. It never converts a legacy installation.
 # Adapted from hailstone-test-server/scripts/hts-setup. Each step is skipped
 # when its result already exists, so it is safe to re-run. The database is
 # normally seeded beforehand from hts (see README.md); an empty database falls
@@ -13,13 +15,48 @@ say() { printf '\n== %s\n' "$*"; }
 
 [ -x /src/build/bin/world ] || { echo "no build: run hst-build first" >&2; exit 1; }
 
-case "$(uname -m)" in
-	x86_64) arch=amd64 ;;
-	aarch64|arm64) arch=arm64 ;;
-	*) echo "unsupported server architecture" >&2; exit 1 ;;
+control_only=${HST_CONTROL_ONLY-0}
+case "$control_only" in
+	1)
+		umask 077
+		# Before changing links, files or the database, reject a pre-existing
+		# installation. A site may preseed DB roles in hailstorm.json.
+		refuse() { echo "HS Control only requires a fresh runtime or its own setup marker. Existing installation unchanged." >&2; exit 1; }
+		for file in spire spire-restart-schedules.json; do
+			[ ! -e "$file" ] && [ ! -L "$file" ] || refuse
+		done
+		for file in .hst-control-only .setup-done eqemu_config.json hailstorm.json login.json; do
+			[ ! -L "$file" ] || refuse
+		done
+		rerun=false
+		if [ -f .hst-control-only ]; then
+			rerun=true
+		else
+			[ ! -e .setup-done ] && [ ! -e login.json ] && [ ! -e eqemu_config.json ] || refuse
+		fi
+		if [ -e eqemu_config.json ]; then
+			jq -es 'length == 1 and (.[0] | type == "object" and
+				((has("spire") or has("web-admin")) | not))' eqemu_config.json >/dev/null || refuse
+		fi
+		if [ -e hailstorm.json ]; then
+			jq -es --argjson rerun "$rerun" 'length == 1 and (.[0] | type == "object" and
+				((has("node") | not) or ($rerun and (.node.processes | type == "array" and
+					all(.[]; (tostring | test("spire"; "i") | not))))))' hailstorm.json >/dev/null || refuse
+		fi
+		;;
+	0)
+		[ ! -e .hst-control-only ] || { echo "This runtime requires HST_CONTROL_ONLY=1" >&2; exit 1; }
+		: "${SPIRE_ADMIN_USER:?set SPIRE_ADMIN_USER}" "${SPIRE_ADMIN_PASSWORD:?set SPIRE_ADMIN_PASSWORD}"
+		case "$(uname -m)" in
+			x86_64) arch=amd64 ;;
+			aarch64|arm64) arch=arm64 ;;
+			*) echo "unsupported server architecture" >&2; exit 1 ;;
+		esac
+		spire="/downloads/spire/spire-linux-$arch"
+		[ -f "$spire" ] || { echo "missing $spire for this container architecture" >&2; exit 1; }
+		;;
+	*) echo "HST_CONTROL_ONLY must be 0 or 1" >&2; exit 1 ;;
 esac
-spire="/downloads/spire/spire-linux-$arch"
-[ -f "$spire" ] || { echo "missing $spire for this container architecture" >&2; exit 1; }
 
 say "runtime layout"
 mkdir -p assets/patches assets/opcodes logs shared
@@ -35,6 +72,10 @@ if ! [ -x bin/hs-node ] || ! [ -x bin/zonehost ]; then
 	exit 1
 fi
 # --- end hs-node bin (D5-4b)
+if [ "$control_only" = 1 ] && { [ ! -x bin/hs-control ] || [ ! -s bin/hs-control-web/index.html ] || [ ! -s bin/hs-control-web/manifest.json ]; }; then
+	echo "build hs-control and hs_control_web before running HS Control only setup" >&2
+	exit 1
+fi
 for f in patch_RoF.conf patch_RoF2.conf patch_SoD.conf patch_SoF.conf patch_Titanium.conf patch_UF.conf patch_TOB.conf \
          opcodes.conf mail_opcodes.conf; do
 	[ -f "/src/utils/patches/$f" ] || continue
@@ -48,11 +89,15 @@ done
 ln -sfn quests/plugins plugins
 ln -sfn quests/lua_modules lua_modules
 [ -d maps/base ] || { mkdir -p maps && unzip -q -o /downloads/maps.zip -d maps; }
-install -m 755 "$spire" spire
+if [ "$control_only" = 0 ]; then
+	install -m 755 "$spire" spire
+else
+	touch .hst-control-only
+fi
 
 say "eqemu_config.json"
 if [ ! -f eqemu_config.json ]; then
-	jq -n \
+	jq -n --argjson control_only "$control_only" \
 		--arg addr "$SERVER_ADDRESS" --arg longname "$SERVER_LONGNAME" --arg shortname "$SERVER_SHORTNAME" \
 		--arg key "$WORLD_KEY" --arg db "$DB_NAME" --arg user "$DB_USER" --arg pass "$DB_PASSWORD" \
 		--argjson minzones "${MIN_ZONE_PROCESSES:-5}" '
@@ -80,7 +125,7 @@ if [ ! -f eqemu_config.json ]; then
 		serverCodePath: "/src/"
 	  },
 	  spire: { http_port: 3000, launcher_start: false, disable_auto_updates: true }
-	}' > eqemu_config.json
+	} | if $control_only == 1 then del(.spire, ."web-admin") else . end' > eqemu_config.json
 fi
 
 say "login.json"
@@ -118,9 +163,14 @@ if ! jq -e 'has("node")' hailstorm.json >/dev/null; then
 HS_SETS_JSON
 )
 	hs_tmp=$(mktemp)
-	jq --arg addr "$SERVER_ADDRESS" --argjson sets "$hs_sets" '
-		reduce ($sets[] | .value |= walk(if . == "@SERVER_ADDRESS@" or . == "@LOCAL_ADDRESS@" then $addr else . end)) as $s
-			(.; setpath($s.path; $s.value))' hailstorm.json > "$hs_tmp"
+	jq --arg addr "$SERVER_ADDRESS" --argjson sets "$hs_sets" --argjson control_only "${HST_CONTROL_ONLY-0}" '
+		(reduce ($sets[] | .value |= walk(if . == "@SERVER_ADDRESS@" or . == "@LOCAL_ADDRESS@" then $addr else . end)) as $s
+			(.; setpath($s.path; $s.value)))
+		| if $control_only == 1 then
+			.node.processes |= map(select(.name != "spire"))
+			| .control.web_root = "bin/hs-control-web"
+			| .control.allow_non_loopback_listen = true
+		  else . end' hailstorm.json > "$hs_tmp"
 	cat "$hs_tmp" > hailstorm.json
 	rm -f "$hs_tmp"
 fi
@@ -140,14 +190,24 @@ sql -N -e 'select version, custom_version from db_version' | sed 's/^/db_version
 bin/world database:updates
 sql -N -e 'select version, custom_version from db_version' | sed 's/^/db_version after:  /'
 
-say "shared memory + zone data injection"
+say "shared memory"
 bin/shared_memory > logs/setup-shared_memory.log 2>&1
-(timeout 180 bin/zone > logs/setup-zone.log 2>&1 &)
-for _ in $(seq 180); do grep -q "Entering sleep mode" logs/setup-zone.log 2>/dev/null && break; sleep 1; done
-pkill -x zone || true
-
-say "spire admin + test login account"
-./spire spire:init "$SPIRE_ADMIN_USER" "$SPIRE_ADMIN_PASSWORD" || true
+if [ "$control_only" = 0 ]; then
+	# Legacy installations used a standalone zone for data injection.
+	# New zone hosts need a running world to provide the content registry.
+	timeout 180 bin/zone > logs/setup-zone.log 2>&1 &
+	probe=$!
+	for _ in $(seq 180); do
+		kill -0 "$probe" 2>/dev/null || break
+		grep -q "Entering sleep mode" logs/setup-zone.log 2>/dev/null && break
+		sleep 1
+	done
+	kill "$probe" 2>/dev/null || true
+	wait "$probe" || true
+	say "spire admin"
+	./spire spire:init "$SPIRE_ADMIN_USER" "$SPIRE_ADMIN_PASSWORD" || true
+fi
+say "test login account"
 # TEST_ACCOUNT goes into SQL below: allow only a plain account name.
 [[ "$TEST_ACCOUNT" =~ ^[A-Za-z0-9_]{1,30}$ ]] || { echo "TEST_ACCOUNT must be letters, digits or _" >&2; exit 1; }
 if [ "$(sql -N -e "select count(*) from login_accounts where account_name='$TEST_ACCOUNT'")" -eq 0 ]; then
@@ -155,4 +215,8 @@ if [ "$(sql -N -e "select count(*) from login_accounts where account_name='$TEST
 fi
 
 touch .setup-done
-say "done: docker compose restart server   (starts hs-node, which runs login, world, ucs, the zone hosts, hs-control and Spire)"
+if [ "$control_only" = 1 ]; then
+	say "done: provision the first owner using bin/hs-control admin:create-owner, then docker compose restart server"
+else
+	say "done: docker compose restart server   (starts hs-node, which runs login, world, ucs, the zone hosts, hs-control and Spire)"
+fi

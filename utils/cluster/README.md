@@ -3,8 +3,8 @@
 Run this on the local Hailstone Server test machine only. The harness shares the test database and
 runtime. The original server is stopped for the duration. Back up the three schemas, rule
 values, server configuration and binary target first. Finish any active deployment before
-switching stacks. Disable `Analytics:CrashReporting` in the test ruleset before deliberately
-faulting any process. Restore its previous value before restarting the original server.
+switching stacks. Deliberately fault processes only in the disposable stack; crash records
+remain local and the legacy `Analytics:CrashReporting` rule does not enable uploads.
 `stack.sh` checks the DB container identity before stopping either stack.
 
 From the server worktree, set `TEST_SERVER` to the absolute test-server directory. Export `SERVER_ADDRESS`

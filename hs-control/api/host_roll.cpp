@@ -74,6 +74,7 @@ hs::audit::Entry EntryOf(const Request& req)
 void RegisterHostRoll(http::Router& router, Services& s)
 {
 	router.AddSession("POST", "hosts/roll", auth::kClusterManage | auth::kDeployRun, [&s](Request& req, Reply reply) {
+		if (!BeginManual(s, reply)) return;
 		if (!s.roll) {
 			reply(Response::Error(503, "unavailable", "no zone host links on this hs-control (control.host_port)"));
 			return;

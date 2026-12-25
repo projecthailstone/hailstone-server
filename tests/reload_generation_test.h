@@ -27,11 +27,14 @@ public:
 		TEST_ADD(ReloadGenerationTest::WireTest);
 		TEST_ADD(ReloadGenerationTest::WireRefusedTest);
 		TEST_ADD(ReloadGenerationTest::NumbersTest);
+		TEST_ADD(ReloadGenerationTest::ReceiptVersionTest);
+		TEST_ADD(ReloadGenerationTest::ReceiptMatrixTest);
 		TEST_ADD(ReloadGenerationTest::SqlTest);
 		TEST_ADD(ReloadGenerationTest::BookTest);
 		TEST_ADD(ReloadGenerationTest::KindsTest);
 		TEST_ADD(ReloadGenerationTest::DuplicateTest);
 		TEST_ADD(ReloadGenerationTest::OutOfOrderTest);
+		TEST_ADD(ReloadGenerationTest::ProcessedCoverageTest);
 		TEST_ADD(ReloadGenerationTest::GapTest);
 		TEST_ADD(ReloadGenerationTest::PendingNotInStateTest);
 		TEST_ADD(ReloadGenerationTest::MoveTargetTest);
@@ -137,6 +140,33 @@ private:
 		TEST_ASSERT_EQUALS(rg::HistoryOrDefault(10000000, true), 256);
 		// step5-plan.md 1.6: a runtime table, so a split server keeps it in the runtime schema
 		TEST_ASSERT(hs::db::TableRole("hs_reload_generations") == hs::db::Role::Runtime);
+	}
+
+	void ReceiptVersionTest()
+	{
+		namespace rg = hs::reload_gen;
+		TEST_ASSERT_EQUALS(SERVERTALK_VERSION, rg::kLogsReceiptServertalk);
+		TEST_ASSERT(rg::ReportsReceipt(ServerReload::Type::Rules, rg::kServertalk));
+		TEST_ASSERT(!rg::ReportsReceipt(ServerReload::Type::Rules, rg::kServertalk - 1));
+		TEST_ASSERT(rg::ReportsReceipt(ServerReload::Type::Logs, rg::kLogsReceiptServertalk));
+		TEST_ASSERT(!rg::ReportsReceipt(ServerReload::Type::Logs, rg::kLogsReceiptServertalk - 1));
+		TEST_ASSERT(!rg::ReportsReceipt(ServerReload::Type::Loot, rg::kLogsReceiptServertalk));
+	}
+
+	void ReceiptMatrixTest()
+	{
+		namespace rg = hs::reload_gen;
+		using T = ServerReload::Type;
+		// every type at peer versions 2, 3 and 4: only Rules reports at 3+, only Logs at 4+, the rest never
+		for (const int version : {2, 3, 4}) {
+			for (int type = T::ReloadTypeNone; type < T::Max; ++type) {
+				const bool expect =
+				    (type == static_cast<int>(T::Rules) && version >= rg::kServertalk) ||
+				    (type == static_cast<int>(T::Logs) && version >= rg::kLogsReceiptServertalk);
+				TEST_ASSERT_MSG(rg::ReportsReceipt(static_cast<T>(type), version) == expect,
+					(ServerReload::GetName(type) + " at servertalk " + std::to_string(version)).c_str());
+			}
+		}
 	}
 
 	void SqlTest()
@@ -251,6 +281,36 @@ private:
 		TEST_ASSERT(t.Accept(14, ServerReload::Type::Quests));
 		t.Processed(ServerReload::Type::WorldRepop); // a repop reloads quests too
 		TEST_ASSERT_EQUALS(t.Floor(), 14u);
+	}
+
+	void ProcessedCoverageTest()
+	{
+		using namespace hs::reload_gen;
+		Tracker t;
+		t.Boot(50);
+		TEST_ASSERT(t.Accept(51, ServerReload::Type::Loot));
+		TEST_ASSERT(t.Accept(52, ServerReload::Type::Rules));
+		TEST_ASSERT(t.Processed(ServerReload::Type::Rules) == std::vector<uint64_t>{52});
+		TEST_ASSERT_EQUALS(t.Floor(), 50u); // Rules ran, but the older Loot generation is pending.
+		TEST_ASSERT(t.Processed(ServerReload::Type::Loot) == std::vector<uint64_t>{51});
+		TEST_ASSERT_EQUALS(t.Floor(), 52u); // The Loot run advances the floor across 52; it did not run Rules.
+
+		Tracker coalesced;
+		coalesced.Boot(70);
+		TEST_ASSERT(coalesced.Accept(71, ServerReload::Type::Rules));
+		TEST_ASSERT(coalesced.Accept(72, ServerReload::Type::Rules));
+		TEST_ASSERT(coalesced.Processed(ServerReload::Type::Rules) == std::vector<uint64_t>({71, 72}));
+		TEST_ASSERT_EQUALS(coalesced.Floor(), 72u);
+
+		Tracker failed;
+		failed.Boot(80);
+		TEST_ASSERT(failed.Accept(81, ServerReload::Type::Rules));
+		TEST_ASSERT(failed.Processed(ServerReload::Type::Rules, false) == std::vector<uint64_t>{81});
+		TEST_ASSERT_EQUALS(failed.Floor(), 80u);
+		TEST_ASSERT_EQUALS(failed.PendingCount(), 1u);
+		TEST_ASSERT(failed.Processed(ServerReload::Type::Rules) == std::vector<uint64_t>{81});
+		TEST_ASSERT_EQUALS(failed.Floor(), 81u);
+		TEST_ASSERT_EQUALS(failed.PendingCount(), 0u);
 	}
 
 	void GapTest()
@@ -572,21 +632,34 @@ private:
 		TEST_ASSERT(*t.StateGeneration() == 50u);
 	}
 
-	// Review D5-8 #7: host-level reloads are not caught up per zone thread.
+	// Opcode tables remain excluded; host-shared Logs settings are queued during a gap catch-up.
 	void HostLevelTest()
 	{
 		namespace rg = hs::reload_gen;
 		using T = ServerReload::Type;
 		TEST_ASSERT(rg::CatchUpTypes(T::Opcodes, false).empty());
-		TEST_ASSERT(rg::CatchUpTypes(T::Logs, false).empty());
+		TEST_ASSERT(rg::CatchUpTypes(T::Logs, false) == std::vector<int>{T::Logs});
 		hs::reload_gen::Tracker target;
 		target.Boot(1);
 		target.Landed(1);
 		const auto c = target.Plan({R(2, T::Opcodes), R(3, T::Logs), R(4, T::Rules)}, 4);
-		TEST_ASSERT_EQUALS(c.apply.size(), 1u);
-		TEST_ASSERT_EQUALS(c.apply[0].type, static_cast<int>(T::Rules));
+		TEST_ASSERT_EQUALS(c.apply.size(), 2u);
+		TEST_ASSERT_EQUALS(c.apply[0].type, static_cast<int>(T::Logs));
+		TEST_ASSERT_EQUALS(c.apply[1].type, static_cast<int>(T::Rules));
+		target.Processed(T::Logs);
 		target.Processed(T::Rules);
 		TEST_ASSERT_EQUALS(target.Floor(), 4u);
+
+		// If a gap catch-up reads the Logs row before its live packet arrives, it still queues one run/receipt.
+		hs::reload_gen::Tracker raced;
+		raced.Boot(1);
+		raced.Landed(1);
+		TEST_ASSERT(raced.Accept(4, T::Rules)); // opens a gap before the Logs dispatch
+		const auto catchup = raced.Plan({R(2, T::Opcodes), R(3, T::Logs), R(4, T::Rules)}, 4);
+		TEST_ASSERT_EQUALS(catchup.apply.size(), 1u);
+		TEST_ASSERT(catchup.apply[0].type == static_cast<int>(T::Logs));
+		TEST_ASSERT(!raced.Accept(3, T::Logs)); // already queued by catch-up; the queued handler covers generation 3
+		TEST_ASSERT(raced.Processed(T::Logs) == std::vector<uint64_t>{3});
 	}
 
 	// Review D5-8 #3: a reload for one zone server is numbered with its zone; the zone finds it after a move, the

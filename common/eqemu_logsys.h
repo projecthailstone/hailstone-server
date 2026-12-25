@@ -479,6 +479,8 @@ private:
 	int                                                                             m_log_platform      = 0;
 	std::string                                                                     m_platform_file_name;
 	std::string                                                                     m_log_path;
+	std::string                                                                     m_supervised_crash_id;
+	std::string                                                                     m_supervised_crash_directory;
 
 	void ProcessConsoleMessage(
 		uint16 log_category,

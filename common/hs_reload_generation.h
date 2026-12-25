@@ -44,8 +44,9 @@
 // above the lower of the two generations (the target's data may be older than the source's state: a shadow drops
 // reloads). An action the state holds is replaced by the data it also re-read: a repop or a timer reset by a quests
 // reload, the static data rebuild by the reloads of the data it reads besides the entities (zone points, NPC emotes,
-// alternate currencies, veteran rewards, content flags). Host-level reloads (opcodes, log settings) are not caught up:
-// a zone thread does not own them, and the host got them with its other zones.
+// alternate currencies, veteran rewards, content flags). Opcode reloads are not caught up because rewriting the
+// host's opcode tables requires a sole zone thread. Log settings are host-shared and are caught up through the shared
+// reload handler.
 
 #include "common/server_reload_types.h"
 
@@ -69,6 +70,15 @@ namespace hs::reload_gen {
 constexpr uint8_t kFormat           = 1; // a ServerReload::Request
 constexpr uint8_t kFormatInvalidate = 2; // a ServerOP_HsContentInvalidate packet
 constexpr int     kServertalk       = 3;
+// Logs receipts need a newer zone build than numbered reload generations: older peers process Logs but do not report it.
+constexpr int     kLogsReceiptServertalk = 4;
+
+inline bool ReportsReceipt(ServerReload::Type type, int peer_version)
+{
+	if (type == ServerReload::Type::Rules) return peer_version >= kServertalk;
+	if (type == ServerReload::Type::Logs) return peer_version >= kLogsReceiptServertalk;
+	return false;
+}
 
 // The kind a content publish's invalidation is numbered as (outside ServerReload::Type).
 constexpr int kContentInvalidate = 1000;
@@ -188,9 +198,10 @@ public:
 	// A numbered reload arrived (live, forwarded by a move's source, or held by a move's gate). True: queue it. False:
 	// a duplicate (already applied, queued, or held in the state).
 	bool Accept(uint64_t generation, int kind);
-	// ProcessReload ran for `kind` (numbered or not; kContentInvalidate: a content invalidation ran): every queued
-	// reload it covers is done.
-	void Processed(int kind);
+	// ProcessReload ran for `kind` (numbered or not; kContentInvalidate: a content invalidation ran): return every
+	// numbered generation whose queued `kind` this run covered. The generation can still have another queued kind.
+	// A failed run returns the exact covered IDs but keeps them pending so a later successful run can settle them.
+	std::vector<uint64_t> Processed(int kind, bool succeeded = true);
 	// A state was loaded into this zone (a move's target, a load in place): its entities are as of `generation` and
 	// also hold `done` (the generations above it the source had processed).
 	void Landed(uint64_t generation, const std::vector<uint64_t> &done = {});

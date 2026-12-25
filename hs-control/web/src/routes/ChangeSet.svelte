@@ -1,4 +1,5 @@
 <script lang="ts">
+	import EmoteGroups from '../components/EmoteGroups.svelte';
 	// One change set (slices M7 and M8): its rows' diffs, the last validation, conflicts with "take theirs, reapply
 	// mine", and the review rule's buttons (review.ts): content developers submit, an admin or owner approves and
 	// publishes, admins and owners may publish their own directly.
@@ -330,6 +331,10 @@
 					</tbody>
 				</table>
 			{:else}
+				{#if r.table === 'npc_emotes'}
+					<p class="notice">This affects every NPC using the group. Check for other lines before removing the last one.</p>
+					<EmoteGroups before={r.before} after={r.after} />
+				{/if}
 				<RowDiff op={r.op} before={r.before} after={r.after} columns={tableOf(r.table)?.columns} all={allColumns} />
 			{/if}
 		</div>

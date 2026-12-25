@@ -2010,7 +2010,10 @@ Deviations and additions:
 - `common/hs_cluster.{h,cpp}`: the HSCL envelope (2.1; the same layout as THSC, its own magic, exact size and 1 MiB
   checks), `ServerOP_HsCluster` 0x47C8, and the ops' JSON: `world.hello`, `zone.resync` (4.4 step 3, with limits:
   4000 players, 4000 groups or raids, 6 group and 72 raid members), `world.resync_done`, `world.handover`. The pure
-  parts: `EpochRecord` (the host's highest world epoch, one per process, atomic), `HandoverHold`, `ResyncWait`,
+  `zone.reload.result` is also an HSCL op: a direct zone-server receipt with epoch, assigned server id, type, exact
+  covered generations and outcome. World validates the current epoch and source connection, then logs the receipt; it
+  does not yet persist or aggregate outcomes for hs-control. The pure parts: `EpochRecord` (the host's highest world
+  epoch, one per process, atomic), `HandoverHold`, `ResyncWait`,
   `ClockVote`, the guild online SQL, `DecideHandover` and `RunHandover` (the steps' order).
 - World (`world/world_cluster.{h,cpp}`): `ZSList::Add` sends `world.hello` before anything else (before the group
   ids). `zone.resync` is kept per zone server (for W5-4b's online set). The resync wait starts at world's first main

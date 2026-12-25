@@ -23,6 +23,7 @@
 //                  "web_root": "hs-control/web", "secret_key_file": "hs-control/secret.key", "quests_git": "",
 //                  "session_idle_minutes": 30, "session_max_hours": 12, "workers": 4,
 //                  "world_address": "", "world_port": 0, "debug_hold_delivery": false,
+//                  "source_dir": "", // optional source-build checkout; empty disables source status
 //                  "quest_runner": "", "python": "python3", "test_timeout_seconds": 120,
 //                  "host_port": 3011, "host_listen": "127.0.0.1",
 //                  "sealer_credentials_file": "hs-control/sealer.json" } }
@@ -51,6 +52,7 @@
 // Parsing is pure (a JSON text in, a config and its problems out) so the unit tests can drive it.
 
 #include <string>
+#include <set>
 #include <vector>
 
 namespace hs::control {
@@ -73,12 +75,16 @@ struct ControlConfig {
 	// A test setting (slice M4b, the live test delivery.sh): published change sets are not sent to world and stay
 	// live_state pending until hs-control runs without it. Warned about at start.
 	bool        debug_hold_delivery       = false;
+	std::string quest_source_helper;  // trusted absolute script path from config
+	std::string source_dir;           // optional checkout used for read-only source-build status
 	std::string quest_runner;                                 // empty: <bin>/../tools/quest-runner
 	std::string python                    = "python3";
 	int         test_timeout_seconds      = 120;
 	int         host_port                 = 3011;             // 0: no listener
 	std::string host_listen               = "127.0.0.1";
+	std::set<std::string> live_position_hosts; // exact authenticated ZoneHost names; empty denies live-position access
 	std::string sealer_credentials_file   = "hs-control/sealer.json"; // relative: under the server folder
+	std::string crash_alert_destination_file; // absolute path in a private directory; empty disables dashboard management
 };
 
 struct ConfigProblems {

@@ -33,11 +33,26 @@
 #include "zone/worldserver.h"
 
 #include <algorithm>
+#include <atomic>
 #include <climits>
 #include <cmath>
+#include <random>
 #include <sstream>
 
 #include "zone/zone_globals.h"
+
+namespace {
+uint32 NextLiveActorToken()
+{
+	static std::atomic<uint32> next{[] {
+		std::random_device source;
+		return static_cast<uint32>(source());
+	}()};
+	auto token = next.fetch_add(1, std::memory_order_relaxed);
+	if (token == 0) token = next.fetch_add(1, std::memory_order_relaxed);
+	return token;
+}
+} // namespace
 
 
 Mob::Mob(
@@ -132,6 +147,7 @@ Mob::Mob(
 	m_clear_wearchange_cache_timer(60 * 10 * 1000), // 10 minutes
 	m_destroying(false)
 {
+	m_live_actor_token = NextLiveActorToken();
 	mMovementManager = &MobMovementManager::Get();
 	mMovementManager->AddMob(this);
 

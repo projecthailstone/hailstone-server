@@ -7,6 +7,7 @@
 #include "common/hs_crash_record.h"
 #include "common/hs_audit.h"
 #include "common/hs_counters.h"
+#include "common/hs_currency.h"
 #include "common/path_manager.h"
 #include "common/rulesys.h"
 #include "zone/client.h"
@@ -24,6 +25,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -56,6 +58,7 @@ struct Job {
 	enum class Kind : uint8_t { Acquire, Release, Transit, Reconcile, Audit } kind = Kind::Acquire;
 	uint32_t                  zone = 0; // Acquire: the zone the answer goes to
 	hs::lease::AcquireRequest request;
+	std::optional<std::map<uint32_t, uint32_t>> currencies;
 	uint32_t                  character_id = 0;
 	uint64_t                  token        = 0;
 	uint32_t                  zone_id      = 0;
@@ -333,6 +336,15 @@ private:
 				Answer a;
 				a.token   = job.request.token;
 				a.outcome = m_store->Acquire(m_holder, job.request, m_settings.holder_dead_s);
+				// Deliver before the zone can load the balance. A duplicate
+				// answer must never edit a session that has already loaded it.
+				if (job.currencies && !a.outcome.error && !a.outcome.no_holder && hs::lease::Takes(a.outcome.decision) &&
+				    a.outcome.decision != hs::lease::Decision::TakeOwn &&
+				    (!a.outcome.before || a.outcome.before->lease_token != job.request.token) &&
+				    !hs::currency::Deliver(*m_db, m_holder, job.request, *job.currencies, m_settings.holder_dead_s)) {
+					LogWarning("Leases: currency adjustment delivery could not be confirmed for character [{}]",
+						job.request.character_id);
+				}
 				std::lock_guard lock(m_mutex);
 				m_answers[job.zone].push_back(std::move(a));
 				break;
@@ -555,6 +567,13 @@ void PostAcquire(Worker* w, const hs::lease::AcquireRequest& r)
 	job.kind    = Job::Kind::Acquire;
 	job.zone    = ZoneId(w);
 	job.request = r;
+	// The worker must never access a zone or its mutable definition list.
+	if (CurrencyDelivery() && zone && !r.force && RuleI(Hailstorm, LeaseMode) == 2 && RuleI(Hailstorm, UnitMode) == 3) {
+		auto& currencies = job.currencies.emplace();
+		for (const auto& definition : zone->AlternateCurrencies) {
+			currencies.emplace(definition.id, definition.item_id);
+		}
+	}
 	w->Post(std::move(job));
 }
 
@@ -599,6 +618,12 @@ void Apply(Worker* w, const std::vector<hs::lease::ZoneGate::Step>& steps)
 
 } // namespace
 
+bool CurrencyDelivery()
+{
+	const auto& settings = EQEmuConfig::get()->HailstormZoneHostDefaults;
+	return settings.isObject() && settings["currency_delivery"].isBool() && settings["currency_delivery"].asBool();
+}
+
 hs::lease::Mode Mode()
 {
 	return hs::lease::ModeFromRule(RuleI(Hailstorm, LeaseMode));
@@ -637,6 +662,7 @@ bool BeginAcquire(Client* client, const hs::lease::AcquireRequest& request)
 	Ensure();
 	Worker* w = g_worker.load(std::memory_order_acquire);
 	if (!w || w->GetState() == Worker::State::Failed) {
+		if (CurrencyDelivery()) return false; // caller refuses unleased entry
 		// the gate fails open: no lease worker must not lock every player out. Logged once per 30 s per zone.
 		++g_zone.no_lease_count;
 		const uint64_t now = NowMs();
@@ -723,7 +749,8 @@ void ReconcileSoon()
 
 void Process()
 {
-	const auto mode = Mode();
+	// A hot rule change must not grant a delayed adjustment job early.
+	const auto mode = CurrencyDelivery() ? hs::lease::Mode::Enforce : Mode();
 	if (mode != hs::lease::Mode::Off) {
 		Ensure(); // the mode turned on at run time: the holder row comes now, not at the first zone-in
 	}

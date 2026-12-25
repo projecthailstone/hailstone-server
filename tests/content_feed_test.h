@@ -273,6 +273,7 @@ private:
 		TEST_ASSERT(!hs::content::SkillCapRows({{1, 0, 1, 70000}}, rows, error));
 		TEST_ASSERT(!hs::content::SkillCapRows({{1, 0, 1, -1}}, rows, error));
 		TEST_ASSERT(!hs::content::SkillCapRows({{-1, 0, 1, 1}}, rows, error));
+		TEST_ASSERT(!hs::content::SkillCapRows({{1, 0, 1, 0}, {1, 0, 1, 5}}, rows, error));
 	}
 
 	void ValidateTest()

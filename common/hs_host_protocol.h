@@ -29,6 +29,8 @@
 //                      same op and request_id once the thread reported started (result ok, port) or failed (result
 //                      failed, reason boot_failed), or at once when refused (result refused, reason one of kRefusal*)
 //   zone.stop          world -> host, with a request_id: Stop{kind}; answered once the thread has ended
+//   zone.control.status: hs-control -> host only; on the owning zone thread reports active/starting/inactive plus
+//                        current occupancy and the host's static flag
 //   zone.pause, zone.hold, zone.resume, zone.abort: world/hs-control -> host (H5-4b's freeze commands); answered with
 //                      the zone thread's done report (ok, or refused with its reason)
 //   zone.exec          refused: an Exec carries a function, which has no JSON form (the move designs add their ops)
@@ -70,6 +72,16 @@ constexpr const char* kZoneHold      = "zone.hold";
 constexpr const char* kZoneResume    = "zone.resume";
 constexpr const char* kZoneAbort     = "zone.abort";
 constexpr const char* kZoneExec      = "zone.exec";
+constexpr const char* kZoneLivePositions = "zone.live_positions";
+constexpr const char* kZoneLiveMapGeometry = "zone.live_map_geometry"; // bounded collision triangle chunks for local Play terrain
+constexpr const char* kZoneLiveMapPick = "zone.live_map_pick"; // bounded ray pick against the owning zone's collision map
+constexpr const char* kZoneLiveInspect = "zone.live_inspect"; // on-demand bounded NPC/corpse loot snapshot
+constexpr const char* kZoneLiveAction = "zone.live_action"; // audited operator action rechecked on the owning zone thread
+constexpr const char* kZoneLiveLootEdit = "zone.live_loot_edit"; // compare-and-swap live loot edit on the owning zone thread
+constexpr const char* kZoneControlStatus = "zone.control.status"; // hs-control -> host: owner-thread base-zone status
+constexpr const char* kZoneControlKeep = "zone.control.keep"; // token-bound, renewable dynamic-base retention lease
+constexpr const char* kZoneControlPlay = "zone.control.play"; // token-bound, short Play-viewer retention grant
+constexpr const char* kZoneControlStop = "zone.control.stop"; // token-bound, confirmed dynamic-base stop
 constexpr const char* kHostDrain     = "host.drain";
 constexpr const char* kHostUndrain   = "host.undrain";
 constexpr const char* kHostShutdown  = "host.shutdown";
@@ -167,6 +179,7 @@ struct ZoneStart {
 	StartReason    reason      = StartReason::Boot;
 	nlohmann::json start_from;           // opaque to H (zone-state.md's state reference); null: boot from the DB
 	std::string    admin;                // gm_boot: who asked (logged)
+	std::string    boot_token;           // World-minted per-run UUID; optional for rolling compatibility
 };
 nlohmann::json ZoneStartJson(const ZoneStart& s);
 bool ParseZoneStart(const nlohmann::json& body, ZoneStart& out, std::string& error);
@@ -181,6 +194,7 @@ struct Reply {
 	uint32_t    zone_id     = 0;
 	uint32_t    instance_id = 0;
 	uint16_t    port        = 0;
+	nlohmann::json data; // an op's optional payload (null: none); passed through as it came
 };
 nlohmann::json ReplyJson(const Reply& r);
 bool ParseReply(const nlohmann::json& body, Reply& out, std::string& error);
@@ -286,6 +300,7 @@ struct Boot {
 	StartReason reason      = StartReason::Boot;
 	std::string admin;           // gm_boot: told the outcome
 	bool        is_static   = false; // the start's is_static (a retried start sends it again)
+	std::string boot_token;          // stable across retries and retained after ZoneUp by the host
 	bool        answered    = false; // the host said ok (or exists): it waits for the zone's own registration
 	bool        exists      = false; // the host refused it as `exists`: the zone may be one that is ending (an idle
 	                                 // timeout or a stop): its zone.stopped sends the start again (ZoneEnded)

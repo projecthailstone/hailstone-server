@@ -12,8 +12,8 @@ M8, and section 10 for M9). **Not done:** Node is not yet in the build image (ow
 and the two Dockerfile lines in `gui.md` ("Before you start") still have to go into the image's Dockerfile, which is
 in the hailstone-test-server repository (`docker/Dockerfile`); until then Node is installed into the running
 container by hand. **Left for later:** Add-ons section and add-on API tokens (step 5, answer 31), process
-supervision, Deploy, Cluster, Dashboard and backups (step 5), live operations, rules, logs, accounts and the in-game
-tools (step 6).
+supervision and the in-game tools (step 6). Deploy, Cluster, Dashboard and backups (step 5) and live operations,
+rules, logs and accounts (step 6) are now built; see this document.
 
 This is the part of the management system (plan: "Management system (replaces Spire)") that step 4 needs: the
 control service `hs-control`, its API, admin accounts and the audit log, the `hsctl` command-line tool, the web GUI,
@@ -177,7 +177,9 @@ bounded queue caps the memory an unauthenticated caller can make hs-control use 
     "secret_key_file": "hs-control/secret.key",
     "quests_git": "",
     "session_idle_minutes": 30, "session_max_hours": 12,
-    "workers": 4
+    "workers": 4,
+    "live_position_hosts": ["zonehost-a", "zonehost-b"],
+    "crash_alert_destination_file": "/var/lib/hailstone-private/crash-webhook"
 } }
 ```
 
@@ -191,6 +193,11 @@ bounded queue caps the memory an unauthenticated caller can make hs-control use 
   API. On the test server the only other container is MariaDB. When a stack adds containers, hs-control's server
   gets its own internal network (`networks: hsctl: internal: true`) shared with nothing but the published port.
 - `quests_git` empty means the configured quests folder (the folder `quests:export` writes).
+- `live_position_hosts` is the exact, case-sensitive set of authenticated zone-host names allowed to serve live
+  position reads through the REST route and WebSocket feed. It defaults to an empty set, which denies all such
+  reads. Use names reported by the zone-host hello; wildcards, prefixes and aliases are not accepted. This is a
+  configured installation boundary shared by users with `live.positions.read`; it does not provide Spire's
+  per-game-connection grants.
 - `secret_key_file` holds 32 random bytes (mode 0600) that encrypt TOTP secrets. hs-control creates it at first start.
 
 Decision: the listener refuses non-loopback addresses by default, and the only exception is the explicit container flag.
@@ -280,9 +287,27 @@ the cost is that a new tab needs a new login, which is acceptable for an admin t
 | `GET/POST tokens`, `DELETE tokens/{id}` | any (own tokens) | API tokens for hsctl and scripts |
 | `GET audit?actor=&action=&target=&since=&until=` | `audit.read` | Pages of audit rows |
 | `GET status` | `status.read` | World link state, feed set and version, zones (from world), Spire still running (yes/no), build |
+| `GET players?q=&offset=` | `players.read` | Online player roster; returns short-lived opaque selections for authorized actions or inspection |
+| `POST players/inspect` `{id, selection}` | `players.inspect` | Audited, bounded live coin and inventory snapshot from the owning zone; includes the client possessions mask as a decimal string for slot gating; never writes player state |
+| `POST players/action` `{id, selection, action, message?}` | `players.manage` | Audited live kick or message; the intent is persisted before World dispatch |
+| `POST players/heal` `{id, selection, action: "heal"}` | `live.actions.manage` | Audited live health restore; the intent is persisted before World dispatch. The target zone's `EnableHailstoneLiveActions` rule must also be enabled and defaults off. |
+| `POST players/teleport` `{id, selection, action: "teleport", position: {x,y,z}}` | `live.actions.manage` | Audited same-zone player repositioning through the owning zone thread; X/Y/Z must be finite within ±100,000. The target keeps its current heading and zone/instance. The target zone's `EnableHailstoneLiveActions` rule must also be enabled and defaults off. |
+| `POST players/summon` `{id, selection, action: "summon", position: {x,y,z}}` | `live.actions.manage` | Audited same-zone summon to operator-entered EQ world coordinates, using the target's one-use selector and the owning zone thread. Coordinates use the same bounds, collision-floor check, preserved heading and default-off `EnableHailstoneLiveActions` rule as teleport. This is not the beta's camera-driven 3D Play Mode. |
+| `POST players/kill` `{id, selection, action: "kill"}` | `live.actions.manage` | Audited GM kill request to the active player through the owning zone thread, using the established server kill-player path. The target zone's `EnableHailstoneLiveActions` rule must also be enabled and defaults off. |
+| `POST players/ban` `{id, selection, action: "ban", reason}` | `live.actions.manage` | Audited permanent account ban through the owning zone: the reason is 1–200 UTF-8 bytes without control characters, the account must be ordinary and unbanned, and current sessions are disconnected after persistence and World flag propagation. The reason is retained in the account ban reason and audit intent. The target zone's `EnableHailstoneLiveActions` rule must also be enabled and defaults off. |
+| `POST players/inventory/move` `{id, selection, action: "move_item", from_slot, to_slot, expected_from_item_id, expected_to_item_id}` | `live.actions.manage` | Audited whole-item move or swap. Slots must be distinct enabled equipment, top-level carried, cursor (33) or general-bag child (251–350) slots; expected item IDs are compared on the owning zone thread (`expected_to_item_id: 0` means empty). The strict inventory transaction must commit before success is returned. A bag cannot go inside a bag or onto the cursor, and a child needs a parent container that accepts the item. Cursor moves need an empty destination and a queued cursor is refused. A swap with a worn item must move the replacement onto the equipment slot. Worn items must pass class, race, deity, level, two-hand, dual-wield and augment checks. Trading players and traders are refused. A swap the server cannot finish is rolled back and disconnects the player so inventory reloads from the database. Bank, shared bank, cursor-bag and trade slots are excluded. Live acceptance of bag and cursor moves is open. |
+| `POST players/inventory/remove` `{id, selection, action: "remove_item", slot, expected_item_id, force_empty}` | `live.actions.manage` | Audited compare-and-remove in enabled equipment, carried slots, general bag children within declared bag capacity, and an unlocked non-bag cursor-front item. Cursor-bag contents and bank/shared-bank/trade/world slots are refused. Removing a nonempty bag requires `force_empty: true` and destroys its contents. |
+| `POST players/inventory/item` `{id, selection, action: "set_item" or "update_item", slot, expected_item_id, ...}` | `live.actions.manage` | Audited compare-and-set/update. `set_item` also requires `item_id` and permits an expected ID of 0 for an empty slot. `update_item` requires a nonzero expected ID. Optional charges (0–32766), attuned, color and up to six augment IDs are applied only when supplied; an explicit empty augment array clears augments. `-1` charges only retains an already unlimited item. Enabled equipment, carried slots, general bag children within declared bag capacity, and an unlocked cursor-front item are supported; cursor-bag contents and bank/shared-bank/trade/world slots are refused. The strict inventory transaction must commit before client sync and success. |
+| `POST players/inventory/coin` `{id, selection, action: "set_coin", platinum, gold, silver, copper}` | `live.actions.manage` | Audited carried-coin update. Each denomination is bounded to 2,000,000,000 and the strict database transaction must commit before success. |
+| `GET live/positions?host=&zone=&instance_id=&combat=` | `live.positions.read` | One bounded snapshot from the named connected zone host. GM, admin and owner roles can read it. `combat` is `true` or `false`; the default is false. The zone's `EnableHailstoneLivePositions` rule must also be enabled. The continuous zone-position feed is available over WebSocket; authorization remains role-wide rather than game-connection-scoped. |
+| `GET live/inspect?host=&zone=&instance_id=&id=&kind=&token=&name=` | `live.inspect.read` | Read-only bounded coin and actual loot snapshot of a selected live NPC, pet, or NPC corpse. The zone rechecks actor kind, ID, incarnation token and name on its owner thread. New zone hosts include a 64-character SHA-256 `revision` compare token and use zero-based `items[].index` values in snapshot order; these indexes are not client corpse slots. Older compatible hosts may omit `revision`. Player corpses are refused. GM, admin and owner roles can read it; this permission does not grant live edit access. |
+| `POST live/action` `{host, zone, instance_id, id, kind: 1 | 2 | 3, token, name, action, ...}` | `live.actions.manage` | Audited heal, kill, depop and collision-ground move for an ordinary live NPC (`kind: 1`); pet actors (`kind: 2`) support heal; NPC corpses (`kind: 3`) support only move and remove. The intent is stored before dispatch; the owning zone rechecks actor kind, ID, incarnation token and name. NPC corpse actions refuse player corpses, stale identities and corpses being looted. NPC corpse removal uses the normal depop flag and does not touch player corpse persistence. Move preserves heading and applies the actor Z offset. `EnableHailstoneLiveActions` and live positions must both be enabled in the zone; both rules default off. |
+| `POST live/loot` `{host, zone, instance_id, id, kind: 1 | 3, token, name, op, revision, ...}` | `live.actions.manage` | Audited compare-and-swap live NPC and NPC-corpse loot `add`, `update`, `remove`, `clear`, and `coin` operations. Item edits accept up to six validated augment IDs and finite charges 0–32766; each coin denomination is bounded to 100,000,000. Updates require `index`, `expected_item_id`, and replacement `item_id`; optional `charges` preserves the current value when omitted, including unlimited `-1`. Removes use the snapshot `index` and current `item_id`. The zone rechecks actor identity, revision, item identity and equipment state on the owning thread. Pet actors and player corpses are refused, and an NPC corpse being looted is refused. A timeout is audited as `unknown`; inspect the actor before retrying. The zone's `EnableHailstoneLivePositions` and `EnableHailstoneLiveActions` rules must both be enabled and default off. |
 | `GET quests?q=&prefix=&kind=` | `quests.read` | Paths, checksum, attach target, updated_at and updated_by. `q` searches path and body |
 | `GET quests/file?path=` | `quests.read` | Body, checksum, attach |
 | `POST quests/check` `{path, body}` | `quests.read` | Syntax and header results (below). Writes nothing |
+| `POST quests/source` | `quests.read` | Start an enabled GitHub refresh with `{kind, repo, ref, legacy}`. Returns a ticket |
+| `GET quests/source?ticket=N` | `quests.read` | Poll from the same session or token. HTTP 202 means pending. Collect the items once |
 | `GET quests/history?path=`, `GET quests/history/{sha}?path=` | `quests.read` | Git log for a path; one version and its diff |
 | `POST quests/tests` `{changeset?, paths[]}` | `quests.test`; with a `changeset` holding scripts, `quests.edit` | Starts a test job. Returns `{job}`. Testing a draft runs its unpublished code |
 | `POST quests/reload` `{zones: "*" or [short names], reset_timers: false}` | `quests.reload` | Reload without a change |
@@ -295,6 +320,43 @@ the cost is that a new tab needs a new login, which is acceptable for an admin t
 | `POST changesets/{id}/abandon`, `POST changesets/{id}/revert` | `changes.edit` / `changes.publish` | Revert makes and returns a new draft holding the before values |
 | `POST content/apply` | `content.apply` | Same as `#content apply`: publishes direct edits made to fed tables outside change sets |
 | `POST content/published` `{version?, changesets?, reloads?, npc_types?, spawn_groups?, spawn_zones?, spawns?, quests?, reset_quest_timers?, summary?}` | `content.apply` | Sends world one `content.published` (slice M4a): adopt, invalidate every zone, one GM line. For publishes made outside change sets (`hs-control content:publish`) and to re-deliver by hand; change sets send it themselves (M4b) |
+| `GET crashes?q=&state=&release=&offset=`, `GET crashes?id=` | `logs.read` + `cluster.read` | [Crash triage](#crash-triage); ID lookup returns one selected event and cannot be combined with other filters |
+| `GET crashes?group=stack` or `GET crashes?exact_stack=` | `logs.read` + `cluster.read` | [Stack groups and member events](#crash-triage) |
+| `POST crashes` | above + `cluster.manage` | Resolve or reopen one event or a reviewed stack group |
+| `GET crash-archive?offset=`, `?fingerprint=` or `?server_version=` | `logs.read` + `cluster.read` | [Stored crash metadata](#stored-crash-metadata) |
+| `POST crash-archive` | above + `cluster.manage` | Import metadata or resolve/reopen a reviewed record or fingerprint group |
+| `GET configuration`, `GET webhooks` | `admins.manage` + `logs.read` | [Startup settings and webhook routing](#startup-settings-and-webhooks) |
+| `POST webhooks` `{name, url}` | `admins.manage` | Create a Discord webhook record; returns only its name, configured state and one-way URL fingerprint |
+| `PUT webhooks/{id}` `{expected: {name, fingerprint, deleted}, name, url?}` | `admins.manage` | Optimistic update. Omit `url` to keep the stored destination; pass an empty string to clear it. Raw URLs never appear in responses or audit fields |
+| `DELETE webhooks/{id}` `{expected: {name, fingerprint, deleted}}` | `admins.manage` | Delete an unreferenced record. Returns 409 while any log category or player event points at it |
+| `PUT configuration/crash-webhook` `{url}`, `DELETE configuration/crash-webhook` | `admins.manage` + `logs.read` | Change the local crash-alert destination; the URL is never returned or audited |
+| `GET chat?mode=&q=&offset=&filter=` | `players.read` + `logs.read` | [Channels, reservations, saylinks, active owners or summary](#chat-administration) |
+| `GET chat/owner-accounts` | `players.read`, `logs.read`, `admins.manage`, `accounts.read` | Takes a required nonblank `q` (up to 64 UTF-8 bytes) and an optional numeric `offset`. Searches non-deleted characters by character or account name, and by character or account ID when `q` is numeric. Returns `rows` and `more`, with up to 50 rows ordered by character ID. Each row has string fields `id`, `name`, `accountId` and `accountName`, with empty strings for missing values. |
+| `GET chat/spire-history?mode=&id=&before=` | Both chat read permissions plus `audit.read` | Read-only [Spire chat history](#spire-chat-history) with the same record ID and cursor as HS Control history. |
+| `GET chat/validate?mode=&id=&name=&owner=` | Both chat read permissions | Advisory draft checks. Pass the phrase in `name` for saylinks and omit the ID for a new record. |
+| `GET chat/history?mode=&id=&before=` | Both chat read permissions plus `audit.read` | Exact record history. Use the returned `next` as the next `before` cursor. |
+| `POST chat` with `mode`, `before`, `after`, `reason` | Both read permissions plus `admins.manage` | Stored changes with optimistic comparison and audit. Use a null before row for creation or a null after row for deletion. |
+| `GET currency-balances?currency=&q=&offset=` | `content.read` + `players.read` + `logs.read` | [Currency holders and totals](#currency-lookup) |
+| `GET currency-account?currency=&character=` | `content.read` + `players.read` + `logs.read` | Exact active character and saved balance, including zero |
+| `GET currency-adjustments?currency=&offset=` | `content.read` + `players.read` + `logs.read` | [Adjustment history](#currency-lookup) |
+| `POST currency-adjustments` | All three read permissions plus `players.manage` | Queue an adjustment with a reason, exact name, expected amount and unique request ID |
+| `GET currency-replacement?currency=&target=` | `content.read` + `players.read` + `logs.read` | [Replacement preview](#currency-lookup) |
+| `GET storage?character=&mode=&offset=` | `players.read` + `logs.read` | [Player storage](#player-storage), achievements and mercenaries |
+| `POST quest-state/create` | Inspection permissions + `changes.publish` | [Create a runtime bucket](#quest-state) |
+| `POST quest-state/update` | Inspection permissions + `changes.publish` | [Edit a runtime bucket](#quest-state) |
+| `POST quest-state/value` | `players.read` + `logs.read` + `quests.edit` + `players.manage` | [Inspect a quest value](#quest-state) |
+| `GET quest-state/history?mode=&id=&before=` | `players.read` + `logs.read` + `quests.edit` + `audit.read` | [Bucket history](#quest-state) |
+| `GET quest-state/spire-history?mode=&id=&before=` | `players.read` + `logs.read` + `quests.edit` + `audit.read` | [Archived player bucket history](#quest-state) |
+| `GET quest-state?mode=&q=&scope=&state=&offset=` | `players.read` + `logs.read` + `quests.edit` | [Quest metadata](#quest-state) |
+| `GET zone-map?q=&expansion=&zone_type=&min_level=&bind=&combat=&outdoor=&hotzone=&offset=` | `content.read` | [Zone search](#zone-map) |
+| `GET rule-zones` | `rules.read` | Active ruleset IDs reported by zones; this does not verify per-rule values |
+| `GET zone-map?id=` | `content.read` | Zone and locations by `zone.id` |
+| `GET zone-paths?id=&after=` | `content.read` | Shared path nodes by `zone.id` |
+| `GET item-models?q=&slot=&type=` | `content.read` | [Item model IDs](#asset-viewer) matching published items |
+| `GET item-icon-index?q=` | `content.read` | Distinct published icon, equipment mask and type combinations, up to 50,000 |
+| `GET item-icons?q=&icon=&type=&slot=&offset=` | `content.read` | [Item icon references](#item-icons) |
+| `GET client-files?type=` | `content.read` + `changes.publish` | [Client file](#client-files) attachment for `spells`, `skills`, `basedata` or `dbstring` |
+| `GET client-file-columns` | `content.read` + `changes.publish` + `changes.edit` | Spell and string column order for local review |
 | `GET content/tables` | `content.read` | The table descriptors (below) |
 | `GET content/{table}?q=&<column>=&zone=` | `content.read` | Search and filters from the descriptor |
 | `GET content/{table}/row?key=` | `content.read` | The row and its `base_hash` |
@@ -305,6 +367,7 @@ the cost is that a new tab needs a new login, which is acceptable for an admin t
 | `POST quest-data/check` `{document}` | `content.read` | Slice M9: one document checked as `quest-data:check` does (structure, compile, references), without writing: `ok`, `canonical`, `base_hash`, `errors`, `warnings`, `compiled_bytes`, and `scripts`, the published scripts calling `quest.data("NAME")` |
 | `GET audit/verify` | owner | Walks the sealed audit chain; reports the first break and unsealed rows older than 10 minutes |
 | `GET jobs/{id}` | owner of the job, or `audit.read` | State, output so far, result |
+| `POST jobs/{id}/cancel` | `deploy.run` and job owner | Request cancellation of an active HS Control source build |
 | `POST resume/rotate` | `cluster.manage` | Step 5, slice C5-1 (client-resume.md 5.3): a new current resume key in `resume.key`, the old current becomes the previous one; answers the key ids only; audited `resume.rotate`. `hsctl resume rotate`. hs-control also rotates the key when it is 7 days old (checked hourly), audited `resume.rotate` with source `system` and admin name `hs-control` |
 | `GET ws` (upgrade) | any | The WebSocket (below) |
 
@@ -332,6 +395,19 @@ Server to client:
 {"type": "event", "topic": "content.version", "data": {"set": "…", "version": 118, "changeset": 42}}
 {"type": "event", "topic": "world", "data": {"connected": true, "zones": 31}}
 ```
+
+Subscribe to `live/positions/{host}/{zone}/{instance_id}` with `live.positions.read` for a shared zone-position feed. This passive feed does not renew a dynamic zone's retention lease. For an explicit Play grant on a running base zone, the same socket must also subscribe to `live/play/{host}/{zone}/{boot-token}` with `live.positions.read` and `cluster.manage`. Use the exact boot token returned by zone status. HS Control renews the 13-second owner-thread grant every ten seconds after a successful permission check while both topics remain subscribed. Permission is rechecked every ten seconds, and no Play renewal occurs until that check succeeds. At most 64 Play topics are renewed at a time. If the auth store cannot confirm permissions, HS Control removes the Play topic and stops renewal. A stale token or failed renewal publishes `status: stale` and stops retries. Unsubscribing, disconnecting, or losing either permission stops future renewals. Static and instanced zones cannot be retained this way. The Cluster page's explicit **Keep active** control remains a separate 20-second operator lease.
+The host must also appear exactly in `control.live_position_hosts`; a rejected host is refused at subscription and
+cannot trigger a poll. Instance IDs use canonical decimal spelling, so leading-zero aliases are rejected.
+The server samples the named zone host every 200 ms while at least one socket is subscribed, shares one in-flight
+request and delta cache per topic, sends a full baseline first, then changed rows and removed entity IDs. The zone
+owns its sequence and snapshot on its zone thread; HS Control rejects gaps and requests a new baseline. An idle
+sample sends no event. Each frame has `status`, `seq`, `full`, `changes` and `removed`; the zone caps capture at
+6,000 actors and 900 KiB, below the 1 MiB host envelope. Timeout, disabled or invalid data clears cached rows and
+publishes a `stale`, `disabled` or `too_large` status; the next successful poll sends a full baseline. The topic
+stops polling when its last subscriber leaves. This stream is read-only and uses operator role permissions; it does
+not implement Spire's per-game-connection authorization or play controls. Live inspection, audited GM actions and
+inventory edits exist as separate API and dashboard features (the route table above and the live zone dashboard).
 
 `audit` needs `audit.read`. A session that ends (logout, expiry, disable) closes its sockets. In step 5 the same socket
 carries logs, the player list and metrics.
@@ -475,7 +551,7 @@ they ask `hs::control::auth::PublishRouteFor` (direct, review or denied) and `Ma
 | `admin_id`, `admin_name`, `role` | | Name and role as they were. For `ingame` and `world`: the game account and character |
 | `request_id` | `CHAR(16)` | |
 | `action` | `VARCHAR(64)` | `auth.login`, `auth.login_failed`, `auth.totp_failed`, `admin.create`, `admin.role`, `token.create`, `changeset.publish`, `changeset.revert`, `quests.reload`, `content.apply`, ... |
-| `result` | `ENUM('ok','denied','failed')` | |
+| `result` | `ENUM('ok','denied','failed','requested','unknown')` | `requested` records accepted intent before a separately audited live outcome. `unknown` means the operation may have applied, but its final state could not be confirmed; inspect the target before retrying. |
 | `target_type`, `target_key` | `VARCHAR(64)`, `VARCHAR(512)` | For example `npc_types` and `{"id":1234}`, or `quest_scripts` and `{"path":"..."}` |
 | `changeset_id`, `content_version` | `BIGINT NULL`, `INT UNSIGNED NULL` | |
 | `before`, `after` | `LONGTEXT NULL` | The whole row as canonical JSON (below). The whole body for a script. NULL for an insert's before or a delete's after |
@@ -791,6 +867,104 @@ for `#reload`.
 
 ## Quests section
 
+### Lua quest reference
+
+Open Quests → Browse Lua quest API with `quests.read`. Search for a method,
+function, constant, property or event. Select the matching scope to see
+overloads. Copy a signature as a reference and replace argument types with
+Lua values before running a script. An ellipsis means the index could not
+infer the arguments.
+
+Search by return type, entity, event field or rule key. Select an event
+and check the entity before copying a handler. A callback may receive
+different fields for a player and an NPC. The older labels
+`event_aa_gained`, `event_aa_exp_gained` and `event_read` lead to the
+Hailstone names `event_aa_gain`, `event_aa_exp_gain` and `event_read_item`.
+
+For `event_trade`, entries under `e.trade` are optional. An NPC has four
+hand-in slots. Fields `item5` through `item8` may repeat those items.
+Counting them again can grant duplicate rewards. A Bot cursor trade
+supplies only `item1`. A Bot trade window has up to eight slots.
+
+By default, **Find examples** searches published quests on this server.
+Choose **Show lines** to preview a script or open it in the editor. Check
+each match in context. Comments, paths and other overloads may match.
+These requests require quest read access. The browser never sends the
+script to an external search provider.
+
+#### Select public GitHub quest sources
+
+Direct refresh is optional on Linux. An empty `control.quest_source_helper` in
+`hailstorm.json` disables it by default.
+
+To enable it, set that key to the absolute path of
+`utils/control/quest_sources.py` in a trusted, matching Hailstone checkout. Put
+Python 3.10+ and Node 22.12+ on the hs-control `PATH`, then restart the
+controller.
+
+Downloads use public GitHub over HTTPS from `codeload.github.com` only, without
+credentials. Enable this only if `quests.read` operators may initiate outbound
+requests for public repositories.
+
+Choose a repository branch or tag, then select **Refresh from GitHub**. Metadata
+or Lua text appears in the tab. A failed refresh keeps the previous source.
+
+Each controller runs one job at a time, with a 180 s limit and 16 MiB maximum
+JSON. Completed tickets are caller-bound and expire after 45 s. For larger
+sources, use the existing manual command.
+
+**Manual import**
+
+1. Open **GitHub definitions** or **GitHub examples**.
+2. Enter `owner/repo` in **Definitions repository** or **Examples repository**.
+3. Under **Branch or Tag**, choose Branch or Tag, then fill in **Name of branch or tag**. A command appears once the entries are valid.
+4. Run that command yourself from a trusted Hailstone checkout using `python3`. Definitions also need Node.
+5. The helper downloads from public GitHub over HTTPS into a new temporary directory. No GitHub credentials are needed.
+6. For definitions, load the returned `reference.json`. For examples, select the returned examples folder. No source changes until you import.
+
+If the examples include legacy Windows text, select **Convert Windows-1252
+files to UTF-8**. The helper leaves valid UTF-8 alone and reports the number
+of files converted. This choice applies to the current command only.
+
+**Remember selection on this device** saves your entries in this browser. **Forget** removes the saved copy but leaves the current fields filled.
+
+#### Compare Lua definitions from another checkout
+
+Choose a trusted, compatible Hailstone branch or tag in a separate checkout.
+From the current Hailstone Server repository root, run the exporter against that
+checkout’s zone directory.
+
+~~~sh
+node hs-control/web/tools/export-quest-api.mjs /path/to/other/zone > reference.json
+~~~
+
+If the export fails, discard `reference.json`, because the redirect creates or
+overwrites it even on failure.
+
+In the Quest API browser, pick the local JSON file. Choose **Use bundled
+definitions** to reset.
+
+Your definitions stay in the tab and no source is uploaded. Signatures may appear
+in the URL fragment.
+
+#### Choose a quest example source
+
+Select examples independently of the definitions. Choose **Lua script files** or
+**Lua script folder** from a trusted local checkout. Sources must be UTF-8
+`.lua`, with limits of 2 MiB per file, 64 MiB total and 20,000 files. Hidden
+children are ignored, and sources are read-only in the tab. An invalid selection
+retains the previous source, so check the current source before searching.
+Searches match paths or bodies as literal, case-insensitive text. Inspect an
+entry, then use **Find examples** and **Show lines**. **Use published quests**
+resets to server mode, which sends the search term on demand and permits editor
+links.
+
+The dashboard build indexes registrations, event handlers, zone call
+sites and rule definitions. It omits implicit Lua state and method
+receivers. Signatures and exports come from source inspection. Check the
+running zone build and script context before relying on an entry.
+Rebuild the web assets after changing a binding.
+
 ### Lua check
 
 `hs-control/quests/lua_check.cpp`:
@@ -856,7 +1030,1314 @@ highlighting. The check runs as you type (debounced 500 ms through `quests/check
 draft, Test, Save and publish, History (list, view, diff, restore). An open script refuses to save over a newer
 publish (409 on `base_hash`) and offers a 3-way merge view. Without `quests.edit` the page is read-only.
 
+## Live zone dashboard
+
+Open **Status** to inspect the runtime **World lock**. A lock restricts
+new logins to accounts meeting `GM:MinStatusToBypassLockedServer`.
+Existing sessions continue. This setting belongs to the running world.
+It does not change the startup configuration.
+
+With `status.read` and `cluster.manage`, select **Refresh world lock**,
+enter the maintenance reason and confirm **Lock world** or **Unlock
+world**. If another operator changes the state or the response is
+uncertain, refresh and check Audit before acting again. A lock does not
+drain zone hosts. Arrange player warnings separately.
+
+Scroll to **Zone servers**. Search by short or long
+zone name, port, `#ID` or `@instance`. Filter occupied, booting, sleeping
+or idle servers. With cluster access, also filter static and dynamic zones.
+
+**Show players** requires `players.read`. Load further pages to include
+more names in local searches. Zoning players and ambiguous matches appear
+separately. The roster and zone reports can arrive at different times.
+Refresh after a transfer settles before acting. The **Players** page
+also shows character class, race, guild and client where world supplies
+those fields. An em dash means information is unavailable.
+
+With `live.actions.manage`, the Players page can restore health, teleport
+within the current zone, kill or permanently ban an ordinary active player.
+The target zone must have `Zone:EnableHailstoneLiveActions` enabled; it defaults
+off. A ban requires a reason, blocks future login, propagates the account flag
+to World and disconnects the current session. Account bans created here can be
+reversed from **Accounts**. If a request times out or outcome auditing fails,
+check the target's account status and Audit before retrying; the selection is
+one-use and must be refreshed.
+
+**Show processes** requires `cluster.read`. Each zone shares the CPU,
+resident memory and uptime figures of its host process. Count each
+process once when totaling resource use. Check sample age and PID,
+especially after a restart. A new process can take one reporting
+interval to supply fresh measurements. Updated Linux nodes also report
+OS, architecture, numeric kernel version, logical CPU count and host
+uptime. Linux nodes also report a sanitized distribution ID and version from
+`/etc/os-release`, plus the process count visible in the node's PID namespace.
+In a container this is a container-visible process count, not a claim about
+every process on the physical host. Older nodes can omit these fields.
+
+**Online clients** includes character selection and zone transfers. **Players in
+zones** is the sum of reported zone populations. **World uptime** measures
+time since world started, including time before the controller connected.
+Status refreshes every ten seconds while visible. Older world builds can omit
+the new counts and uptime.
+
+The **Cluster** page refreshes its zone list only while the page is visible.
+It checks every second through 100 active zones, every five seconds for 101–500,
+every ten seconds for 501–1,000 and every 30 seconds above 1,000. This follows
+the beta's zone-list backoff. Showing a hidden page refreshes immediately.
+Host CPU, memory, disk and network samples are still supplied by hs-node about
+every ten seconds; refreshing the page does not make those source samples newer.
+
+With `cluster.read`, **Host utilization** shows a Linux node's aggregate
+and per-core CPU usage, memory use, disk throughput and network traffic.
+Samples arrive about every ten seconds. Rates need two comparable samples.
+Missing or reset counters leave gaps. Readings older than 30 seconds are
+stale. These CPU percentages describe the host, while an individual
+process can exceed 100% by using several cores.
+
+Memory use comes from total and available memory visible in `/proc`.
+CPU and memory may include work outside a container. Disk rates cover the
+first recognized whole disk in Linux device statistics. Network rates sum
+all interfaces in the node's network namespace, including loopback.
+Rates use bytes per second and binary multiples. No interface or disk
+names are sent to the dashboard.
+
+## Operator guide
+
+**Guide** at `#/guide` searches 45 chapters bundled from this manual and the [operator reference](control-reference.md).
+Select a chapter to create a shareable hash link such as
+`#/guide?topic=scheduled-restarts`. Search text stays in the tab. The
+guide is public documentation packaged with the web assets. Only include
+public material in the sections selected by `tools/operator-guide.mjs`.
+
+## Operator release notes
+
+With `deploy.read`, open **Deploy → Operator release notes** to generate a
+plain-text summary of changes between two Hailstone revisions. The dashboard
+uses the committed release as the base if its full Git revision is available
+locally. Choose a local target release or the checkout’s HEAD. This selection
+is independent of deployment controls. Run the displayed command in a checkout
+with the relevant public history. If the installed release is unavailable
+or has a development label, replace BASE and TARGET with known revisions.
+Dirty builds and inconsistent release metadata also require a manual range.
+For older inventories that omit metadata, verify the suggested revisions
+before use. Changing the range or replacing an import clears the previous
+output.
+
+The Deploy page shows source checkout status when `control.source_dir` is set in
+`hailstorm.json`. A relative value is resolved under the server directory. The
+status includes branch or detached HEAD, full commit SHA and whether tracked or
+untracked files differ. It does not expose the checkout path or file names.
+With `deploy.read`, **Local branch** lists refs already present in that
+checkout. With `deploy.run`, **Select local branch** can switch a clean
+checkout to one of those refs. The route uses
+`git switch --no-guess --no-overwrite-ignore`, never fetches, pulls, resets,
+removes files or overwrites ignored files, and refuses a dirty checkout, an
+active source build, an in-progress git operation (merge, rebase, cherry-pick,
+revert or bisect), or a detached HEAD commit not contained by any local branch.
+Refused and failed selections are audited alongside successful switches, which
+record the previous branch. Branch selection and build start are serialized,
+and the dashboard refreshes checkout status after switching. The operator must
+fetch or create branches outside HS Control before selecting them.
+With `deploy.run`, choose **Build current HEAD** to run the configured clean
+checkout's current commit through `utils/release/hs-release`. `POST source/build`
+requires `{"sha": "<40 lowercase hex>"}` naming the commit shown by
+`GET source/status` (missing or malformed values return 400) and records that
+SHA in the audit log. HS Control checks the tree again before starting, fails
+the job without running `utils/release/hs-release` if HEAD differs from the
+requested SHA, never changes branches or fetches, and runs one build at a time.
+The job produces a complete unsigned release under `releases/<sha>.partial`; it
+does not sign, publish or deploy it. A successful job reports that the artifact
+awaits operator signing. The job owner can cancel it; cancellation stops the
+build process group and leaves any partial files for operator review. Build
+output is not returned because subprocess diagnostics can contain private paths
+or credentials. An empty source directory disables builds.
+
+```sh
+git log --no-merges --format="%cs%x09%h%x09%s" BASE..TARGET
+```
+
+Paste the output or use **Load local summaries** with a UTF-8 text or
+TSV file, up to 1 MiB. Each line contains a date, abbreviated
+revision and subject separated by tabs. **Generate notes** groups subjects
+by leading category, keeps issue references and skips repeated revisions.
+Choose **Only categorized changes** to group labels such as Fix and Bug Fix,
+skip release entries and repeated titles, and optionally omit titles already
+in previous notes. Choose **Markdown release format** to generate
+headings and Hailstone pull request links. In that mode only, an optional
+fourth column can supply a public author handle. Exclude personal data,
+private issues and operational details. Review the edited result and use **Copy notes** before
+leaving the page. The text stays in the
+browser. The dashboard does not deploy, publish or connect to GitHub to generate notes.
+
+### Discover the latest stable release
+
+In a public Hailstone Server checkout, run `python3
+utils/control/release_summaries.py > summaries.tsv`. It gets GitHub's latest
+published stable release without credentials, then reads local history from that tag
+to HEAD. Optionally add `--target` with a full lowercase commit SHA.
+
+After a successful run with nonempty output, choose **Load local summaries** in
+Operator release notes. The dashboard makes no outbound requests. A failed run can
+leave the file empty.
+
+The tag and history must exist locally. If there is no stable release or local tag,
+choose a range and run `git log` yourself.
+
+## Startup settings and webhooks
+
+Open **Configuration** at `#/configuration` with `admins.manage` and
+`logs.read`. The top section shows the settings HS Control loaded at
+startup. It includes the world lock and client limit, Telnet and world HTTP
+switches, zone port range, default status, database updates and migration
+settings, and reload history length. A running world can have a different
+lock state. Check Status before acting.
+
+**World address** and **Local address** show whether the corresponding
+startup settings contain a nonblank value. Older controllers show Unknown.
+These indicators do not check reachability. To verify the actual values,
+inspect the private server configuration locally. The API omits both addresses.
+
+The Configuration page shows operator names, numeric IDs, configuration status
+and routing references. The authenticated API also returns a one-way URL
+fingerprint for stale-write checks; it never returns webhook URLs. It does not
+request a delivery test. A configured record has a nonblank destination.
+References include disabled log categories and player events.
+An orphan refers to an absent row. The log system accepts positive IDs
+below 300 and its database loader does not exclude rows marked deleted.
+Check the running process before relying on a deletion marker. The view
+fails closed above 4,096 definitions and references combined. It excludes
+quest script calls by name. Crash records are kept locally and are not sent
+to Spire or another hosted analytics service. The local crash-alert destination
+is separate from this inventory; see [Zone crash alerts](#zone-crash-alerts).
+
+Operators with `admins.manage` can add, rename, replace or clear a destination,
+and delete an unreferenced record. Updates require the current name, fingerprint
+and deletion state returned by the inventory. A stale update returns 409; refresh
+and review the new state before retrying. URLs are accepted only for the
+`discord.com` or legacy `discordapp.com` webhook paths over HTTPS and are limited
+to the database column's 255 bytes. Names are limited to 100 UTF-8 bytes without
+control characters. URL tokens are never returned or written into audit records;
+bound insert/update statements suppress SQL text logging, and the audit stores
+only a SHA-256 fingerprint and safe metadata. Delete refuses
+both enabled and disabled log-category or player-event references. After an
+edit or delete, use **Server reloads → Logs** to apply the database state to
+running processes. HS Control does not contact a destination or test delivery.
+
+## Crash triage
+
+Open **Crashes** at `#/crashes` with `logs.read` and `cluster.read`.
+Search by supervisor process name, release prefix and open or resolved state.
+Each page lists up to 50 abnormal exits, newest IDs first. An exit
+classified as `give_up` means the supervisor reached its crash limit.
+The detail panel can refresh a selected event by ID even when it is outside
+the current page; a state filter still hides an event that no longer matches.
+The view includes the recorded node, process, zone, exit status or signal,
+and a release identifier when available. Raw event details, crash logs,
+paths and tick pages stay out of the list response. Occurrence counts use the
+current page and group by process, exit kind, release, zone and exit cause.
+
+Select **Releases** for totals across retained crashes, independent of
+the current process or state filter. Each event contributes once using its
+latest decision. Check the open and resolved counts and the first and last
+times observed. **View crashes** selects the exact build, including any
+development suffix. Missing or malformed build IDs appear under **Unknown
+release**. **All crashes** clears the selection.
+
+"Stacks resolved / unique" counts distinct recognized crash stacks within each
+release. A stack counts as resolved only when none of its included events is
+currently open. Events with a missing or malformed stack key are left out of
+these two numbers, so `0 / 0` doesn't mean there were no crashes. The API
+omits these counts for process or state filters. "Resolved" is the recorded
+triage state and doesn't indicate that a fix has shipped. A dash means the
+server didn't supply the counts.
+
+Select **Stack groups** to compare retained crashes across releases.
+**Inspect stack** lists the matching events. Use **View crash** to review
+one event and its decisions. The detail panel links to **Logs** for server
+logs. New hs-node launches assign a random report ID and absolute crash
+directory to each process instance, preserving both across supervisor re-exec.
+The logger consumes the ID before child processes can inherit it. This keeps
+custom process working directories from changing the report location and
+prevents PID reuse or a carried child from redirecting the selected event to
+another report. HS Control loads the matching local report separately,
+with the same `logs.read` and `cluster.read` permissions, up to 1 MiB. Reports
+can contain private server paths. Availability is not guaranteed: clean exits,
+forced kills, older launches, and missing or removed files may have no report.
+Resolving a supervisor event affects only that event. Imported fingerprint
+decisions use the separate archive.
+
+Open a stack group and select Review stack decision. This requires
+`cluster.manage`. Check the total, open, resolved and per-release counts.
+Enter a reason of at most 200 UTF-8 bytes, then choose Resolve or Reopen and
+confirm the scope. Only events needing that transition change. Others keep
+their revision and history. Groups over 1,000 events cannot be decided here.
+After any error, or if the outcome is unclear, refresh and review again before
+retrying. Nothing retries automatically. Other groups are unaffected.
+
+The crash handler passes a SHA-256 key to the supervisor through a one-time
+file in the node state directory. It contains only the key. The input is
+the ordered sequence of recognized source basenames and line numbers.
+The same sequence gives the same key across releases, but moved lines
+change it. Matching keys alone cannot establish a common cause. Reports
+without recognized frames, older binaries and failed handoffs can leave
+an event without a key. Such events remain in the ordinary crash list.
+
+HS local stack groups use a SHA-256 key over validated, normalized source
+basenames and line numbers. Spire v6.0.0 archive fingerprints use a different
+contract: MD5 over newline-separated report lines matching its source-file
+extension checks, retaining the path after ` at ` when present. The identifiers
+are not interchangeable. Use an exact Spire fingerprint only in Crash Archive;
+use HS stack groups for locally captured supervisor events.
+
+Hailstone keeps crash logs and supervisor events locally. It does not upload
+stack traces or server metadata to Spire. The legacy `Analytics:CrashReporting`
+rule remains in the schema for compatibility, defaults off and does not enable
+uploads. HS Control crash triage and the separately documented, opt-in redacted
+Discord alert helper continue to work independently.
+
+To compare local traces, select one to sixteen .log or .txt files, each under
+2 MiB and at most 8 MiB in total, in the detail view. The browser extracts
+ordered C/C++ source file basenames and line numbers, ignores other fields and
+makes no upload. One file is listed, two are compared, and three or more are
+grouped by identical frame sequence with trace numbers. A missing or truncated
+trace cannot match. In a batch it is listed as unavailable. A match describes
+the recognized locations only. Review the original diagnostics privately before
+deciding on a cause.
+
+Choose **View crash** to inspect the last decision. Expand **Decision
+history** for revisions in reverse order, with reviewer, reason and time.
+History and release reports show up to 50 rows at a time. Decisions apply
+only to the selected event, even if other traces match.
+
+With `cluster.manage`,
+enter a reason of up to 200 UTF-8 bytes to resolve or reopen the event.
+Keep private details out of reasons. The server compares the selected row
+and revision under lock. Refresh a stale selection before deciding again.
+Each decision appends a revision to `hs_crash_actions` on Player and an
+audit entry in the same transaction. Run custom expand migration 41 first.
+On split installations the process event and audit tables reside on Logs.
+
+Triage tracks investigation status only. Resolution leaves the process,
+crash counter, zone ownership and automatic recovery policy unchanged.
+Confirm service health in Cluster. If no event reached the database during
+a control outage, examine the node's local records.
+
+When the event is missing, inspect the affected node's server directory
+read-only. `logs/crash/<host>-<pid>.rec` contains the host, PID, signal,
+thread kind, zone, instance, reason and time for a recorded crash. Check
+`logs/crashes/` for its report: supervised launches use
+`crash-<32 lowercase hex>.log`; legacy or fallback logging uses
+`crash_<zone-or-process>_<pid>.log`. Run `hs-node status` from the server
+directory and check the process's `last_exit.crash_id` when available; that ID
+names the supervised report. Compare the record with the node's local
+supervisor logs and process history before attributing a report to a process.
+The UI finds reports through a retained supervisor event, so it cannot load a
+report by event ID when that event was never recorded. Keep the original files
+intact and handle their contents as private diagnostics; reports can contain
+server paths and stack details. Local files do not establish a database event
+or an HS Control audit decision. See [zone-host crash records and
+reports](zone-hosts.md#47-logging-crash-attribution-and-the-watchdog) for the
+file and capture details.
+
+### Historical crash reports
+
+Open Crashes and use Crash Archive Review to load a .json export of at most 4
+MiB and 10,000 rows. The local preview stays in your browser. Saving selected
+metadata requires
+a separate import. Release and open-only filters apply to individual occurrences
+before grouping, so all counts and details reflect both filters. Rows without
+a fingerprint are listed separately. Run the query below on Spire v6.0.0 and
+save only its result value to the file, without a column heading. It exports
+the newest 10,000 rows and omits older ones. An export larger than 4 MiB is
+rejected. This five-field projection is the supported import format; a raw
+Spire API crash report contains additional fields and is rejected by the
+strict importer.
+
+```sql
+SET SESSION group_concat_max_len = 8388608;
+SELECT JSON_ARRAYAGG(JSON_OBJECT(
+  'id', id,
+  'server_version', server_version,
+  'fingerprint', COALESCE(fingerprint, ''),
+  'resolved', resolved,
+  'created_at', DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s')
+))
+FROM (SELECT * FROM spire_crash_reports ORDER BY id DESC LIMIT 10000) AS recent;
+```
+
+### Stored crash metadata
+
+Apply custom expand migration 43 on Player before using the archive.
+Use exports from one source database. The source report ID identifies
+each row in `hs_crash_archive`. Reimporting the same metadata preserves
+local decisions. Conflicting metadata for an existing ID rejects the whole
+selected range. Earlier successful ranges stay committed.
+
+`d41d8cd98f00b204e9800998ecf8427e` is the MD5 of empty input. Spire returns it
+when no frame is recognized, so it does not identify a shared crash. The
+archive treats these records as missing a fingerprint, lists each separately
+and refuses group decisions for them.
+
+The archive lists up to 1,000 records for an exact lowercase fingerprint.
+Larger groups cannot be reviewed or changed here. The stored page can also be
+filtered by one exact release value, with normal 50-row paging. A release
+filter cannot be combined with fingerprint lookup. Resolving or reopening a
+group changes all its archived releases in one audited transaction. A row
+action changes only that archived record. Both forms compare the complete
+reviewed snapshot and revision under a row lock, reject stale or no-op requests,
+and record an audit entry in the same transaction. Refresh the page or group
+after membership or revision changes. These actions leave the original Spire
+database and supervisor events unchanged.
+
+1. Select **Load stored crash page** to view up to 50 records. Use the previous
+   and next buttons to move between pages. Enter a release and select **Filter
+   by exact release** to browse only that beta release.
+2. To review a group, enter its exact fingerprint and select **Look up stored
+   fingerprint**. Check every record and release.
+3. To import, you need `cluster.manage`. Enter a reason, choose a range of up to
+   100 local rows, then confirm. Each range needs its own selection and
+   confirmation.
+4. To resolve or reopen a single record, use its row action after reviewing
+   the release and current state. For a shared fingerprint, look up the group
+   and use its group action to change all archived releases together. Empty or
+   incomplete groups cannot be changed.
+5. A reason must be nonblank and at most 200 UTF-8 bytes.
+6. If a change fails, it may still have applied. Look up the records again
+   before retrying.
+
+## Zone crash alerts
+
+With `admins.manage` and `logs.read`, open **Configuration** to preview
+one local `.rec` file up to 64 KiB. Only the crash timestamp, signal and a
+known thread category appear. Preview ignores activation and delivery history.
+The browser never receives the webhook destination.
+
+To manage the destination in this page, set `control.crash_alert_destination_file`
+to an absolute path outside the server tree. Its parent directory must already
+exist, belong to the HS Control and poller account, be owner-writable and
+searchable, and have no group or other permissions. HS Control creates the file
+with mode `0600`; the poller must run as the same account. The API exposes only
+whether a valid destination is configured. Each Configuration read checks the
+path on a worker. Save and clear actions are audited with configured state and
+a one-way SHA-256 fingerprint, without the URL or file path. If the setting is
+empty, dashboard management stays disabled and the existing local `--deliver`
+flow continues to work. Unsafe pre-existing files are rejected; repair their
+owner, mode or link locally before changing them in the dashboard. A safe
+regular file with malformed contents can be replaced or cleared from the
+dashboard. HS Control cleans interrupted temporary destination files at startup
+and before writes. Basenames beginning `.hs-crash-webhook-` are reserved for
+that cleanup. On Linux, when this setting is nonempty, HS Control supervises
+the local poller for its own lifetime and stops it during shutdown. The poller
+uses the configured Python executable and the helper in the server tree, source
+checkout, or install prefix;
+the receipt database is `<destination file>.receipts.db` in the same private
+directory. Its first valid destination check creates a private receipt database
+with a fresh no-backfill cutoff. The child receives no database credentials or
+webhook URL in its environment. Dashboard storage and automatic poller startup
+are not supported on Windows.
+
+For a local Linux node, [crash_alerts.py](../../utils/control/crash_alerts.py)
+reads complete zone crash records from `logs/crash`. Run as a dedicated
+account with read access to that directory. Keep the SQLite receipt file
+and destination outside the server tree in a private directory. Use one
+receipt database per node. Run initialization once before creating test
+records. Only timestamps from the following second onward qualify.
+
+```sh
+python3 utils/control/crash_alerts.py "$CRASH_DIR" "$PRIVATE_DIR/receipts.db" --initialize
+python3 utils/control/crash_alerts.py "$CRASH_DIR" "$PRIVATE_DIR/receipts.db"
+```
+
+The second command previews up to five pending alerts. To opt in to delivery,
+supply `--deliver "$PRIVATE_DIR/destination"` on each poll. The file must
+belong to the polling account with mode 0600 and contain one Discord HTTPS
+webhook URL. The helper accepts only the fixed discord.com destination.
+One-shot mode previews or delivers one batch. To watch continuously under
+systemd or another process manager, add `--watch`; it rereads the private
+destination file each cycle, releases the poll lock between cycles, and
+handles SIGTERM and SIGINT after the current request. Set `--interval` from
+0.1 to 60 seconds (default one second). Invalid settings and temporary
+delivery failures produce a generic error and the watcher retries on the next
+cycle. Each delivery stops at the first failed alert and leaves it pending. A
+lost acknowledgement or a crash before recording success can cause
+duplicates. Keep records until the queue drains. The default alert
+messages exclude raw logs, host and zone names, process IDs and free-form
+reasons. It covers processes that write zone crash records only.
+
+Full reports are a separate, explicit delivery option. Add
+`--include-reports` alongside `--deliver` to send supervised
+`logs/crashes/crash-<32 lowercase hex>.log` reports and legacy
+`crash_<zone-or-process>_<pid>.log` reports. Hailstone writes a completion
+marker after the crash handler finishes the report; incomplete files stay
+pending. Legacy receipt identities include file metadata so a reused process
+ID does not suppress a later report with the same filename. Reports older
+than `--initialize` are ignored. For receipt databases
+created before this option existed, the first opt-in poll establishes the
+cutoff and skips older reports. The helper rejects symlinks and hard links,
+reads at most 1 MiB, removes `[Crash]` log prefixes and sends numbered bash
+code blocks with the configured server label and report basename. Pass
+`--server-name "My Server"` to replace the default `Hailstone` label. Each
+complete Discord message stays within 1,800 UTF-8 bytes. A larger report is
+marked as truncated. It sends at most five report chunks per poll and saves
+progress after each accepted chunk, so retries resume at the first unsent
+chunk. Preview mode never reads or prints report contents. Full reports may
+contain private diagnostics, so enable this only when the configured
+destination is approved for that data. Report receipt and chunk tables are
+added automatically to existing receipt databases when this option is first
+used. A private `.poll.lock` file beside the receipt database prevents two
+pollers from delivering the same records at once without holding a SQLite
+write transaction across webhook requests. Add `--include-reports` to the
+continuous `--watch` command to have it deliver both alert records and
+completed reports as they appear. Run one watcher per node and receipt
+database; duplicate watchers coordinate through `.poll.lock`.
+
+## Client files
+
+Use **Client files** at `#/client-files` with `content.read` and
+`changes.publish`. Select a file to download the published database rows
+as a plain text attachment. The order and fields follow the Hailstone
+[command-line exporter](../../client_files/export/main.cpp).
+Generation records the filename and byte count in the audit log. If auditing
+fails, the server withholds the file.
+
+| File | Source | Order |
+| --- | --- | --- |
+| `spells_us.txt` | `spells_new` | Spell ID |
+| `SkillCaps.txt` | `skill_caps` | Class, skill, level |
+| `BaseData.txt` | `base_data` | Level, class |
+| `dbstr_us.txt` | `db_str` | ID, type |
+
+Each request uses a separate repeatable-read transaction. Avoid publishing
+between downloads when the files need to represent the same revision.
+The exporter refuses duplicate keys, embedded carets, NULs and line breaks.
+A multiline string can work through the content feed and still prevent a
+legacy export. An empty table or a file over 64 MiB returns an error without
+a partial download. Downloads do not install files or expose a public download URL.
+
+For a single spell or database string, open the existing row with the
+additional `changes.edit` permission. Start with an unchanged form. Choose
+a local legacy UTF-8 file and review the differences for that key. For
+strings both ID and type must match. Applying a row populates the form.
+Review and save it through the normal change set workflow. The browser
+does not upload the source file or stage the rest of its rows.
+
+## Zone map
+
+Open **Zone map** at `#/zone-map` with `content.read`. Filter by name,
+expansion, zone type, minimum level, bind, combat, levitation, outdoor casting
+and hotzone. The list shows the same capability flags exposed by the beta.
+Select the zone version by its row ID
+(`zone.id`). Pan, zoom or tilt the map to inspect stored coordinates.
+Follow a point to its content row. Only existing spawn points support
+draft edits among these locations.
+
+The map includes matching versions and version -1 for spawns, doors and
+exits. Traps require an exact match. The definitions include records that
+content flags may hide at runtime. Wildcard coordinates (±999999 on any
+axis) have no fixed location and stay off the plot. Load paths separately
+to inspect nodes in grid and waypoint order. Paths use `zoneidnumber` and
+apply across versions. Locations show up to 5,000 records with a warning when truncated.
+Choose **Load more waypoints** to append another page of up to 5,000 nodes.
+The API accepts the previous page’s last `grid:number` as `after`.
+The pages are independent reads. Hide and reload paths after an edit.
+
+With `live.positions.read` and `cluster.read`, **Connect live view** resolves
+the exact running base zone and overlays current player, NPC, pet and corpse
+positions. It follows only version 0 and stops when the map closes or the
+operator disconnects. Live entities use a bounded server snapshot; the
+published map remains the projection frame while actors move. Invalid or
+out-of-order deltas clear the view and require reconnecting for a new baseline.
+Selecting a live actor shows its current level, race, gender, texture, size and
+Z offset. Players, NPCs and pets show combat state; NPCs also show NPC type,
+spawn point and current/maximum health. NPC and player corpses are labeled
+separately. These values come from the bounded zone snapshot and are read-only.
+Operators with `live.actions.manage` can select an ordinary live NPC and use
+**Heal NPC**, **Kill NPC** or **Depop NPC**. A selected pet can be healed with
+**Heal Pet**. HS Control asks for confirmation, writes an audit
+intent before dispatch, and the owning zone checks that the actor is still the
+same live NPC. Heal restores its health; kill invokes the normal NPC death
+path and reports a refusal if the death hook prevents it. Depop runs normal
+despawn hooks; an existing spawn timer handles any respawn. Dead, depop-pending or
+corpse-queued actors are refused. The zone's `EnableHailstoneLiveActions`
+and `EnableHailstoneLivePositions` rules must both be enabled; both default
+off. Ordinary live NPC movement also requires both rules, refuses an engaged
+or running NPC, and snaps to collision ground. Pet heal is the only pet action
+currently supported; pet movement and other pet actions remain unavailable.
+Authorized direct snapshot readers can request the optional NPC/pet health
+extension with `GET /api/v1/live/positions?host=<host>&zone=<zone>&health=true`;
+ordinary requests keep the compact row shape.
+Select a live player and use **Go to player** to center the map, or **Follow
+player** to keep that marker centered as updates arrive. Following stops when
+the player leaves, is filtered out, or the operator pans, zooms, changes the
+map projection, selects another point, disconnects or resets the map. These
+controls move the local 2D camera; they do not move the player in the game.
+The **Keep active · Play lease** control is shown only when the operator also
+has `cluster.manage` and the dynamic base zone has a current boot token. Zone
+status readers can inspect activity, but the API returns the control token only
+to `cluster.manage` sessions. This control keeps the zone active. Load the 3D
+terrain preview to view bounded collision geometry from the selected zone in
+local WebGL; it is shaded collision mesh without the beta's textured client
+models. With an ordinary, disengaged live NPC selected and
+`live.actions.manage`, click the terrain to raycast a position in the owning
+zone, then confirm the guarded move. The server rechecks the live incarnation
+and ground position; it adds the NPC model's Z offset above the collision
+floor. While a move is pending, another terrain click is refused with a
+visible status instead of being dropped. The preview and click-to-move path have source and
+protocol tests; browser and live cluster acceptance remain pending. The Players page's
+**Teleport in zone** and **Summon to coordinates** actions accept explicit
+destinations and retain the current zone and instance. Both are gated by the
+target zone's default-off live-action rule. Verify destination geometry and
+player state before dispatch. The owning zone requires collision geometry and
+a floor within 20 units of the requested Z, then snaps the destination to that
+floor; requests without nearby floor geometry are refused.
+
+## Asset viewer
+
+Open **Asset viewer** at `#/asset-viewer` with `content.read`. Select one
+preview type, then select local files from that collection. The viewer
+indexes up to 30,000 files. Duplicate numeric IDs or variants count once.
+Invalid names, empty files and oversized files are skipped. Changing type,
+clearing the selection or leaving the page releases the collection.
+The viewer does not upload files or fetch missing assets.
+
+* Item models use `CTN_42.png`. Race models use `CTN_1_0_2_3.png` with
+  race, gender, texture and helm IDs. **Find models** sends the item
+  name or ID, type and slot filters to HS Control. It matches numeric
+  `IT` model references from published items against the local images.
+  Model ID zero is valid. Optionally select `item-slot-idfile-mapping.json`
+  and `item-type-model-mapping.json` from the beta constants directory
+  (2 MiB per map). A local slot or type group narrows the results of
+  **Find models**. The address retains the published name or ID. After
+  opening a link, choose the local files and run **Find models** again.
+  Clear the group separately from **Reset item filters**.
+  PNGs can be up to 2048 × 2048 and 8 MiB. Select a preview to enlarge it.
+* To use a complete model sheet from the preview release, select both
+  files under **Model sprite files**. Use `objects.css` and `objects.png`
+  for items, or the corresponding `race-models` or `race-models-sm` pair
+  for races. The files live in `assets/sprites`. The PNG can be up to
+  32 MiB and 5,000 pixels per side. HS Control reads up to 1 MiB of
+  layout data without applying the stylesheet or fetching URLs. Keep
+  the files from the same release together.
+* Select `race-inventory-map.json` (8 MiB) with or without local images.
+  Optionally add the beta's `eq-race-constants.ts` (256 KiB). HS Control
+  reads alternate names as text and never executes the file. Search the
+  directory by ID, name, archive, code or zone. Select a zone to see local
+  and imported races. Clear **Include global models** to omit races that
+  are available there only through a global archive. Inspect a race to
+  copy its model locations or view local appearances. **Filter previews**
+  and **Model availability** narrow the separate image gallery.
+* Player animations, spell animations and emitters use separate collections
+  of numbered MP4s such as `42.mp4`, up to 64 MiB per file. Select a clip
+  for playback with browser controls. Codec support varies by browser.
+  Visible previews loop silently unless paused. Reduced motion starts
+  them paused. Spell previews can start at zero or three seconds. Short
+  clips start at zero. **Nimbuses only** overrides text search.
+  A local `spell-icon-anim-name-map.json` (8 MiB) adds spell name search
+  using the third field of each tuple for the animation ID.
+
+Links can retain searches, race selections, clip settings and model group
+choices. Reopen the same local files to reproduce the view. Only use
+authorized previews. The viewer does not extract models from archives.
+
+## Item icons
+
+Open **Item icons** at `#/item-icons` with `content.read`. Search the
+published item catalog by item name, ID, icon ID, type and equipment slot.
+Each slot is a bit position from charm (0) through ammo (22). Select
+authorized PNGs named `item_N.png` or the client's `dragitemN.dds` sheets
+from `uifiles/default`. A 256 × 256 DXT5 sheet holds 36 icons in columns
+of six. Sheet 1 starts at icon 500. Each file must be at most 1 MiB and
+PNGs can be up to 512 pixels on each side. Select at most 128 MiB per
+batch, with a combined limit of 16,384 icons and 32 megapixels. Invalid
+files or duplicate IDs reject the batch and preserve earlier selections.
+
+The gallery shows only loaded artwork. Filter by item name or ID, equipment
+group or item type. Earrings, bracers and rings match either side. The
+selector counts come from distinct IDs in published items, including
+images you haven't loaded. To use the beta groupings, open **Optional local
+icon maps** and select `item-slot-icon-mapping.json` or
+`item-type-icon-mapping.json` from the beta's `frontend/src/constants`.
+For the beta’s exact numeric catalog, also select `item-icons-map.json`
+from `internal/http/staticmaps`. This lists IDs through 10,000 and marks
+missing artwork so you can search references without local images.
+Each JSON file must be at most 2 MiB. **Clear maps** restores the published
+index. Name searches always use published items.
+
+A link retains the gallery filter. Images and maps stay in the tab.
+Selecting a thumbnail opens its published references under **Item uses**.
+Use that section to search by individual slot or combine filters.
+
+## Chat administration
+
+Open **Chat** at `#/chat` to search persistent channels by name, owner or
+numeric ID, reserved names by name or ID, and saylinks by phrase or ID.
+Reading requires both `players.read` and `logs.read`. Creating, changing or
+deleting a row also requires `admins.manage`, confirmation and a reason. Use up to 240 UTF-8 bytes
+for the reason.
+The server locks and compares the selected row and writes the audit entry
+in the same transaction. If a save conflicts and returns the current
+values, compare them with your draft. **Use current** loads the stored values
+and discards your edits. **Keep draft** retains your edits and reason, and
+saving them replaces the current values. Neither choice saves anything by
+itself. If you had changed the password setting, select it again and reenter
+any new password before saving. After a delete conflict, or a conflict
+without the comparison, cancel and review the refreshed row. After an
+uncertain response, check the stored record and audit before retrying.
+
+- A chat link can set `mode`, `q`, `filter`, `page` (starting at 1) and `record`. The default mode, `channels`, is omitted from the URL.
+- Managers get the edit dialog for a matching linked record. The directory table and search are hidden while editing.
+- Readers stay in the directory, with the linked row highlighted and no management controls.
+- With unsaved changes, a new chat link asks for confirmation. Declining keeps the current URL and draft. Accepting discards the draft and applies the new link.
+
+**Refresh directory** requests the current page again with the applied search
+and filter. **Reload record** fetches the stored record by ID. Cancel the
+confirmation to keep your unsaved changes. Accepting clears any password
+entry and replaces the draft when the record loads. Neither action saves.
+
+**Reset** reopens the draft as it was when you started editing, after asking
+for confirmation if there are unsaved changes. It clears the reason and any
+password entry. A copy or new draft resets to blank. Reset is unavailable
+while busy, stale or deleting, and saves nothing.
+
+- With a mode button focused, Left/Right switches between Channels, Reserved names and Saylinks, wrapping at the ends. Home/End selects the first or last mode.
+- `/` moves to Search chat. Inside the search box, it types a normal slash.
+- While editing, enter a Reason and press Ctrl+S or Cmd+S to save. Choose Cancel at the confirmation to send nothing and keep your draft.
+
+Channel, reserved-name and saylink searches match partial text
+or IDs. `%` matches any run of characters, including none, and `_` matches
+exactly one character. Owner lookup treats both literally.
+
+The pager shows the number of matches for the current search and filter.
+If a page is empty after the results shrink, HS Control requests the last
+available page once. A failed search keeps the attempted filters in the
+URL so you can retry. Older servers that omit the `total` field still
+support Previous and Next.
+
+**Show totals** displays five count buttons. Each opens page 1 of its view and clears the search.
+
+| Button | View | Filter |
+|---|---|---|
+| All channels | Channels | none |
+| Protected | Channels | Password protected |
+| System owned | Channels | System owned |
+| Reserved names | Reserved names | none |
+| Saylinks | Saylinks | none |
+
+The totals close after a selection. Choose **Show totals** again for fresh counts. The buttons are unavailable while busy or editing.
+
+Filter channels by protection, system or player ownership,
+positive minimum status, or missing owners. A missing owner has no unique
+exact match among active characters. Look up an active owner by character
+name or numeric ID. The channel list includes a display-only `ownerId`.
+Omit it from the `before` snapshot when writing through the API.
+
+Searching by account name or account ID additionally requires `accounts.read`.
+Without it, the page uses the `GET chat` owners lookup and does not display
+account details.
+
+Use the duplicate filters to locate repeated names or phrases. The conflict
+filters show names shared between channels and reservations. Names ignore
+case and phrases follow the database collation. **Check draft** excludes
+the current record when checking a proposed change. Save repeats the checks
+under lock, so another operator’s intervening change can still block it.
+
+Channel and reserved names are checked automatically shortly after you stop editing.
+A known name conflict keeps Save disabled, even with a reason. Change the name and
+wait for the new result. Editing the password or reason does not clear the findings.
+The server checks again when you save.
+
+After a draft check finds matching channels for a new or saved reserved name,
+**View channels** opens the channel list searched by the draft name, on page 1
+with no filter.
+
+If the draft has unsaved changes, you are asked to confirm. Cancel keeps the
+fields, reason and check results. OK discards the changes without saving.
+
+The list is requested once. If that request fails, the error is shown and it is
+not retried automatically. The discarded draft is not restored.
+
+With `audit.read`, open **Record history** and choose a record or enter its ID,
+including a deleted ID. Each page shows up to 25 HS Control changes for that
+record type and ID, newest first. Reused IDs can span multiple records.
+This history excludes snapshots, in-game actions and earlier Spire logs.
+
+Status presets fill Minimum status with a known tier and are grouped as
+Restricted, Players, Guides and support, and Administration. You can also type a
+value. A value with no exact preset match shows Custom and Unknown status.
+Choosing Custom does not change the value, so a known value returns to its
+preset. Choosing a preset only edits the form and does not save it. In channel
+mode, Minimum status must be a whole number from -2 to 250 with no leading zeros
+or negative zero. For example, 42 is valid, while 080, 1.5 and a blank value are
+invalid.
+
+**Stop UCS before changing channels or reservations.** UCS caches both
+lists at startup. While it runs, player actions can overwrite stored edits.
+Start UCS again and verify joins, ownership and minimum status with a test
+character. Hailstone compares reservations using the same capitalization
+as channel joins. Name filters may still prevent a player channel from
+loading. Use the exact name of an active character or `*System*` as owner.
+The dashboard requires separate channel and reservation names, including
+for system channels.
+
+To delete a protected channel, enter a reason and confirm that you want
+to delete the protected channel. Confirm system ownership separately.
+A protected `*System*` channel requires both confirmations. Canceling
+clears the reason and confirmations.
+
+For API deletions, include `confirmProtectedDelete: true` for a protected
+channel and `confirmSystemDelete: true` for a system channel. Omit each
+flag when its condition does not apply. Never send either on an edit.
+A changed owner or protection flag invalidates the selection.
+
+**Copy** opens a new draft with the channel name, owner and minimum status,
+the reserved name or the saylink phrase. Channel and reserved names get Copy
+appended without a space (TownSquare becomes TownSquareCopy). Shorten names
+over 64 characters. Change the copied saylink phrase before saving because the
+server rejects duplicates. Passwords and other secrets are not copied. You must
+acknowledge that a protected source's password is not copied. A copy starts
+open unless you choose **Set password**. Nothing is created until you enter
+a reason, save and confirm.
+
+The UCS database stores passwords in plaintext, so protect the database, its
+backups, server SQL diagnostics and transport. Setting or changing a password
+requires a secure browser context, which means HTTPS outside localhost.
+`POST chat` accepts an optional top-level `passwordMode`.
+
+Use `replace` with a `newPassword` of 1 to 64 UTF-8 bytes containing no
+whitespace or control characters. Use `clear` with no password value, and only
+on an already protected chat. Omit both fields to preserve an existing chat's
+password or to create an open chat. New copies never include the source
+password. Never put a password in the reason. API responses report protection
+status and audit entries report `passwordAction`, with no password values in
+either.
+
+Snapshot checks compare only metadata and protection state, so they cannot
+detect another operator replacing a password. Allow only one operator to edit
+at a time.
+
+Changing a saylink phrase
+can alter existing links by ID. Deleting it can break links in quests and
+player chat. Check references and test the resulting quest response first.
+
+### Spire chat history
+
+Copy projected Spire chat history into a staging application database for read-only viewing.
+
+#### Safeguards
+
+- Work on a private disposable MariaDB holding only the restored Spire backup
+- Back up first, including the staging database before import
+- Review every `reason` value for secrets before dumping
+- Import only into an authorized, offline, fresh staging database where the table is absent
+- Never overwrite. Roll back by restoring the staging backup
+- Actors are numeric, `reason` is a string of up to 255 characters, and there are no snapshots or Spire users
+
+#### Procedure
+
+Run from the repository root after the smoke fixture passes. Replace `7` with the verified connection ID. Use `0` only for a confirmed local default. Keep batch mode and do not add `--force`.
+
+1. Create the archive on the restored copy
+
+       mariadb --init-command="SET @hs_connection='7'" restored_spire < utils/control/spire_chat_history.sql
+
+2. Review reasons, then dump only the projected table to a new file
+
+       mariadb-dump --skip-add-drop-table --skip-triggers restored_spire hs_spire_chat_history > NEW_DUMP.sql
+
+3. Back up staging, confirm the table is absent, then import
+
+       mariadb STAGING_DB < NEW_DUMP.sql
+
+In **Chat** open **Record history**, enter the ID and choose **Load Spire history**.
+Use **Older changes** to page through that archive. Missing tables and archives
+containing multiple connection IDs return an error. Choose **Load history**
+to return to the HS Control audit log.
+
+## Player storage
+
+Open **Player storage** at `#/storage` with `players.read` and `logs.read`.
+Enter an active character name or ID. Use the ID if a name is ambiguous.
+The inventory and mail views show saved inventory, inventory snapshots, keyring entries,
+parcels, container contents and mail metadata. Each page reads up to 50 rows
+from the database. The selection is checked on each page. The data can
+change between reads and may differ from state held by a running zone.
+Use the parcel ID to match a container to its contents. A missing item name
+leaves the item ID visible. Mail text, correspondents, parcel notes and
+custom inventory data are excluded. These views perform no repairs or sends.
+
+**Alternate currency** (`mode=currency`) lists saved currency IDs and amounts,
+including balances without a current definition. With `content.read`, follow
+an ID to check the [currency definition](#currency-lookup).
+
+### Achievements
+
+**Content → Achievements** shows the seven definition tables for categories,
+achievements, category membership, components, associations, event criteria
+and casting requirements. These tables are read-only. Changing a version
+can reset progress, and a reward may already have been delivered.
+
+In **Player storage**, inspect completed achievements, component progress,
+automatic rewards, reward selections and pending updates. Names come from
+the current definition. Check the recorded version separately. A missing
+definition leaves the stored ID visible. The dashboard keeps full decimal
+counts and IDs, even above the JavaScript integer precision limit. It omits
+free-form delivery errors. An ambiguous delivery requires reconciliation
+before any retry. The dashboard cannot grant credit or replay a reward.
+
+### Mercenaries
+
+The **Mercenaries** section in Player storage lists saved mercenaries by
+owner, including the template ID, stance, suspension, resources, model
+customization and saved spell effects. Check the spell ID if a referenced
+spell has disappeared. A zone consumes saved buffs when loading them.
+An empty saved list cannot establish that a mercenary has no active buffs.
+
+If a buff insert fails during a save, the zone rolls back the mercenary
+update. With UnitMode 0, login may already have consumed the saved buffs.
+In the disposable test, UnitMode 1 retained a buff row but widened the
+rollback to world objects and client tick units, so that row does not show
+the rest of the state survived. If affected state needs recovery, use a
+known snapshot from before the failure and check the mercenary record,
+buff rows and related world state before resuming. Do not reapply expired
+buffs as a repair.
+
+In offline maintenance, an operator with `players.manage` opens the
+Mercenary directory and chooses **New mercenary**, which works even with
+no saved records. Enter the owner character ID, a free zero-based slot,
+name, template ID and stance. Choose **Preview creation**, review the
+defaults and enter a reason of 8–200 UTF-8 bytes. Select **Create
+mercenary** to get the new ID. The mercenary starts suspended with 1 HP
+and no buffs, so adjust resources through **Edit saved fields** before
+activating.
+
+In standalone offline maintenance, open **Manage saved buffs** and select
+**Add saved buff**, or **Edit buff** for an existing entry. Enter a
+SpellId found in the spell data, TicsRemaining, InitialDuration, every
+other numeric field and a reason of 8–200 bytes, then select **Save
+buff**. To remove an entry, select **Remove buff**, enter its exact spell
+ID and a reason, then select **Delete buff**. The editor shows saved rows
+only. Loading a mercenary consumes those rows.
+
+To choose an owner for a new mercenary, use **Find new owner**. To
+transfer one, use **Find destination owner**. When adding or editing a
+buff, use **Find buff spell** and search by name or exact ID. The search
+returns up to 20 matches. Choosing a spell sets `SpellId` and fills
+`DurationFormula` if it is zero, while a nonzero value is preserved.
+
+To copy a mercenary, use [offline maintenance](#offline-maintenance).
+In **Player storage → Mercenary directory**, open the source and choose
+**Preview Copy**. This requires `players.manage` in addition to the read
+permissions. Review the owner, proposed name, slot and saved buff count.
+The name ends in “ Copy” and fits in 63 UTF-8 bytes. The controller picks
+the first free slot below the smallest configured mercenary slot limit
+across rulesets, capped at 11. With no configured limit it uses six.
+
+Enter an audit reason of 8 to 200 UTF-8 bytes, tick the confirmation and
+choose **Confirm Copy**. The new mercenary belongs to the same owner and
+starts suspended. A suspended source passes its deadline to the copy.
+An active source produces a copy with no deadline. The copied buffs have
+independent IDs. If the roster,
+source or saved buffs change, preview again. If delivery of the response
+is uncertain, check the roster and the `mercenary.copy` audit record
+before retrying. Restart normally before the owner tries the copy.
+
+In offline maintenance, open **Edit saved fields** for the mercenary. Change
+the needed name, appearance, resources or remaining timer values. Review
+the diff, enter a reason of 8–200 UTF-8 bytes, then select **Save changes**.
+
+Enter **Template ID** as a positive decimal integer without leading zeros.
+HS Control checks the template, stats, armor and weapon data for the
+owner’s level. Stance offers the names for values 0 through 9, and legacy
+values are preserved.
+
+In offline maintenance, suspend the mercenary first. For a slot change, the destination
+character ID defaults to the current owner. Choose a zero-based slot below
+the smallest configured cap. Select **Review move**, then verify both names,
+both IDs, and the buff count. Type the exact mercenary name and a reason
+of 8 to 200 bytes, then select **Move mercenary**.
+
+**Review active status** shows which mercenary will be suspended or
+activated. Use the same offline procedure and permissions. Enter the
+selected name exactly and an audit reason of 8 to 200 UTF-8 bytes. Switching
+to a copy suspends the previously active mercenary in the same transaction.
+A remaining suspension timer or a slot outside the configured limit blocks
+activation. Check the owner's roster and audit log before retrying if the
+response is lost. After restarting the game, verify the selected mercenary
+appears when the owner logs in.
+
+In offline maintenance, open **Review active status**. For a suspended
+mercenary, select **Edit suspension deadline**. Set the local **Suspended
+until** value, including seconds, or choose **Clear deadline**. Compare
+the local, UTC and Unix previews, confirm the exact name and reason, then
+press **Save deadline**. Saving does not activate the mercenary, and any
+existing owner-wide game cooldown remains.
+
+**Review deletion** uses the same permissions and offline procedure.
+Check the owner, mercenary ID and number of saved buffs. Type the exact
+mercenary name, including capitalization, and provide an audit reason
+of 8 to 200 UTF-8 bytes. **Delete permanently** removes that mercenary
+and its saved buffs in one transaction. Changes since preview require
+a fresh review. If the response is lost, check the roster and the
+`mercenary.delete` audit entry before taking another action.
+
+**Mercenary history** requires `audit.read` in addition to the storage
+permissions. Select a mercenary or enter its numeric ID, including the ID
+of a deleted record. Choose **Load history** to see HS Control events,
+newest first. **Older events** adds up to 25 more. Copies appear under
+both IDs. Activating a different mercenary also appears under the ID that
+was suspended. The target column identifies the direct subject. Expand
+the payload for the recorded before and after data. Reused IDs share
+history. This view does not import Spire audit records or track ordinary
+in-game saves.
+
+## Quest state
+
+With `audit.read`, open **Bucket history** in Player or Runtime and enter a
+bucket ID, including one for a deleted bucket. The newest 25 HS Control
+events appear first. Choose **Older changes** for earlier events. The API
+uses decimal strings for IDs and the optional exclusive `before` cursor.
+HS Control history excludes snapshots.
+
+Follow the [Spire chat history](#spire-chat-history) procedure and all its
+safeguards, substituting `utils/control/spire_bucket_history.sql` for the SQL
+file and `hs_spire_bucket_history` for the table. For Player buckets only,
+choose **Load Spire history** in **Bucket history**. Actors are numeric and
+each reason is a string of up to 255 characters or NULL. No bucket keys or
+values are copied outside the free-text reason, so review reasons before
+dumping. An archive with mixed connection IDs returns an error.
+
+Open **Quest state** at `#/quest-state` with `quests.edit`, `players.read`
+and `logs.read`. Inspect Player buckets, Runtime buckets and Quest globals
+separately. Search by literal key text and filter by scope and expiry. A
+composite scope has multiple populated IDs, including a zone and instance
+pair. A global scope has none. The dashboard shows value sizes in bytes.
+The list omits stored values. Inspect a runtime bucket to see whether its value can be edited.
+
+With `players.manage` as well, choose **Inspect** to read the current
+database value. The request includes the source and the complete metadata
+row. Refresh the list if the row disappeared, its metadata changed or the
+selection is ambiguous. A same-size value change may leave metadata
+unchanged. The server records the inspection before returning up to
+16,384 bytes of UTF-8 text. If the audit write fails, the server withholds the value.
+The audit target uses the bucket ID or the global scope IDs and a SHA-256
+digest of the global name. Operators who know a possible name can match it
+to the digest. The entry omits the original key and the value.
+
+Only one value appears at a time. **Hide**, filter edits, a new search,
+a page or source change, leaving the page or losing access clears it.
+The dashboard hides it automatically after 60 seconds.
+
+With `content.read`, inspecting a player or runtime bucket also shows
+merchant, spell and bot spell conditions that use its key. Expand each group
+to see up to six examples. The count includes all matching conditions.
+Comparison labels follow Hailstone's definitions. The samples describe
+conditions on the key across scopes. They do not establish which conditions
+apply to a particular player. Deletion checks references again.
+
+Operators with `changes.publish` can edit an inspected, non-null, unexpired global or NPC-only bucket in **Runtime buckets**.
+A trimmed reason and confirmation are required. Values are limited to 16384 UTF-8 bytes.
+Edits clear 60 seconds after inspection and are not saved to browser storage. Failed saves are not retried. The dashboard keeps values containing carriage returns read-only to preserve their line endings.
+Keep the reason free of quest keys and values. It appears in the audit log.
+Change the value, expiry or both. Enter a date in local time or choose
+**+1 hour**, **+1 day**, **+7 days** or **+30 days**. These shortcuts count
+from the time you click. **Permanent** removes the expiry. Check the UTC
+preview, enter a reason and confirm **Save value**. Leaving expiry untouched
+preserves its exact timestamp. The key and scope stay unchanged.
+If the save fails, inspect the current value before trying again. Player
+buckets, zone buckets and quest globals remain read-only.
+
+Choose **New bucket** in **Runtime buckets** with the same permissions.
+Enter a key of 1–100 UTF-8 bytes without control characters or dots.
+Leave NPC ID blank for global scope or enter a positive NPC ID. The value
+can be empty. Expiry defaults to permanent. Enter a reason and confirm
+the key and scope. The list searches for the new key after creation.
+If a matching key already exists in that scope, inspect it before editing.
+A failed request is never retried automatically.
+
+To delete an active global or NPC-only runtime bucket, inspect it, leave
+the value and expiry unchanged, enter a reason and choose **Delete bucket**.
+Confirm the key and ID. If merchant, spell or bot spell conditions use the
+key, review their counts. Deleting the bucket leaves those conditions in
+place. Choose **Delete referenced key anyway** and confirm again to proceed.
+The server rejects stale selections and blocks deletion when it cannot check
+references. Counts can change if someone edits content during the check.
+With `Bots:Enabled` set to false, a missing `bot_spells_entries` table
+counts as zero bot references. The check can log MariaDB error 1146.
+If the table exists, its references still count. With bots enabled, a
+missing table blocks deletion. Failed counts block deletion regardless
+of the bot setting.
+The `quest_state.delete` audit records the bucket ID, expiry
+and reason. Keep keys and values out of the reason.
+
+With `cluster.read`, Player buckets and Runtime buckets show **Data Buckets
+Cache**. To request a reload across all zones, you also need
+`cluster.manage`. Enter a reason of 1–200 bytes and confirm. The server
+reports dispatch only. Verify the result in game because zones do not
+confirm completion. This clears bucket caches and leaves quest globals
+unchanged. Viewing records never requests a reload.
+
+Summary counts cover the whole selected source, even when a search returns
+no rows. **Total** keeps the key search and clears scope and state. **Global**
+changes only the scope. **Expired**, **Expiring** (buckets) and **Active**
+(quest globals) change only the state. Each button returns to page one.
+Apply or reset pending filter changes before using the summary.
+
+Active includes permanent and unexpired entries. The database clock sets
+the comparison time. A bucket expiry of zero means permanent. A positive
+expiry in the current second still passes the direct bucket lookup. For
+quest globals, a NULL expiry means permanent and zero has already expired.
+A global expires at its specified second. Inspect the UTC timestamp and
+check actual quest behavior when zone caches or clock skew may be involved.
+
+## Petition triage
+
+Support reads game petitions with `players.read` and `logs.read`.
+Staff actions also require `players.manage`. Search by character or petition ID,
+or filter by queue. Escalated petitions sort first. Aging starts 30 minutes
+after submission and overdue starts at two hours. The queue omits the petition
+and GM text. Open a row for those fields and the latest 100 staff actions.
+
+Claim an available petition or assign it to an enabled administrator or owner.
+The assignee can add internal notes, categorize, wait, escalate, reopen,
+reassign or release the case. Confirm a takeover explicitly before changing
+another operator's assignment. A reason of 1–200 bytes accompanies each
+action. These records are internal. They neither notify the player nor resolve
+or check out an in-game petition. Use the game for those operations.
+
+The player database needs **custom expand migration 40** before this build
+starts. Apply it through the standard expand phase. Include
+`hs_support_actions` in player backups and protect its notes as private staff
+data. The table stores a history separate from the game petition on the logs
+role. Clearing a petition in game removes it from the queue. It leaves staff
+history in the database. Reusing a petition number for a different character
+or submission does not attach the older history.
+
+A write locks and compares the selected petition including checkout count,
+text and latest staff revision. An in-game checkout, duplicate petition ID,
+stale assignment or concurrent edit blocks the action. Reload and review the
+selection before retrying. The petition, action history and audit tables must
+use InnoDB. The new history row and audit entry commit together on the player
+connection. Audit identifies the action and petition row without copying
+petition text or staff notes.
+
+## Server definitions and runtime settings
+
+These editors save directly to the database. They do not create content drafts.
+Review each change first. Supply a reason of up to 200 bytes. The editor compares
+the original selection before writing and records the change in the audit log.
+The destination table and `hs_audit_log` must both use InnoDB on the same
+connection. After a conflict, reload the record and review the newer values.
+After a lost connection, check the stored record and audit history before retrying.
+
+### Titles and flags
+
+Open Definitions with `content.read`. Saving, deleting and requesting a reload
+here require `changes.publish`. The server reads `titles` and `content_flags`
+through the main database. Title item references use the content connection.
+Filter titles by class, skill or category. Linked titles take priority
+over progression requirements, then special conditions. Search includes
+referenced items. Set suggestions show the number of sibling definitions.
+Character names in results, character lookup and set membership lists
+require `players.read`. Granting
+or revoking a set requires `players.manage` as well as publish access.
+Revoke outstanding grants before deleting the last title in a set or moving it
+to another set. Reload titles and check availability with the affected character.
+The reload replaces both the title directory and online characters’ cached
+set grants. Revoking access leaves a previously worn title unchanged.
+
+Inspect the usage list, including rows hidden by the filter. Reviewed Rename,
+Replace and Remove actions rewrite every discovered database reference.
+Replace and Remove keep the original definition. Ordinary save cannot rename a
+referenced flag, and delete cannot remove one. Renaming, deletion and
+reference changes are unavailable when content tables cannot all be locked on
+the Player database server or references cannot be safely edited. Check
+external scripts separately. After committing, reload content flags, refresh
+affected content and verify the result on a new spawn or zone boot.
+
+### Rules and MOTD
+
+`rules.read` shows runtime values, stored overrides and the login greeting.
+Search the active ruleset by name or compiled description. **Only stored
+values with different text** excludes inherited values. The address
+retains your filters. **Reset filters** clears them.
+
+Open **Stored rules** to search database notes and compare supported
+settings across ruleset IDs, including inactive sets. The catalog shows
+50 entries per page. Unknown rules are omitted. Compiled string rules can
+also be viewed and edited; values are limited to the database `TEXT` bound
+of 65,535 UTF-8 bytes and control characters are rejected. Invalid or
+oversized values and some notes display as Hidden. Avoid private information
+in notes. Pattern checks cannot identify every sensitive value. World does
+not return free-form string values, so the active rules view labels string
+values as unreported and shows stored overrides separately. World and
+individual zones may use different sets.
+
+Operators with `cluster.manage` can edit visible values in inactive
+rulesets. The editor requires a reason, a confirmation, and the original
+stored value; a concurrent change returns a conflict for review. It cannot
+add a missing override. These edits do not change the running world or
+zone rules. Reload the intended ruleset separately and verify each runtime
+consumer before relying on the change.
+
+Writing requires `cluster.manage` too. A connected world must confirm the
+active ruleset and rule name. Only compiled integer, real, boolean and string
+rules are editable. Check the rule description and its
+gameplay limits. Type checks alone cannot establish a safe value for every
+rule. Save, request Rules under Cluster → Server reloads and compare the
+runtime value again. Restart to apply startup-only settings.
+
+The Rules page also lists the active ruleset ID reported by each zone. This
+read-only view uses the zone's periodic `resume.metrics` report; the ID refreshes
+when the selected ruleset changes, and reports are heartbeated every 30 seconds.
+Older zone builds show as unreported. A matching ID does not prove that the
+zone's in-memory values match the database, especially after values are removed
+from both the default and selected rulesets. Verify the actual runtime consumer
+after edits and reloads.
+
+The greeting editor changes the MOTD variable, up to 512 UTF-8 bytes. A
+nonempty `World:MOTD` rule takes precedence. Clearing the variable leaves that
+override active. Saving requests a world variable refresh. If confirmation is
+unavailable, recheck after world reconnects and verify with a fresh login.
+
+### Local log review
+
+With `logs.read`, open **Logs → Review local logs**. Select authorized
+`.log` files, numbered rotations or HS Node's UTC rotations
+(`.log.YYYYMMDD-HHMMSS`) on this device. The viewer accepts up to
+64 files and 128 MiB combined, including a single large rotation. Filter the file list by
+type and name, then search text across the visible files. Search returns
+up to 100 matching lines per file and 500 total.
+
+Open a file to filter its last 1,000 lines. On browsers that offer
+**Follow local log**, grant read access to one file to see updates.
+Pause and resume as needed. Check the notice if a replacement or
+truncation resets line numbering. Review an excerpt before copying.
+The clipboard can contain up to 64 KiB of private data. Keep it within
+the authorized environment. **Clear session** stops following the file
+and removes the view. It leaves files on disk intact.
+
+### Log categories
+
+With `logs.read`, expand Log categories under Logs and filter by name.
+For temporary tracing, a cluster manager with log access can expand
+**Temporary console level** in Cluster. Confirm the host and all affected
+zones. The temporary setting also affects future zones in the process.
+A reload or restart can replace it. Changing the console level leaves
+file, GM say and configured Discord output enabled independently.
+
+`cluster.manage` also allows changing console, file, GM say and Discord output.
+Off, General and Detail use Hailstone levels 0, 1 and 2. A category that
+already has level 3 keeps it when editing another output. Changing that
+output to Detail selects level 2. Review the volume and sensitivity of
+messages before enabling more detailed logging. Select a configured webhook
+for Discord output. Deleted, missing or unconfigured destinations are shown
+as unavailable and cannot be newly selected; an existing stale route can be
+disabled and cleared while repairing it. Webhook URLs are never shown in this
+view. Saving requests a Logs reload when the operator also has `cluster.read`.
+Without that permission, ask a cluster operator to apply the Logs reload.
+The reload view reports when World and compatible zone processes finish their Logs handlers.
+That receipt does not confirm the log settings or webhook rows were read
+successfully. Logs status includes `verification: handler_returned` to show this
+evidence level; `outcome` and `settled` still show current progress. The reload
+also notifies UCS and QueryServ, but they do not send completion receipts.
+Verify the effective output after the reload.
+
+### Player events
+
+`logs.read` and `players.read` allow browsing event metadata by name, event
+type, character ID, zone ID and inclusive time range. Pages contain up to 50
+rows. The API omits account IDs, coordinates and raw payloads. Choose
+**Load event types** for name suggestions or enter the numeric type directly.
+**Auto refresh** starts off. It can check the newest page every 1, 5, 10 or
+60 seconds. It pauses while filters are pending, the tab is hidden, settings
+are open or you are viewing older pages. Run a successful search after a
+read error to resume.
+
+Settings edits
+require `logs.read` and `cluster.manage`. Enable or disable collection and set
+retention from 0 to 3650 days. Zero disables age-based deletion. Reducing retention can cause permanent loss
+during cleanup. Webhook configuration stays unchanged.
+
+**Enable ETL** sends future details to the displayed table after a Logs
+reload. It leaves event collection independent and does not backfill earlier
+rows. Hailstone supports AA purchases, looting, merchant purchases and sales,
+NPC hand-ins, trades, ordinary, named and raid NPC kills, and speech.
+A missing route keeps this setting read-only. Enabling requires transactional
+storage and a usable destination sequence. The event writer requires
+InnoDB tables with auto-increment IDs and `NO_AUTO_VALUE_ON_ZERO` off.
+An unsupported base table or session mode can prevent event recording. Restart the processing service
+after repairing a destination that was missing at startup. With QueryServ
+processing, verify the destination in its database as well.
+
+**Disabling ETL pauses cleanup of existing detail table rows.** The main
+event log still follows its retention setting. Restoring ETL can make older
+detail rows eligible for deletion on the next cleanup. Check the summary
+watermark and retention before re-enabling. For speech, verify that the
+server's privacy policy permits recording message content.
+
+Under **Event settings**, filter by name or exact event ID. Choose a
+retention preset or enter a custom number of days. Saving writes the
+setting. Operators with cluster read and management permissions can then
+enter a separate reason and confirm **Request reload** in the Logs panel.
+Verify collection using a synthetic event. If the reply is lost, check
+the running zones before requesting another reload.
+
+When diagnosing retention, check the newest completed summary with
+`bin/world events:summaries --last` from the server directory. Cleanup
+runs at startup and periodically. It keeps detail rows for days beyond
+the summary watermark, even when their age exceeds the configured limit.
+If there is no completed summary, cleanup retains all details.
+
+### Server reloads
+
+Cluster → Server reloads lists supported types with `cluster.read`.
+`cluster.manage` allows dispatch. The server records the request before
+contacting world. A successful reply confirms dispatch only. Rules reloads
+include a numbered generation and a status view for World's rules load and
+each compatible zone peer. Logs reloads also report per-zone handler completion
+from compatible zone peers; the receipt does not confirm a database load
+succeeded, and older peers remain untracked instead of pending (see
+[Log categories](#log-categories)). Unsupported legacy peers, lost connections and
+timed-out receipts appear as unknown. World keeps these results in memory for
+the newest 128 Rules reloads; a World restart makes prior results unavailable.
+Other reload types still require operator verification before repeating any
+operation, particularly repopulation, respawn and timer reset. An unanswered
+request has an unknown outcome. The legacy Perl slot and live content feed
+types are excluded.
+
 ## Content section
+
+### Tools
+
+Open Tools with `content.read` to inspect outgoing and incoming references,
+including the columns involved and whether zero means no link. Follow the
+links to the available tables. The view covers declared relationships in the
+HS Control catalog. External scripts and undeclared joins are outside it.
+
+In **Model relationships**, choose one of the 41 beta models with outgoing
+links. Filter paths by any part of a name. **Select paths** highlights
+the matching lines for copying. Each dot follows another field. The list
+includes the final link back to an ancestor and stops that branch there.
+It comes from local schema metadata and never reads player records.
+
+Load expansion counts to group rows in known content tables by
+`min_expansion`. The query uses the active content database. It excludes NULL
+and negative minima. It does not apply maximum expansion or flag filters.
+The results show how the data is configured, regardless of player access.
+
+Calculate race, class, deity, client version, expansion, augment or inventory
+slot masks in decimal and hexadecimal. Editing a known bit preserves unlisted
+bits. The client calculator can select both Rain of Fear versions together.
+The expansion and augment presets stop at Torment of Velious and type 30
+respectively. Equipment toggles pair ears, wrists and fingers by default.
+Turn pairing off to change one slot. Typing a mask always keeps individual
+slot bits.
+
+The NPC special ability calculator accepts ordered codes with up to nine
+parameters per entry. Expand a group to see its active abilities. Enable
+live editing to parse code as you type. For abilities 11 and 51 follow the
+parameter order used by the Hailstone zone server. It rejects duplicate IDs and codes over 511 characters. Copy a
+reviewed result into the target draft. Neither calculator writes to the server.
 
 ### Table descriptors
 
@@ -881,16 +2362,37 @@ code change. A column that no row can be written to (generated, or unknown type)
 | Section | Tables | Live in step 4 | Editable |
 |---|---|---|---|
 | NPCs | `npc_types`, `npc_types_tint`, `npc_spells`, `npc_spells_entries` | Invalidation of those NPC type ids (`npc_spells*`: `NPCSpells` reload): new spawns use the new row. NPCs already up keep theirs (plan: "until they respawn") | yes |
+| Items | `items_evolving_details` | [Evolution stages](#evolution-stages) load at zone thread startup | yes |
+| Strings | `db_str` | [String editing](#string-editing) uses the client content feed | yes |
+| Character data | `base_data` | The content feed (domain 3); a published row is adopted by world using its `level:class` journal key | yes |
+| Skills | `skill_caps` | The content feed groups all level rows by `class_id:skill_id`; `class_` must match `class_id`, and duplicate level cells are refused | yes |
+| Spells | `blocked_spells` | Zones load blocked spell rows at zone startup; restart the affected zone to see published edits | yes |
+| Items | `books` | The next book lookup reads the published row from the content database | yes |
+| Fishing and forage | `fishing`, `forage` | The next player action queries the content database; global rows use zone ID 0 | yes |
+| Auras | `auras` | [Aura editing](#aura-editing) affects new aura creation. Existing instances keep their loaded settings. | yes |
+| Bot spells | `bot_spells_entries` and shared `npc_spells` headers | [Bot spell editing](#bot-spell-editing) uses the NPCSpells reload to clear the bot list cache on each zone. | yes |
+| Tradeskills | `tradeskill_recipe`, `tradeskill_recipe_entries` | [Recipe editing](#recipe-editing) takes effect on the next database lookup after publication. | yes |
+| Zones | `zone`, `doors`, `traps`, `zone_points` | Inspect locations on the [zone map](#zone-map). | no |
+| Achievements | `achievements`, `achievement_categories`, `achievement_category_associations`, `achievement_components`, `achievement_associations`, `achievement_criteria`, `achievement_cast_requirements` | [Achievement inspection](#achievements) shows definitions and dependencies. | no |
+| Alternate currencies | `alternate_currency` | [Currency lookup](#currency-lookup) shows published definitions and links to their uses. | no |
+| NPCs | `npc_emotes` | Publishing requests an `NPCEmotes` reload in each zone. See [NPC emotes](#npc-emotes). | yes |
 | Spells | `spells_new` | The content feed: zones rewrite the shared spell record (until R3c; from R3c the registry's segments, built by world's adopt), and clients get the row. Running buffs see the new data (see Risks) | yes, flagged in the GUI "affects running buffs" (until content-registry.md R7, or for good if the owner takes its option B); an id above the loaded table is refused (content-feed.md; lifted by R3c) |
+| Spells | `damageshieldtypes` | The server-only registry (domain 17); world adopts the journaled row and rebuilds the damage-shield type | yes |
+| Spells | `horses` | Zone threads cache horse types on first use; restart the affected zone to clear that cache | no; inspection only until cache invalidation is supported |
+| Character data | `start_zones` | World queries rows when creating a character; the next character uses published data | no; starting coordinates need zone-floor and character-combination validation |
+| Character data | `starting_items` | World queries matching rows when creating a character; the next character uses published data | yes |
 | Items | `items` | The registry (content-registry.md R3c: world's adopt builds the segments; R4: items in play follow) | read-only until R3c; then `editable = true` |
 | AAs | `aa_ability`, `aa_ranks`, `aa_rank_effects`, `aa_rank_prereqs` | The registry (content-registry.md R5) | yes (slice 6b; read-only until R5) |
 | Fellowship | `hs_fellowship_kit_categories`, `hs_fellowship_kits` (hailstone-native.md section 5) | The content feed: domain 7 to clients, domain 23 to zones | yes (M6, after hailstone-native.md N7a) |
 | Loot | `loottable`, `loottable_entries`, `lootdrop`, `lootdrop_entries` | `Loot` reload: drops rolled from then on | yes |
+| Loot | `global_loot` | Zone threads snapshot matching rows at boot; restart affected zones after publish | yes |
 | Merchants | `merchantlist` | `Merchants` reload | yes |
 | Factions | `faction_list`, `faction_base_data`, `faction_list_mod`, `npc_faction`, `npc_faction_entries`, `faction_association` | `Factions` reload | yes |
-| Tasks | `tasks`, `task_activities`, `tasksets` | `Tasks` reload (saves and reloads client task state) | yes |
+| Tasks | `tasks`, `task_activities`, `tasksets` | [`Tasks` reload](#task-editing) (checks active objectives and refreshes journals) | yes |
 | Spawns | `spawngroup`, `spawnentry` | Invalidation of those spawn group ids: next respawn | yes |
 | Spawns | `spawn2` | Repop of the affected zones when the publish asks for it (`Zone::Repop`, `zone/zone.cpp:1954`, reloads spawn2 and groups); otherwise at the zone's next boot | yes |
+| Spawns | `grid`, `grid_entries` | Zones cache waypoint grids and entries at startup; restart affected zones to apply edits. Composite `(zoneid, gridid)` checks protect grid ownership and `spawn2.pathgrid` uses. | yes |
+| Zones | `graveyard` | Zone construction loads the configured graveyard once; restart affected zones to apply edits. The read-only zone descriptor protects configured graveyards from deletion. | yes |
 | Policy | `hs_client_policy` (hailstone-native.md section 1) | The content feed: domain 6 to clients (capability bit 1 clients get it live), domain 24 (server keys) to world and zones. Validated by `hs::policy::Validate` | yes (slice 6b) |
 
 Decision: items stay read-only until the registry is in (content-registry.md R3c). Publishing them before would
@@ -903,6 +2405,535 @@ and `StopAllTimers()` in `Zone::Repop`, `zone/zone.cpp:1974-1976`), so running e
 points in place, with NPCs up, is real work and better done with the registry. The GUI warns how many players are in
 each zone it would repop and that encounters and quest timers there reset; hsctl's `--repop` prints the same.
 
+### String editing
+
+Open the Strings section of Content and select a string type. Search by
+exact ID or part of the text. Results show 50 strings per page with
+a filtered total. The preview displays legacy line break tags as newlines
+without changing the stored value. **Check ID** checks the selected type.
+The same ID can name different strings in
+different types. On a new row **Suggest ID** chooses the lowest unused
+positive ID in the published type. The suggestion does not reserve the ID.
+You may also enter a custom type or ID, including zero. Enter keys as decimal
+digits without leading zeros. To change a key, create a new row and review
+references before removing the old one.
+
+The feed accepts up to 60,000 UTF-8 bytes per row. The editor rejects
+blank values, NUL, carriage returns and the caret field separator. Preserve
+line breaks for feed clients. The legacy text importer reads a line at a time
+and cannot reliably round-trip multiline values. Save to a draft, validate
+and publish. Check the received string on a connected client. A revert uses
+the original type and ID. The journal key always puts the type first, even
+when the SQL primary key lists ID first.
+
+### Evolution stages
+
+Open **Evolving items** to browse grouped chains, search across levels
+by item name or ID, and filter by progression type. The preview includes
+the selected draft and resolves race and zone names where available.
+**New evolution** suggests unreserved IDs. **Add level** copies the previous
+objective. Review the criteria and choose a different item. From an item
+row, **Use chain** sets only the evolution ID. For individual stage rows
+use **Content → Items → items_evolving_details**. For a new chain, stage the required item rows
+and definitions together. Each stage needs its own item with `evoitem=1`,
+a matching `evoid` and `evolvinglevel`, and the same `evomax` across the
+chain. Levels must run from 1 to that maximum without gaps or repeats.
+
+Choose an experience source, a minimum kill level, or search race and zone
+names. You can also enter period-separated IDs directly. Unlisted IDs remain
+selected until removed. Validation rejects invalid references. Inactive type 99 and a
+zero amount do not advance through normal play. Review validation warnings.
+A publish checks the affected chains after all proposed writes. A failed
+check rolls back the change. Restart affected zone threads to load the
+new definitions. Existing threads keep their cache. Verify progression with
+a test character before applying the same steps to a populated installation.
+
+### Aura editing
+
+Open **Content → Auras**. Search by aura name, either spell name, NPC
+template name or ID. Filter by behavior or group. The full directory
+supports up to 5,000 definitions. Larger sets use paged content search. The casting spell ID
+(`type`) identifies the row. The effect spell (`spell_id`) is what the aura
+casts. The NPC template (`npc_type`) supplies the entity. For a new row
+or a copy, choose a casting spell that has no definition yet. The editor
+keeps that key fixed when updating a row.
+
+Use the preview to check behavior, visibility, movement, radius and timing.
+The local icon picker reads PNGs in your browser. It saves an icon number
+in the draft and leaves the image files on your device.
+A name must fit 63 UTF-8 bytes. The radius is in server units, up to 46,340.
+Lifetime and cast interval are in seconds, up to 2,147,483. Zero disables
+the respective timer. Existing rows can use the legacy interval `-1`.
+New drafts default to 0 for an untimed effect. An icon of `-1` inherits the
+effect spell icon. Pathing is unimplemented. Fully scripted behavior has
+no built-in effect handler.
+
+Save to a draft, validate the change set and review the diff. Publication
+checks the NPC template and both spell records, including the required
+`player_1` field, against the final rows in the transaction. The casting
+spell must include PersistentEffect (351) in one of its twelve effect slots.
+The triggered spell must omit it to prevent recursive activation. Confirm the
+casting spell actually creates an aura in game. New casts read published
+definitions from the content database. Deleting a definition leaves the
+linked spells and NPC intact. Use a revert change set to restore the
+previous definition, then recast to verify it.
+
+### Bot spell editing
+
+Open **Bot spell lists** to search the 16 classes and compare their direct
+spell counts. Preview a class to search and sort its spells, including
+mana, recast, priority, level range and bucket requirements. Overridden
+parent entries remain visible for comparison. The selected draft is
+included. To work with individual rows, open **Content → Bot spells → bot_spells_entries**. Choose a class and spell
+type, or search by spell name, spell ID, entry ID or list ID. Search shows
+published rows. Select **Open list header** to edit the shared `npc_spells`
+row. The 16 class lists use IDs 3001 through 3016. For a custom parent,
+open its header in **NPCs → npc_spells** and follow the bot spells link.
+Expand **Preview bot spells** on a class header to see direct and inherited
+entries with the selected draft applied. The zone reads the immediate parent
+and suppresses inherited spells with a matching spell ID in the child before
+level, bucket and player settings are applied. The preview follows paged results up to 20,000 entries per list.
+Larger lists use the paged browser, which shows direct published rows only.
+
+**New row** uses the selected list and type. Supply an unused entry ID and
+pick a spell by name or ID. Levels are inclusive. The type menu includes AI spells (0–57),
+commands including teleport (100–113) and disciplines (200–203). Set both the bucket name and
+value for a conditional spell. For non-innate spells the loader promotes
+zero priority to one. Save related edits to the same draft, validate and
+publish. Verify the NPCSpells reload and compare a spawned bot with a new
+one. Each zone clears cached lists and misses, refreshes the minimum levels
+shown by commands and reloads active bots after outstanding casts finish.
+The summary accounts for direct overrides and one parent. Individual
+settings and bucket requirements still affect eligibility. Spell cooldowns
+carry over. Permanent weapon, ranged and defensive procs take effect on
+respawn. A failed definition read leaves an active bot on its previous
+list. Check the zone log and retry the reload after correcting the cause.
+This editor requires the migrated `spell_id` column.
+
+### Task editing
+
+Open **Task editor** and search by title or exact ID. The published record
+includes its activities, prerequisites, lock point and task set memberships.
+Try the journal preview to check which objectives unlock. The preview uses
+local counters. It never grants rewards or writes character progress.
+
+Clone a task for a new version if someone has started or completed it.
+Choose an unused ID. The suggestion does not reserve it. Cloning copies
+activities and leaves task sets alone. Check the timers, levels, rewards,
+activity order and Lua assignment before staging the draft. Review all
+affected rows together. Activities must use consecutive IDs from zero,
+with at most 20 and no prerequisite cycles. An enabled task needs at least
+one mandatory objective. Selectable reward sets require separate management.
+The current server has no task class restrictions.
+
+Existing objective or reward changes require [offline maintenance](#offline-maintenance). Saved progress, history, pending rewards, timers and mission
+links can block structural changes even after the drain. Keep this history
+intact. Use a fresh task ID instead. Remove set links before retiring an
+unused task. Journal text can change with players online. During reload,
+each zone checks active objectives and rewards against a staged snapshot,
+saves progress and refreshes journals. Check reload results before relying
+on the change. To undo a publication, review and publish a revert. The
+same history checks apply and completed rewards stay with the player.
+
+### Recipe editing
+
+Open **Tradeskill editor** to search by recipe name or exact ID. Filter
+by skill and maximum trivial value. The skill counts cover the whole
+directory. Sort by name, ID, skill needed or trivial value. The directory
+shows published definitions. **View with the current draft** opens the
+row workbench with its draft overlay.
+
+1. Open an existing recipe or create a new one. **Clone recipe** copies the
+   header and all entries with new IDs and starts disabled. Suggested IDs
+   are unreserved. Check the skill, learning flags, book, expansion limits,
+   quest handling and whether the combine consumes the container.
+2. Select a named container type or a specific container item. For example,
+   type 15 applies to ovens. Use the item picker for components, success
+   products, failure returns and salvage. Combine duplicate ingredients
+   into one quantity. A container has no quantities. Other rows can serve
+   multiple roles. Repair zero item IDs on non-container rows. Missing
+   items can be added to the same change set before validation.
+3. Enabled recipes need a container and one to ten components in total.
+   Only quest recipes can omit the success product. Change the inputs
+   or disable the original before enabling an identical copy. The game
+   matches the component quantities and the container type or item ID.
+   Different results, skills or flags alone cannot distinguish recipes.
+4. Choose **Stage recipe draft**. Review the header and entries together,
+   validate, submit and have another operator approve publication. When
+   moving an entry the server checks both recipes in the same transaction.
+   The next lookup uses the published definition without a zone reload.
+5. To undo an edit, review and publish a revert. Combines, rewards and
+   made counts remain recorded. Disable a learned recipe to retire it.
+   Deleting an unused one requires [offline maintenance](#offline-maintenance).
+   The controller blocks deletion and reuse of IDs with character history.
+
+### Offline maintenance
+
+Use this procedure for structural changes to existing tasks and for recipe
+deletion, including reverts. Prepare, validate and approve the draft first.
+
+1. Inhibit supervisor restarts and new logins on every node. Let characters
+   camp. Shut down zones cleanly and stop all worlds, including standbys.
+   Stop supervised HS Control. Confirm no world or zone processes remain on
+   any host. A disconnected zone may still be running with no lease row.
+2. From the installation directory run `bin/hs-control --offline-maintenance`
+   as the usual service account. This switch confirms you have checked
+   every host. Never add it to the normal service arguments. It disables
+   the node and zone host listener. Sign in and publish the approved draft.
+3. The controller holds the world leadership lock and checks for character
+   leases and unreleased zone owners before applying edits and again
+   before commit. An expired zone lease alone cannot establish clean
+   shutdown. If publication is blocked, investigate the shutdown and
+   reconcile ownership through normal recovery before trying again.
+   Preserve the lease rows and saved history.
+4. Exit standalone HS Control before restoring supervision. Verify world
+   leadership, zone startup, publication delivery and the affected
+   task or recipe before opening logins.
+
+### Currency lookup
+
+Open **Content → Alternate currencies → alternate_currency**. Search by currency
+ID, item ID or item name. Open the definition for the linked item and filtered
+NPC and task lists. These links use `npc_types.alt_currency_id` and
+`tasks.reward_point_type`. The catalog requires `content.read`. The controller
+refuses definition writes through change sets, including for administrators.
+
+With both `players.read` and `logs.read` in addition to `content.read`, open
+**Currency holders** to review 50 balances per page. Search by a literal
+part of a character name or an exact character ID. The matching count changes
+with the search. The holder count and units held cover all saved rows,
+including zero balances and rows for deleted or missing characters. Only
+active characters link to Player storage. The list sorts by amount descending,
+then by character ID. Refresh after changes as rows can move between pages.
+
+Enter another currency ID to preview a replacement. Check the target item,
+source NPC and task references, and how many characters hold both currencies.
+If a combined balance would exceed 4,294,967,295 units, the preview shows
+the number affected and up to ten examples. Content and Player are read
+separately. A zone can have newer state than either database. The preview
+does not reserve balances, move units or modify definitions.
+
+#### Queue a balance adjustment
+
+Install custom expand migration 42, the matching controller, dashboard
+and zone binaries. Delivery is disabled by default. Before enabling it,
+drain all characters and stop every zone writer. Set `Hailstorm:LeaseMode`
+to 2 and `Hailstorm:UnitMode` to 3 in every active rule set. Set
+`zone_host.defaults.currency_delivery` to the boolean `true` in
+`hailstorm.json` on every zone host and restart together. Check a fresh
+login and camp before opening access. **Enabling delivery refuses zone
+entry if either rule is wrong or the host cannot confirm a lease.** Keep
+the modes fixed while running. Never mix enabled and unprotected writers.
+To disable, first review outstanding requests, drain all sessions again
+and restart all hosts with delivery off. Unprocessed requests can still
+run if re-enabled before expiry.
+
+With `players.manage`, look up an active character by exact name or ID,
+including one that has never held the currency. Select add, subtract or
+set and review both amounts. Type the exact name and supply a reason
+of 8–240 UTF-8 bytes. Keep private information out of reasons. The
+controller accepts a single pending request per character and currency.
+It records a receipt and a `currency.queue` audit event together. No
+change is sent directly to a running character.
+
+Refresh **Adjustment history** to check the result. A pending request
+expires in 24 hours. A newly acquired lease can apply it before the client
+finishes loading, even if the connection then drops. The worker checks
+ownership, character identity, the zone's loaded token definition and
+saved amount. A mismatch can make the request stale. Reload changed
+currency definitions across all zones before queueing. An applied receipt
+and its balance commit together. Setting zero removes the saved row.
+An expired or stale request never transfers value.
+
+After a lost response, use **Retry same request** while the page is open.
+It reuses the original ID and returns an existing receipt when available.
+If you closed the page, check history before submitting anything new.
+A new request ID represents another adjustment.
+
+Complete or abandon outstanding recipe drafts before rolling back to a
+controller without recipe descriptors.
+
+### NPC search
+
+Open **Content → NPC types → NPC search** or `#/npc-search` with
+`content.read`. A number selects one NPC ID. Other text matches part of a
+name, with percent and underscore treated literally. Use the class and race
+choices or enter comma-separated IDs. A match needs one selected class and
+one selected race when both lists are present. Blank lists match all.
+Zero is a specific value. Level comparisons and body type narrow the search.
+
+**Add column filter** combines up to eight further conditions from the
+published NPC schema. Each must match. Text supports literal containment
+and equality tests and their inverses. Numeric comparisons accept signed
+decimals. Avoid personal data in filters because the address records the
+search, page and sort order. Click a column heading to sort. Ties use the
+NPC ID. Select **Details** for casting, faction and appearance fields.
+
+**View** opens a published row. With `changes.edit`, use **Edit** for
+changes or deletion, or **Copy** to start a new row with a blank key.
+Save to a draft and review dependencies before publishing. The search reads
+published data. Existing NPCs keep their current settings until they respawn.
+
+### Zone NPCs and bulk edits
+
+Open the NPC list from a zone map or choose a zone in NPC search. The
+version filter matches exactly. Select −1 to inspect shared placements
+separately. Multiple groups or points using one template count once.
+The zone name order groups uppercase initials first, then uses database
+collation and the NPC ID to break ties.
+
+Select individual NPCs or select a page of up to 500. Changing the
+search, page or sort clears the selection. **Bulk NPC edit** affects
+the selected templates wherever they spawn. Choose a writable field.
+Set an explicit value or use a numeric range or percentage. For example,
+150 scales the current value by 1.5. Range and percentage results round
+to integers. Previewing again draws new random values. Staging keeps
+the exact preview and skips unchanged rows.
+
+Bulk edits use a new draft and leave your current draft selected.
+Inspect the confirmed count, follow the draft link and validate before
+submitting. If staging stops, inspect that draft before attempting another
+edit. Requests are paced to leave room for other activity in the session.
+
+### NPC editor
+
+Combat suggestions use the template level. **Apply suggested combat**
+sets damage, attack count, speed and delay. **Auto-fill level stats**
+also sets HP and AC. Verify the form values against the intended encounter.
+The range diagram shows effective aggro and assist radii. Open **Edit
+special abilities** to review and apply the encoded abilities to the form.
+**Published NPC loot** follows the stored assignment and shows cash,
+linked drops, chances, multipliers, level limits and content restrictions.
+The preview does not simulate loot rolls.
+
+Open **NPC assignments** for class, race and body type labels and to
+search for a loot table, merchant inventory, faction list, spell list,
+spell effect list or alternate currency. Enter a positive ID for an
+exact match. Merchant text searches include NPC and item names. Spell
+lists and spell effect lists use separate identifiers. Inspect the
+selected ID and linked row count before applying it to the form.
+An effect list can be assigned here, but its entries have no standalone
+editor. Save the form to a draft to persist your choices.
+
+Under **NPC appearance**, select an authorized local CSS and PNG pair
+from the preview archive. Use `faces` for face, beard, hair and first
+eye layers, `race-models` for race, gender, texture and helm, and
+`objects` for primary, secondary and ammunition models. Optionally load
+`race-inventory-map.json` for name, code and zone filters. The browser reads fixed layout records
+and draws the selected frames locally. No stylesheet is applied. Use the
+row fields for values absent from the sheet, including the second eye.
+Style 255 can have no color layer. Changing to it preserves the stored
+color. The tint control edits three RGB bytes. Check any linked tint ID
+before saving. Verify the rendered NPC in the intended client after
+publication and respawn.
+
+### Faction editor
+
+Open **Faction editor** from the factions section of Content. Search
+player factions or NPC templates by ID or name. IDs are suggested from
+the first free positive number. Recheck them when drafting in parallel.
+
+* Player factions define base standing. Add class, race and deity
+  adjustments using the modifier picker. Each kind and ID pair must
+  be unique. Check optional minimum, maximum and heroic fields separately.
+  Review linked templates, items, associations and task rewards before
+  deleting a faction. HS Control refuses deletion or reuse if it finds
+  saved standings. It does not show character identities or standing counts.
+* NPC templates set a primary faction, assist behavior and changes to
+  player standings. A positive NPC reaction is friendly and a negative
+  one is hostile. For player updates, codes 0 and 2 are permanent,
+  codes 1 and 3 are temporary, and codes 1 and 2 are silent.
+* An NPC template can share its numeric ID with a player faction.
+  A task reward with a zero faction amount uses the template. A nonzero
+  amount uses the player faction directly. Resolve task references before
+  removing a referenced definition.
+
+Search assigned NPCs by name or exact ID. Each page displays 100 entries.
+Selections persist across searches and pages. Check the selected list,
+then move up to 500 NPCs to another template in a draft. A target of
+zero unassigns them. The editor refuses incomplete lists. Review the
+draft and obtain approval. Verify the reload and check fresh spawns
+after publication. Use a reviewed revert to restore earlier definitions.
+
+### Loot editor
+
+Open **Content** → **Loot** → **Loot editor**. Search by table, drop
+or item name or ID. When combining drop and item filters, the item must
+belong to the matching drop. The preview shows published data. Review
+the NPCs, global references and the number of tables sharing each
+drop before staging changes.
+
+**Clone table** copies its links to the same drops. To change the items
+independently, clone a drop and unlink the original on the new table.
+Cloning a drop copies its item rows. **Unlink drop** removes only that
+link. **Delete drop** also removes its item entries and requires an
+unshared drop. **Remove table** unassigns linked NPCs, removes the links
+and leaves the drops available for reuse. Resolve global references
+first. Restore missing definitions before changing orphaned links.
+Check the warning about existing references when reusing an ID.
+
+A link probability is a percentage from 0 to 100. Item chances can
+serve as relative weights above 100. Check the drop limit, minimum,
+multipliers, level filters and content flags together. Neither a weight
+nor a disabled chance field guarantees delivery. Charges range from
+0 to 32,767. A table can also award cash without a drop. Set minimum
+and maximum to the same number of copper for a fixed award.
+
+Review the proposed rows, stage the draft, validate and obtain approval.
+Check a fresh spawn after publication. Existing NPCs keep their rolled
+loot. For a rollback, review and publish the revert and spawn a fresh
+copy again.
+
+### Merchant lists
+
+Open **Content** → **Merchants** → **Merchant lists**. Search published
+stock by NPC name or merchant ID, item name or item ID, and placement.
+For a zone, choose the matching version or enter -1 for all versions.
+Filters combine. A merchant can serve multiple NPCs, so check the linked
+NPCs and zones before changing shared stock. The base price comes from
+the item. Character, faction and server settings can change the price
+shown at the shop. Alternate currency cost belongs to the slot.
+
+**New merchant** starts a draft for the first slot. Choose an item,
+then assign the published merchant ID to the intended NPCs in the NPC
+editor. **Add slot** suggests the next slot after the last one. Neither
+suggestion reserves a key. Slot numbers run from 1 to 500. Each item
+can appear once per list. Check the class mask, level, faction, status,
+probability, expansion, content flags and bucket conditions before saving.
+Enter the bucket name and value together.
+
+Use the arrows to swap neighboring entries. Restrictions travel with
+the item and existing gaps in slot numbers stay in place. **Remove
+merchant list** stages deletion of all its slots. NPCs keep their IDs.
+Review the affected rows before confirming. Both actions create a new
+draft. If staging stops, inspect that draft before retrying. An entry
+with an invalid slot, missing item or unsupported field value stays
+visible but read-only because its original state cannot safely be
+recreated by a revert. Such an entry blocks a whole-list deletion.
+
+Validate the draft and have it independently approved before publication.
+Merchant reload closes open shops and refreshes permanent stock. Reopen
+the shop to check prices and access with a representative character.
+Temporary player sales are stored separately. To undo the change, review
+and publish a revert and check the shop again.
+
+### Spawn editor
+
+Open **Spawn editor** from a spawn table. Search by NPC name fragment
+or exact ID. Use **Browse filter zones** or provide up to 32 comma-separated
+zone short names. Any listed zone matches, across versions. Clear the
+zones and select **Include unassigned NPCs** to find templates without
+points. Inspect a matching NPC or open a group directly by ID.
+
+Review all entries and points before editing. The group may be shared
+with NPCs, zones and versions outside the search. Point links open the
+stored location on the zone map. Version −1 applies across versions.
+The game selects among eligible entries by relative weight after time,
+condition and spawn limit checks. A total of 100 is optional. A zero
+weight never wins. Use condition filter 1 for an unconditional point,
+and set both hours to zero for unrestricted time.
+
+Single-row changes use the current draft. **Create group with NPC and
+point** makes a group, an entry for an existing NPC and a point. Use
+fresh IDs. **Clone, balance or remove group** offers three operations.
+
+* Cloning copies the group and its entries. Add points separately.
+* Balancing divides 100 units across 1–100 entries in NPC ID order,
+  including zero weights. Check each condition before applying it.
+* Removal stages deletion of the group's entries, all its points and
+  the group. It leaves the NPC templates and Runtime overrides alone.
+
+These multi-row actions open a separate draft and keep the current one
+selected. Follow the numbered link to review the new draft. If staging
+stops partway, check the confirmed rows and complete or abandon that draft.
+Validate the whole draft and check the affected zones. Group changes
+apply at subsequent spawns. The default for points is the next zone boot.
+**Repop** despawns all NPCs in each affected zone and clears quest and
+zone timers. Use it only when interrupting every encounter there is safe.
+A single repop can target at most 512 zones.
+
+#### Spawn point status
+
+Instance ID and zone version are separate. Instance 0 sets the base
+status. The default is enabled. A stored override for a particular
+instance takes precedence, including an explicit enable over a disabled
+base. **Reset override** removes only the selected setting and restores
+inheritance. Review and clear obsolete overrides before retiring a point.
+Reusing an ID can reactivate old settings.
+
+Publish permission, a reason and confirmation are required to change
+status. This writes directly to Runtime with an audit entry. It leaves
+drafts and already loaded NPCs alone. Verify the result after the next
+zone boot or an intentional repop. If the selection changed or the reply
+was lost, refresh and inspect both settings before acting again. Split
+installations need a lockable view of the same Content point on the
+transaction connection, InnoDB storage and a unique point/instance key.
+
+### NPC spell lists
+
+Open **NPC spell lists** from the content table for `npc_spells` or
+`npc_spells_entries`, or from an NPC with a list assignment. Enter an
+exact numeric list ID or part of the name. Column sorting applies to
+the current page. Preview a list to see published direct entries, the
+immediate parent's entries, assigned NPCs and stored spawn zones. The
+NPC count covers direct assignments, including unspawned NPCs.
+
+The zone filters each list by expansion and content flags before merging.
+A loaded child entry suppresses the same parent spell at every level,
+even when the NPC falls outside the child's inclusive level range.
+The preview shows stored rows before those filters. If either list has
+more than 500 rows, use the paged entry links to inspect both lists.
+Use a targeted `#show spells_list` to check what a running NPC loaded.
+
+Use **New list** or **Add entry** with a draft. Pick a spell and use
+**Suggest spell type** to apply an editable suggestion based on its
+effects. Check the type before saving. New entries cover levels 0–255.
+The zone interprets priority zero as one for non-innate spell types.
+Zero or NULL resist adjustment uses the spell's value. Recast overrides
+use seconds up to 9,999. A negative value uses the spell's timing.
+
+To retire a list, inspect incoming references, including bot entries and
+child lists. Reassign users and stage deletion of the individual entries
+and header in the same draft. Review, validate and publish. Check the
+`NPCSpells` reload and verify the affected NPCs. Revert the publication
+through review if the loaded spells differ from the intended set.
+
+### NPC emotes
+
+Open **Content → NPCs → npc_emotes**. Search by text or part of a line or group ID.
+Combine the group, event and delivery filters to narrow the results. For
+example, `#/content/npc_emotes?emoteid=42&event_=4&type=0` shows lines
+spoken with **Say** when an NPC in group 42 is hailed.
+
+* Each line needs a unique positive `id`. **Copy as a new row** preserves
+  the group and clears the line ID. Enter the new ID or use **Suggest IDs**
+  to fill blank IDs from the published maxima. Group suggestions include
+  assignments on NPCs without emote lines. They exclude pending drafts.
+  Check for conflicts again before publishing.
+* The group is `emoteid`. Set the same value on an NPC type to assign that
+  group. Zero on the NPC disables emotes. Multiple lines with the same group
+  and event are random alternatives.
+* Use **Check published group** in the editor or change set to see up to ten
+  lines and page through associated NPCs in groups of 25. Open each NPC
+  directly or follow the links to the full lists. Zone names come from stored
+  spawn points, normalized to lowercase. Quest-spawned NPCs may have none.
+  A page over 25,000 distinct NPC and zone combinations returns an error.
+  Older controllers show up to ten NPCs without zone names. These are
+  published records. Review draft changes separately, especially when moving
+  or deleting the last line. Group IDs are shared and are not reserved.
+* Enter up to 514 UTF-8 bytes, subject to the database column limit. For
+  example, `Welcome, $name! I am $mname.` uses the target and NPC names.
+  The zone expands variables when the event fires. Percent signs are literal.
+* Use the existing change set permissions to draft, validate, approve,
+  publish or revert. The reload refreshes lines for existing groups. NPCs
+  already spawned keep their group assignment until they respawn.
+
+Deploy the updated zone binary together with HS Control and its dashboard
+before using these edits. No schema change is required. Check that the
+content database has the standard keyed `npc_emotes` table. Finish or
+revert pending emote changes before rolling back to a controller that
+does not recognize that table.
+
 ### Validation before the registry
 
 Until the registry's validators exist, `content_changes.cpp` checks every changed row:
@@ -912,7 +2943,14 @@ Until the registry's validators exist, `content_changes.cpp` checks every change
 - references from the descriptor exist after the change. Examples: `lootdrop_entries.item_id` → `items.id`,
   `spawnentry.npcID` → `npc_types.id`, `merchantlist.item` → `items.id`, `npc_types.loottable_id` → `loottable.id`
   (0 is none), `npc_types.npc_faction_id` → `npc_faction.id`, `npc_types.npc_spells_id` → `npc_spells.id`,
-  `task_activities.taskid` → `tasks.id`;
+  `task_activities.taskid` → `tasks.id`, and `global_loot.loottable_id` → `loottable.id`;
+- `global_loot` boolean filters, zero-disabled level bounds, and distinct canonical pipe-separated race, class,
+  bodytype and zone IDs. Rows are loaded by each zone at boot; publishing does not change already-running zones;
+- `starting_items` positive item IDs, byte-sized charges, playable class and known race IDs in canonical
+  pipe-separated class, race, deity and zone filters, ordered expansion bounds, and every item, augment and zone
+  reference. A zero filter is allowed only by itself and means all values. Zone-list references are checked token by
+  token; deleting a zone named by a remaining list is refused. World queries these rows during character creation,
+  so publication affects newly created characters without a process or zone restart;
 - deletes don't orphan references (an `npc_types` row still named by a `spawnentry`), unless the same change set
   removes those too;
 - the feed's validation for spells (already in the feed's `Plan`);
@@ -986,7 +3024,146 @@ prints the API's answer as is. Output is plain text for people.
 Decision: hsctl uses the HTTP API like the GUI. It doesn't read the DB itself. Then there is one permission and audit
 path, and hsctl works the same through a tunnel from an admin's own machine.
 
+## Scheduled restarts
+
+In **Cluster → Scheduled restarts**, select **New restart schedule**. Choose
+one running, linked zone host or **Whole game server**. For a one-time restart,
+enter a local date and time and choose an IANA zone such as `America/Chicago`.
+Nonexistent daylight-saving times are refused; a repeated fall-back time uses
+its first occurrence. For recurring restarts, select local weekdays, a time
+and an IANA zone. A new schedule starts paused. Check the saved UTC occurrence and target after
+enabling. Schedule names accept up to 80 Unicode characters. Turn off any
+corresponding Spire schedule before enabling this one.
+There is no automatic import. Keep one scheduler responsible for each restart.
+
+A single-host occurrence affects the selected host and all its zones. The supervisor
+sends TERM so the zone threads save players and shut down. Players on the
+host can disconnect. The existing supervisor escalates to a forced stop
+after 120 seconds if shutdown hangs. A successful result means the node
+reported a running replacement. Verify zone readiness and player reconnects
+separately. World, login, UCS, HS Control and other zone hosts keep running.
+
+**Whole game server** disconnects all players. Use this only for an
+installation managed by a single hs-node. The dashboard lists the current
+processes and asks for confirmation before activation. A recurring schedule
+selects running members anew at each countdown. HS Control requires one known
+node, at least one world and one linked zone host, and matching accepting
+host connections. It excludes intentionally stopped entries and rejects a
+transitional or failed game service. It cannot discover other installations
+or processes outside the supervisor.
+
+The API uses the reserved process name `@installation`. The countdown pins
+names, roles, PIDs and start times. At dispatch the node verifies the full
+set and executable availability. It stops zone hosts first, then loginserver,
+UCS and queryserv, then all world processes. Only running services identified
+by executable basename or zone-host kind participate. HS Control, hs-node,
+Spire and unrelated helpers stay up. The TERM timeout is 120 seconds for
+zone hosts and 30 seconds for each other group. The supervisor restores
+the children it stopped in configured start order with their existing
+dependencies. A failed shutdown stops further waves. Check all services
+after any failure, especially after a supervisor outage during a restart.
+
+After the node reports running replacements, HS Control allows two minutes
+for a fresh world connection, updated process metrics and all replacement
+host registrations. A timeout records failure. Verify player state and
+reconnects separately. This operation does not request a cold start.
+
+* Install matching hs-control, hs-node, world and dashboard builds with time
+  zone data. Nodes that reject `proc.restart_zone` or `proc.restart_installation`
+  as unknown cause HS Control to skip that restart. Earlier worlds cannot announce `restart.warning`. A failed
+  announcement is logged and the schedule continues. Choose 0 to 60 minutes
+  of global chat and marquee warnings. Warnings repeat each minute.
+* The first occurrence of a repeated local time runs once. A missing local
+  time is skipped. Schedules are checked every second while HS Control runs.
+  A missed deadline during downtime is skipped. A delayed tick has a
+  30-second grace period. Keep control and node clocks synchronized.
+* **Cancel countdown** consumes this occurrence and keeps future recurring
+  dates. Once dispatch is claimed, cancellation is closed. A stopped,
+  unlinked or replaced process is never started by the schedule. The
+  scheduler skips overlapping runs and conflicts with manual cluster actions,
+  host rolls and deployments. Manual cluster actions wait for the operator
+  to cancel an active countdown or let the scheduled run finish.
+* Back up `state/zone-restarts.json` with the server state. It stores up to
+  32 schedules, one active run and 100 results. The instance lock is checked
+  before writes. A bad or externally changed file or failed write suspends
+  automation. Check the file and node state before restarting HS Control.
+  A future countdown can resume. A claimed restart with no confirmed result
+  is recorded as interrupted and is never replayed. Before rolling back,
+  cancel countdowns and pause schedules. An older build ignores this file.
+  Avoid restoring an outdated copy that could re-enable a consumed action.
+
+`GET /api/v1/cluster/restarts` requires `cluster.read`. The response includes
+the revision, current Unix time, eligible targets, schedules, active run and
+history. `POST` requires `cluster.manage` and the current `revision`. Use
+`action` of `save` with a schedule (ID zero creates), `delete` with a schedule ID,
+or `cancel` with the active run ID. A stale revision returns 409. Review
+the new state before trying again. Operator mutations and run transitions
+are audited. The API does not accept command lines or process arguments.
+
+## Spire restart snapshot
+
+With `cluster.read`, open **Cluster → Check Spire restart schedules** and choose
+a copy of the beta's `spire-restart-schedules.json`. The browser reads up to
+1 MiB locally. It shows the version 1 schedule names, local timing and zones,
+warning periods, saved next runs in UTC, active restart and recent outcomes.
+**Clear snapshot** drops the report. The browser keeps the source file local.
+
+With `cluster.manage`, choose **Copy to paused draft** on a schedule from
+a verified snapshot with no active restart. The editor copies the name,
+local timing, zone and warning period. It converts a one-time wall clock to
+an absolute UTC instant, rounding fractional seconds up, and preserves the
+exact instant if the original fall-back time was the later occurrence. It
+leaves the target blank and activation disabled.
+Closing the editor discards the draft. Clearing the report leaves an open
+draft available for review. Saving sends only the reviewed schedule fields
+to HS Control. It creates a paused schedule with a new ID. Check for duplicate
+schedules, disable the equivalent Spire entry and verify current status before
+enabling the new schedule. Compare the calculated next occurrence with the
+expected UTC time.
+
+A one-time schedule can be disabled while its countdown is active. Cancellation
+requests still need confirmation from Spire. Treat old snapshots, missing files
+and validation errors as unknown status. Verify the actual installation before
+cutover. This inspection uses saved deadlines and does not recalculate them.
+[Scheduled restarts](#scheduled-restarts) cover one zone host or a single-node
+game installation. Rolling host replacements and world handovers remain
+separate operations.
+
 ## Web GUI
+
+### Start an offline base zone
+
+In **Cluster**, operators with `cluster.manage` can enter a zone short name and
+choose **Start zone**. The browser and API require explicit confirmation. World
+validates the canonical zone, rejects starts during handover, and uses normal
+zone-host placement for instance 0. This operation never starts a dynamic
+instance and does not bypass placement. If HS Control reports an unknown result,
+check Cluster for a running or booting zone before retrying; the one-shot World
+request may have been accepted before its acknowledgement was lost.
+
+For a running base zone, **Cluster → status** asks its owning zone host for a
+fresh status. Occupancy is checked on that zone's thread, and the response
+includes whether the zone is static. When the zone was started through a World
+that supports per-boot identity, the response also carries its World-minted
+boot token for future token-bound lifecycle controls. Older hosts can omit the
+token during a rolling update. A fresh status result can expose **Stop empty dynamic zone** to `cluster.manage`
+operators when the World-issued token is present, the zone is active and
+non-static, and the zone thread reports no occupants. The stop requires
+confirmation, records audit intent before dispatch, rechecks the token and
+occupancy on the owning host and zone thread, and waits for the zone's stopped
+report. A timeout is an unknown outcome; inspect status before retrying. Other
+beta zone controls now include **Keep active** for a running dynamic base.
+It renews a 20-second boot-scoped lease that keeps an empty zone simulating
+and delays its normal empty shutdown. The dashboard renews every 5 seconds
+while visible; **Release hold**, hiding the page or closing it stops this
+dashboard's renewals. Other operators may continue renewing the shared lease.
+After the last renewal, Hailstone restarts the configured empty-zone idle delay
+and resumes normal shutdown behavior. A lost keep acknowledgement is not
+retried immediately; check status before clicking again. Starting/restarting
+through the operator workflow does not yet open a lease automatically; the
+beta live-position-stream Play renewals and the confirmation-gated zone
+restart are implemented in the source (renewal acceptance is complete;
+disposable end-to-end restart acceptance remains open).
 
 - **Stack:** Svelte 5, TypeScript, Vite. Routing is a hash router (`#/quests/...`), so hs-control serves only
   `index.html` and `assets/`. CodeMirror 6 with `@codemirror/legacy-modes` Lua. No CDN: every file is bundled,

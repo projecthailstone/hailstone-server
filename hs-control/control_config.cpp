@@ -27,6 +27,7 @@
 #include <fstream>
 #include <set>
 #include <sstream>
+#include <string_view>
 
 namespace hs::control {
 
@@ -120,18 +121,73 @@ void ParseControlConfig(const std::string& hailstorm_json, ControlConfig& out, C
 	ReadString(block, "world_address", out.world_address, problems);
 	ReadInt(block, "world_port", 0, 65535, out.world_port, problems);
 	ReadBool(block, "debug_hold_delivery", out.debug_hold_delivery, problems);
+	ReadString(block, "quest_source_helper", out.quest_source_helper, problems);
+	if (!out.quest_source_helper.empty() &&
+		(out.quest_source_helper.find('\0') != std::string::npos ||
+		 !std::filesystem::path(out.quest_source_helper).is_absolute())) {
+		problems.errors.push_back("quest_source_helper must be an absolute path without NUL bytes");
+	}
+	ReadString(block, "source_dir", out.source_dir, problems);
+	if (out.source_dir.find('\0') != std::string::npos) {
+		problems.errors.push_back("source_dir must not contain NUL bytes");
+	}
 	ReadString(block, "quest_runner", out.quest_runner, problems);
 	ReadString(block, "python", out.python, problems);
 	ReadInt(block, "test_timeout_seconds", 10, 3600, out.test_timeout_seconds, problems);
 	ReadInt(block, "host_port", 0, 65535, out.host_port, problems);
 	ReadString(block, "host_listen", out.host_listen, problems);
+	if (block.contains("live_position_hosts")) {
+		const auto& hosts = block["live_position_hosts"];
+		if (!hosts.is_array()) {
+			problems.errors.push_back("control.live_position_hosts must be an array of exact zone-host names");
+		}
+		else {
+			for (const auto& host : hosts) {
+				if (!host.is_string()) {
+					problems.errors.push_back("control.live_position_hosts entries must be strings");
+					continue;
+				}
+				const auto name = host.get<std::string>();
+				if (name.empty() || name.size() > 64 ||
+					name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-") != std::string::npos) {
+					problems.errors.push_back("control.live_position_hosts entries must be valid zone-host names of 1 to 64 characters");
+					continue;
+				}
+				if (!out.live_position_hosts.insert(name).second) {
+					problems.errors.push_back(fmt::format("control.live_position_hosts repeats zone host [{}]", name));
+				}
+			}
+		}
+	}
 	ReadString(block, "sealer_credentials_file", out.sealer_credentials_file, problems);
+	ReadString(block, "crash_alert_destination_file", out.crash_alert_destination_file, problems);
+	if (!out.crash_alert_destination_file.empty()) {
+		const std::filesystem::path destination(out.crash_alert_destination_file);
+		bool has_dot_component = false;
+		for (const auto& component : destination) {
+			if (component == "." || component == "..") has_dot_component = true;
+		}
+		const auto basename = destination.filename().string();
+		constexpr std::string_view reserved_prefix = ".hs-crash-webhook-";
+		bool reserved_basename = basename.size() >= reserved_prefix.size();
+		for (std::size_t i = 0; reserved_basename && i < reserved_prefix.size(); ++i) {
+			char c = basename[i];
+			if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+			reserved_basename = c == reserved_prefix[i];
+		}
+		const bool trailing_separator = !out.crash_alert_destination_file.empty() &&
+			(out.crash_alert_destination_file.back() == '/' || out.crash_alert_destination_file.back() == '\\');
+		if (out.crash_alert_destination_file.find('\0') != std::string::npos || !destination.is_absolute() ||
+		    has_dot_component || basename.empty() || trailing_separator || reserved_basename) {
+			problems.errors.push_back("crash_alert_destination_file must be an absolute normalized path with a non-reserved basename");
+		}
+	}
 
 	static const std::set<std::string> known = {
 		"listen", "port", "allow_non_loopback_listen", "web_root", "secret_key_file", "quests_git",
 		"session_idle_minutes", "session_max_hours", "workers", "world_address", "world_port",
-		"debug_hold_delivery", "quest_runner", "python", "test_timeout_seconds", "host_port", "host_listen",
-		"sealer_credentials_file",
+		"debug_hold_delivery", "quest_source_helper", "source_dir", "quest_runner", "python", "test_timeout_seconds", "host_port", "host_listen",
+		"sealer_credentials_file", "live_position_hosts", "crash_alert_destination_file",
 	};
 	for (auto it = block.begin(); it != block.end(); ++it) {
 		if (!known.count(it.key())) {
@@ -155,12 +211,25 @@ void ParseControlConfig(const std::string& hailstorm_json, ControlConfig& out, C
 
 void LoadControlConfig(const std::string& dir, ControlConfig& out, ConfigProblems& problems)
 {
-	std::ifstream f(fmt::format("{}/hailstorm.json", dir), std::ifstream::binary);
+	const auto path = std::filesystem::path(dir) / "hailstorm.json";
+	std::error_code exists_error;
+	const bool exists = std::filesystem::exists(path, exists_error);
+	if (exists_error) {
+		problems.errors.push_back("cannot inspect hailstorm.json");
+		return;
+	}
+	if (!exists) return;
+	std::ifstream f(path, std::ifstream::binary);
 	if (!f) {
+		problems.errors.push_back("cannot open hailstorm.json");
 		return;
 	}
 	std::stringstream ss;
 	ss << f.rdbuf();
+	if (f.bad()) {
+		problems.errors.push_back("cannot read hailstorm.json");
+		return;
+	}
 	ParseControlConfig(ss.str(), out, problems);
 }
 

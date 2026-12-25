@@ -161,7 +161,7 @@ namespace EQ
 
 		// Check whether item exists in inventory
 		// where argument specifies OR'd list of invWhere constants to look
-		int16 HasItem(uint32 item_id, uint8 quantity = 0, uint8 where = 0xFF);
+		int16 HasItem(uint32 item_id, uint8 quantity = 0, uint8 where = 0xFF, int16 excluded_slot = invslot::SLOT_INVALID);
 
 		// Check whether item exists in inventory
 		// where argument specifies OR'd list of invWhere constants to look
@@ -169,7 +169,7 @@ namespace EQ
 
 		// Check whether item exists in inventory
 		// where argument specifies OR'd list of invWhere constants to look
-		int16 HasItemByLoreGroup(uint32 loregroup, uint8 where = 0xFF);
+		int16 HasItemByLoreGroup(uint32 loregroup, uint8 where = 0xFF, int16 excluded_slot = invslot::SLOT_INVALID);
 
 		// Locate an available inventory slot
 		int16 FindFreeSlot(bool for_bag, bool try_cursor, uint8 min_size = 0, bool is_arrow = false);
@@ -229,12 +229,12 @@ namespace EQ
 		int16 _PutItem(int16 slot_id, ItemInstance* inst);
 
 		// Checks an inventory bucket for a particular item
-		int16 _HasItem(std::map<int16, ItemInstance*>& bucket, uint32 item_id, uint8 quantity);
-		int16 _HasItem(ItemInstQueue& iqueue, uint32 item_id, uint8 quantity);
+		int16 _HasItem(std::map<int16, ItemInstance*>& bucket, uint32 item_id, uint8 quantity, int16 excluded_slot);
+		int16 _HasItem(ItemInstQueue& iqueue, uint32 item_id, uint8 quantity, int16 excluded_slot);
 		int16 _HasItemByUse(std::map<int16, ItemInstance*>& bucket, uint8 use, uint8 quantity);
 		int16 _HasItemByUse(ItemInstQueue& iqueue, uint8 use, uint8 quantity);
-		int16 _HasItemByLoreGroup(std::map<int16, ItemInstance*>& bucket, uint32 loregroup);
-		int16 _HasItemByLoreGroup(ItemInstQueue& iqueue, uint32 loregroup);
+		int16 _HasItemByLoreGroup(std::map<int16, ItemInstance*>& bucket, uint32 loregroup, int16 excluded_slot);
+		int16 _HasItemByLoreGroup(ItemInstQueue& iqueue, uint32 loregroup, int16 excluded_slot);
 		int16 _HasEvolvingItem(std::map<int16, ItemInstance*>& bucket, uint64 evolve_unique_id, uint8 quantity);
 		int16 _HasEvolvingItem(ItemInstQueue& iqueue, uint64 evolve_unique_id, uint8 quantity);
 

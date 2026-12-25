@@ -55,6 +55,7 @@ namespace EQ
 			void Listen(const ServertalkServerOptions& opts);
 			void OnConnectionIdentified(const std::string &type, std::function<void(std::shared_ptr<ServertalkServerConnection>)> cb);
 			void OnConnectionRemoved(const std::string &type, std::function<void(std::shared_ptr<ServertalkServerConnection>)> cb);
+			void RemoveConnectionHandlers(const std::string& type);
 			// connections not handed to the program yet: before their handshake, or waiting for the peer's hello (D5-2a)
 			size_t PendingConnectionCount() const { return m_unident_connections.size(); }
 

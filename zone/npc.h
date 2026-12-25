@@ -30,6 +30,7 @@
 #include "zone/zonedump.h"
 
 #include <deque>
+#include <array>
 #include <list>
 
 struct NPCProximity {
@@ -212,6 +213,11 @@ public:
 	float LootChance(int kind, uint32 lootdrop_id, uint32 item_id, float chance);
 	void CheckGlobalLootTables();
 	void RemoveItem(uint32 item_id, uint16 quantity = 0, uint16 slot = 0);
+	bool AddLiveLootItem(uint32 item_id, uint16 charges, bool equip, const std::array<uint32, 6> &augments);
+	bool RemoveLiveLootItem(uint32 index, uint32 expected_item_id);
+	bool UpdateLiveLootItem(uint32 index, uint32 expected_item_id, uint32 item_id, uint16 charges, bool equip,
+	                        const std::array<uint32, 6> &augments);
+	void ClearLiveLootItems();
 	void CheckTrivialMinMaxLevelDrop(Mob *killer);
 	void ClearLootItems();
 	inline const LootItems &GetLootItems() { return m_loot_items; }
@@ -226,15 +232,17 @@ public:
 	std::vector<int> GetLootList();
 	uint32 CountLoot();
 	inline uint32 GetLoottableID() const { return m_loottable_id; }
+	uint64 GetLiveLootGeneration() const { return m_live_loot_generation; }
+	void BumpLiveLootGeneration() { if (++m_live_loot_generation == 0) ++m_live_loot_generation; }
 	inline bool DropsGlobalLoot() const { return !m_skip_global_loot; }
 	inline uint32 GetCopper() const { return m_loot_copper; }
 	inline uint32 GetSilver() const { return m_loot_silver; }
 	inline uint32 GetGold() const { return m_loot_gold; }
 	inline uint32 GetPlatinum() const { return m_loot_platinum; }
-	inline void SetCopper(uint32 amt) { m_loot_copper = amt; BumpStateGeneration(); }
-	inline void SetSilver(uint32 amt) { m_loot_silver = amt; BumpStateGeneration(); }
-	inline void SetGold(uint32 amt) { m_loot_gold = amt; BumpStateGeneration(); }
-	inline void SetPlatinum(uint32 amt) { m_loot_platinum = amt; BumpStateGeneration(); }
+	inline void SetCopper(uint32 amt) { m_loot_copper = amt; BumpStateGeneration(); BumpLiveLootGeneration(); }
+	inline void SetSilver(uint32 amt) { m_loot_silver = amt; BumpStateGeneration(); BumpLiveLootGeneration(); }
+	inline void SetGold(uint32 amt) { m_loot_gold = amt; BumpStateGeneration(); BumpLiveLootGeneration(); }
+	inline void SetPlatinum(uint32 amt) { m_loot_platinum = amt; BumpStateGeneration(); BumpLiveLootGeneration(); }
 
 	void DescribeAggro(Client *to_who, Mob *mob, bool verbose);
 	virtual void UpdateEquipmentLight();
@@ -642,6 +650,7 @@ public:
 protected:
 
 	void HandleRoambox();
+	void RefreshLiveLootEquipment();
 
 	const NPCType*	NPCTypedata;
 	NPCType*	NPCTypedata_ours;	//special case for npcs with uniquely created data.
@@ -661,6 +670,7 @@ protected:
 	uint32    m_loot_gold;
 	uint32    m_loot_platinum;
 	LootItems m_loot_items;
+	uint64 m_live_loot_generation = 1;
 
 	// zone state
 	bool m_resumed_from_zone_suspend = false;

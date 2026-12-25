@@ -17,95 +17,15 @@
 */
 #include "crash.h"
 
-#include "common/eqemu_config.h"
 #include "common/eqemu_logsys.h"
 #include "common/hs_crash_record.h"
-#include "common/http/httplib.h"
-#include "common/http/uri.h"
-#include "common/json/json.h"
-#include "common/platform.h"
+#include "common/hs_stack_key.h"
+#include <cstdlib>
 #include "common/process/process.h"
-#include "common/rulesys.h"
-#include "common/serverinfo.h"
 #include "common/strings.h"
-#include "common/version.h"
 
 #include <cstdio>
 #include <vector>
-
-void SendCrashReport(const std::string &crash_report)
-{
-	// can configure multiple endpoints if need be
-	std::vector<std::string> endpoints = {
-		"https://spire.eqemu.dev/api/v1/analytics/server-crash-report",
-//		"http://localhost:3010/api/v1/analytics/server-crash-report", // development
-	};
-
-	EQEmuLogSys* log = EQEmuLogSys::Instance();
-
-	auto      config = EQEmuConfig::get();
-	for (auto &e: endpoints) {
-		uri u(e);
-
-		std::string base_url = fmt::format("{}://{}", u.get_scheme(), u.get_host());
-		if (u.get_port()) {
-			base_url += fmt::format(":{}", u.get_port());
-		}
-
-		// client
-		httplib::Client r(base_url);
-		r.set_connection_timeout(1, 0);
-		r.set_read_timeout(1, 0);
-		r.set_write_timeout(1, 0);
-
-		// os info
-		auto os         = EQ::GetOS();
-		auto cpus       = EQ::GetCPUs();
-		auto process_id = EQ::GetPID();
-		auto rss        = EQ::GetRSS() / 1048576.0;
-		auto uptime     = static_cast<uint32>(EQ::GetUptime());
-
-		// payload
-		Json::Value p;
-		p["platform_name"]     = GetPlatformName();
-		p["crash_report"]      = crash_report;
-		p["server_version"]    = CURRENT_VERSION;
-		p["compile_date"]      = COMPILE_DATE;
-		p["compile_time"]      = COMPILE_TIME;
-		p["server_name"]       = config->LongName;
-		p["server_short_name"] = config->ShortName;
-		p["uptime"]            = uptime;
-		p["os_machine"]        = os.machine;
-		p["os_release"]        = os.release;
-		p["os_version"]        = os.version;
-		p["os_sysname"]        = os.sysname;
-		p["process_id"]        = process_id;
-		p["rss_memory"]        = rss;
-		p["cpus"]              = cpus.size();
-		p["origination_info"]  = "";
-
-		if (!log->origination_info.zone_short_name.empty()) {
-			p["origination_info"] = fmt::format(
-				"{} ({}) instance_id [{}]",
-				log->origination_info.zone_short_name,
-				log->origination_info.zone_long_name,
-				log->origination_info.instance_id
-			);
-		}
-
-		std::stringstream payload;
-		payload << p;
-
-		if (auto res = r.Post(e, payload.str(), "application/json")) {
-			if (res->status == 200) {
-				LogInfo("Sent crash report");
-			}
-			else {
-				LogError("Failed to send crash report to [{}]", e);
-			}
-		}
-	}
-}
 
 #if defined(_WINDOWS) && defined(CRASH_LOGGING)
 #include "StackWalker.h"
@@ -117,23 +37,12 @@ public:
 	EQEmuStackWalker(DWORD dwProcessId, HANDLE hProcess) : StackWalker(dwProcessId, hProcess) { }
 	virtual void OnOutput(LPCSTR szText) {
 		char buffer[4096];
-		for (int i = 0; i < 4096; ++i) {
-			if (szText[i] == 0) {
-				buffer[i] = '\0';
-				break;
-			}
-
-			if (szText[i] == '\n' || szText[i] == '\r') {
-				buffer[i] = ' ';
-			}
-			else {
-				buffer[i] = szText[i];
-			}
+		size_t i = 0;
+		for (; i < sizeof(buffer) - 1 && szText[i]; ++i) {
+			buffer[i] = (szText[i] == '\n' || szText[i] == '\r') ? ' ' : szText[i];
 		}
-
-		std::string line = buffer;
-		_lines.push_back(line);
-
+		buffer[i] = '\0';
+		_lines.emplace_back(buffer);
 		Log(Logs::General, Logs::Crash, buffer);
 		StackWalker::OnOutput(szText);
 	}
@@ -216,18 +125,23 @@ LONG WINAPI windows_exception_handler(EXCEPTION_POINTERS *ExceptionInfo)
 	{
 		EQEmuStackWalker sw;
 		sw.ShowCallstack(GetCurrentThread(), ExceptionInfo->ContextRecord);
+		auto& lines = sw.GetLines();
 
-		if (RuleBAnyThread(Analytics, CrashReporting)) {
-			std::string crash_report;
-			auto& lines = sw.GetLines();
+		constexpr size_t kMaxStackBytes = 1024 * 1024;
+		try {
+		    std::string stack;
+		    bool complete = true;
+		    for (const auto& line : lines) {
+		        if (line.size() >= kMaxStackBytes - stack.size()) {
+		            complete = false;
+		            break;
+		        }
+		        stack += line;
+		        stack += '\n';
+		    }
+		    if (complete) hs::crash::SaveStackKey(stack);
+		} catch (...) {}
 
-			for (auto& line : lines) {
-				crash_report += line;
-				crash_report += "\n";
-			}
-
-			SendCrashReport(crash_report);
-		}
 	}
 
 	return EXCEPTION_EXECUTE_HANDLER;
@@ -251,6 +165,12 @@ void set_exception_handler() {
 #endif
 
 static volatile sig_atomic_t crash_in_progress = 0;
+
+static void finish_crash_report()
+{
+	LogCrash("[HS] Crash report complete");
+	EQEmuLogSys::Instance()->CloseFileLogs();
+}
 
 void print_trace(int sig)
 {
@@ -283,6 +203,7 @@ void print_trace(int sig)
 		LogCrash(
 			"[Error] GDB is not installed, if you want crash dumps on Linux to work properly you will need GDB installed"
 		);
+		finish_crash_report();
 		std::exit(1);
 	}
 
@@ -296,6 +217,7 @@ void print_trace(int sig)
 			LogCrash(
 				"[Error] Current user does not have passwordless sudo installed. It is required to automatically process crash dumps with GDB as non-root."
 			);
+			finish_crash_report();
 			std::exit(1);
 		}
 	}
@@ -303,7 +225,8 @@ void print_trace(int sig)
 	char pid_buf[30];
 	sprintf(pid_buf, "%d", getpid());
 	char name_buf[512];
-	name_buf[readlink("/proc/self/exe", name_buf, 511)] = 0;
+	const auto name_size = readlink("/proc/self/exe", name_buf, sizeof(name_buf) - 1);
+	name_buf[name_size < 0 ? 0 : name_size] = '\0';
 	int child_pid = fork();
 	if (!child_pid) {
 		// gdb (or sudo) starts with no signal blocked, whatever this thread blocked
@@ -343,11 +266,8 @@ void print_trace(int sig)
 		);
 	}
 
-	if (RuleBAnyThread(Analytics, CrashReporting)) {
-		SendCrashReport(crash_report);
-	}
-
-	EQEmuLogSys::Instance()->CloseFileLogs();
+	hs::crash::SaveStackKey(crash_report);
+	finish_crash_report();
 
 	exit(1);
 }

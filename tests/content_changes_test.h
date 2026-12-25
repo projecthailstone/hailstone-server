@@ -61,6 +61,11 @@ public:
 		TEST_ADD(ContentChangesTest::MergePendingTest);
 		TEST_ADD(ContentChangesTest::MergePendingSplitsTest);
 		TEST_ADD(ContentChangesTest::DescriptorsTest);
+		TEST_ADD(ContentChangesTest::EmoteRowsTest);
+		TEST_ADD(ContentChangesTest::BotSpellRowsTest);
+		TEST_ADD(ContentChangesTest::AuraRowsTest);
+		TEST_ADD(ContentChangesTest::EvolutionRowsTest);
+		TEST_ADD(ContentChangesTest::RecipeRowsTest);
 		TEST_ADD(ContentChangesTest::ColumnFromSchemaTest);
 		TEST_ADD(ContentChangesTest::IntegerRangeTest);
 		TEST_ADD(ContentChangesTest::DecimalAndFloatTest);
@@ -78,6 +83,9 @@ public:
 		TEST_ADD(ContentChangesTest::NormalizeKeyTest);
 		TEST_ADD(ContentChangesTest::JournalKeysTest);
 		TEST_ADD(ContentChangesTest::AaChangeSetTest);
+		TEST_ADD(ContentChangesTest::GlobalLootRowsTest);
+		TEST_ADD(ContentChangesTest::StartingItemsRowsTest);
+		TEST_ADD(ContentChangesTest::GridRowsTest);
 	}
 
 private:
@@ -698,28 +706,274 @@ private:
 		return c;
 	}
 
+	void EmoteRowsTest()
+	{
+		using namespace hs::content::changes;
+		std::string error;
+		TEST_ASSERT(InstallColumns("npc_emotes", {
+			Col("id", "int(11)"), Col("emoteid", "int(10) unsigned"), Col("event_", "tinyint(4)"),
+			Col("type", "tinyint(4)"), Col("text", "text")
+		}, {"id"}, error));
+		const auto& t = Table("npc_emotes");
+		TEST_ASSERT(t.editable && t.live == Live::Reload && t.reload_type == ServerReload::NPCEmotes);
+		RowValues row{{"id","10"}, {"emoteid","42"}, {"event_","0"}, {"type","0"}, {"text","100% ready, $name"}};
+		TEST_ASSERT(CheckRow(t, row).empty());
+		row["event_"] = "8";
+		row["type"] = "3";
+		row["text"] = std::string(512, 'a') + "\xc3\xa9";
+		TEST_ASSERT(CheckRow(t, row).empty());
+		for (const auto& [key, value] : std::vector<std::pair<std::string, std::string>>{
+			{"id","0"}, {"emoteid","0"}, {"event_","9"}, {"type","4"}, {"type","-1"},
+			{"text"," \t"}, {"text",std::string("a\0b", 3)}, {"text",std::string(513, 'a') + "\xc3\xa9"}
+		}) {
+			auto bad = row;
+			bad[key] = value;
+			TEST_ASSERT(!CheckRow(t, bad).empty());
+		}
+		const auto effects = EffectsOf({
+			Change("npc_emotes", "{\"id\":\"10\"}", Op::Update, std::string("{}"), std::string("{}")),
+			Change("npc_emotes", "{\"id\":\"11\"}", Op::Delete, std::string("{}"), std::nullopt)
+		}, false);
+		TEST_ASSERT(effects.reload_mask == (1ull << ServerReload::NPCEmotes));
+		TEST_ASSERT(effects.npc_types.empty() && effects.repop_zones.empty());
+	}
+
+	void EvolutionRowsTest()
+	{
+		using namespace hs::content::changes;
+		std::string error;
+		TEST_ASSERT(InstallColumns("items_evolving_details", {
+			Col("id","int unsigned"), Col("item_id","int unsigned"), Col("item_evo_id","int unsigned"),
+			Col("item_evolve_level","int unsigned"), Col("type","int unsigned"), Col("sub_type","varchar(200)"),
+			Col("required_amount","bigint")
+		}, {"id"}, error));
+		const auto& t = Table("items_evolving_details");
+		TEST_ASSERT(t.editable && t.live == Live::ZoneBoot && t.refs.size() == 1);
+		RowValues row{{"id","1"},{"item_id","5"},{"item_evo_id","2"},{"item_evolve_level","1"},
+			{"type","1"},{"sub_type","0"},{"required_amount","9223372036854775807"}};
+		TEST_ASSERT(CheckRow(t, row).empty());
+		for (const auto& [key, value] : std::vector<std::pair<std::string, std::string>>{
+			{"id","0"},{"item_id","0"},{"item_evo_id","0"},{"item_evolve_level","128"},{"type","5"},
+			{"sub_type","4"},{"required_amount","-1"},{"required_amount","9223372036854775808"}
+		}) {
+			auto bad = row;
+			bad[key] = value;
+			TEST_ASSERT(!CheckRow(t, bad).empty());
+		}
+		row["type"] = "3";
+		row["sub_type"] = "1.2";
+		TEST_ASSERT(CheckRow(t, row).empty());
+		for (const auto sub : {"1.", "1.1", "01.2", "0", "1,2", "65535"}) {
+			row["sub_type"] = sub;
+			TEST_ASSERT(!CheckRow(t, row).empty());
+		}
+		row["type"] = "99";
+		row["sub_type"] = "1";
+		row["required_amount"] = "0";
+		TEST_ASSERT(CheckRow(t, row).empty());
+	}
+
+	void AuraRowsTest()
+	{
+		using namespace hs::content::changes;
+		std::string error;
+		TEST_ASSERT(InstallColumns("auras", {
+			Col("type","int"), Col("npc_type","int"), Col("name","varchar(64)"), Col("spell_id","int"),
+			Col("distance","int"), Col("aura_type","int"), Col("spawn_type","int"), Col("movement","int"),
+			Col("duration","int"), Col("icon","int"), Col("cast_time","int")
+		}, {"type"}, error));
+		const auto& t = Table("auras");
+		TEST_ASSERT(t.editable && t.live == Live::OnDemand && t.refs.size() == 3);
+		RowValues row{{"type","2"},{"npc_type","1"},{"name","Test"},{"spell_id","3"},{"distance","60"},
+			{"aura_type","1"},{"spawn_type","0"},{"movement","0"},{"duration","5400"},{"icon","-1"},{"cast_time","-1"}};
+		TEST_ASSERT(CheckRow(t, row).empty());
+		row["name"] = std::string(61, 'a') + "\xc3\xa9";
+		row["distance"] = "46340";
+		row["duration"] = row["cast_time"] = "2147483";
+		row["aura_type"] = "6";
+		row["spawn_type"] = row["movement"] = "2";
+		TEST_ASSERT(CheckRow(t, row).empty());
+		for (const auto& [key, value] : std::vector<std::pair<std::string, std::string>>{
+			{"name"," \t"}, {"name",std::string("a\0b", 3)}, {"name",std::string(62, 'a') + "\xc3\xa9"},
+			{"type","1"}, {"npc_type","0"}, {"spell_id","1"}, {"distance","46341"}, {"distance","-1"},
+			{"aura_type","7"}, {"movement","3"}, {"spawn_type","3"}, {"duration","-1"}, {"duration","2147484"},
+			{"cast_time","2147484"}, {"cast_time","-2"}, {"icon","-2"}
+		}) {
+			auto bad = row;
+			bad[key] = value;
+			TEST_ASSERT(!CheckRow(t, bad).empty());
+		}
+	}
+
+	void BotSpellRowsTest()
+	{
+		using namespace hs::content::changes;
+		std::string error;
+		TEST_ASSERT(InstallColumns("bot_spells_entries", {
+			Col("id","int"), Col("npc_spells_id","int"), Col("spell_id","int"), Col("type","int"),
+			Col("minlevel","int"), Col("maxlevel","int"), Col("min_hp","int"), Col("max_hp","int"),
+			Col("bucket_name","text"), Col("bucket_value","text"), Col("bucket_comparison","int"), Col("resist_adjust","int")
+		}, {"id"}, error));
+		const auto& t = Table("bot_spells_entries");
+		TEST_ASSERT(t.reload_type == ServerReload::NPCSpells && t.refs.size() == 2);
+		RowValues row{{"id","1"},{"npc_spells_id","3002"},{"spell_id","3"},{"type","0"},{"minlevel","1"},
+			{"maxlevel","255"},{"min_hp","20"},{"max_hp","0"},{"bucket_name",""},{"bucket_value",""},
+			{"bucket_comparison","0"},{"resist_adjust","-32768"}};
+		for (const auto type : {"0","57","100","101","113","200","201","202","203"}) {
+			row["type"] = type;
+			TEST_ASSERT(CheckRow(t, row).empty());
+		}
+		for (const auto type : {"58","99","114","199","204"}) {
+			row["type"] = type;
+			TEST_ASSERT(!CheckRow(t, row).empty());
+		}
+		row["type"] = "1";
+		for (const auto& [key, value] : RowValues{{"maxlevel","0"},{"min_hp","101"},{"max_hp","19"},
+			{"spell_id","1"},{"npc_spells_id","0"},{"bucket_name","gate"},{"bucket_comparison","10"},{"resist_adjust","32768"}}) {
+			auto bad = row;
+			bad[key] = value;
+			TEST_ASSERT(!CheckRow(t, bad).empty());
+		}
+	}
+
+	void RecipeRowsTest()
+	{
+		using namespace hs::content::changes;
+		std::string error;
+		TEST_ASSERT(InstallColumns("tradeskill_recipe", {Col("id","int"), Col("name","text"), Col("quest","tinyint")}, {"id"}, error));
+		const auto& parent = Table("tradeskill_recipe");
+		TEST_ASSERT(parent.live == Live::OnDemand && std::string(LiveName(parent.live)) == "on_demand");
+		TEST_ASSERT(CheckRow(parent, {{"id","1"},{"name","Bread"},{"quest","0"}}).empty());
+		TEST_ASSERT(!CheckRow(parent, {{"id","1"},{"name"," "},{"quest","2"}}).empty());
+		TEST_ASSERT(InstallColumns("tradeskill_recipe_entries", {
+			Col("id","int"), Col("recipe_id","int"), Col("item_id","int"), Col("iscontainer","tinyint"),
+			Col("componentcount","tinyint"), Col("successcount","tinyint"), Col("failcount","tinyint"), Col("salvagecount","tinyint")
+		}, {"id"}, error));
+		const auto& t = Table("tradeskill_recipe_entries");
+		TEST_ASSERT(t.order > parent.order && t.refs.size() == 1 && t.refs.front().table == parent.name);
+		RowValues row{{"id","2"},{"recipe_id","1"},{"item_id","15"},{"iscontainer","1"},
+			{"componentcount","0"},{"successcount","0"},{"failcount","0"},{"salvagecount","0"}};
+		TEST_ASSERT(CheckRow(t, row).empty());
+		row["componentcount"] = "1";
+		TEST_ASSERT(!CheckRow(t, row).empty());
+		row["iscontainer"] = "0";
+		TEST_ASSERT(CheckRow(t, row).empty());
+		for (const auto& [field, value] : std::vector<std::pair<std::string, std::string>>{
+			{"componentcount","0"}, {"componentcount","11"}, {"successcount","-1"}, {"salvagecount","128"},
+			{"item_id","0"}, {"recipe_id","0"}, {"failcount","-1"}
+		}) {
+			auto bad = row;
+			bad[field] = value;
+			TEST_ASSERT(!CheckRow(t, bad).empty());
+		}
+		row["successcount"] = "127";
+		TEST_ASSERT(CheckRow(t, row).empty());
+		TEST_ASSERT(RecipeProblem(true, false, 1, 10, 1).empty());
+		TEST_ASSERT(RecipeProblem(true, true, 1, 1, 0).empty());
+		TEST_ASSERT(RecipeProblem(false, false, 0, 0, 0).empty());
+		TEST_ASSERT(!RecipeProblem(true, false, 1, 11, 1).empty());
+		TEST_ASSERT(!RecipeProblem(true, false, 1, 1, 0).empty());
+		TEST_ASSERT(!RecipeProblem(true, true, 0, 1, 0).empty());
+		TEST_ASSERT(!RecipeProblem(true, true, 1, 0, 0).empty());
+		std::vector<RowChange> rows{
+			Change(t.name, R"({"id":"2"})", Op::Update, std::string(R"({"recipe_id":"1"})"), std::string(R"({"recipe_id":"8"})")),
+			Change(parent.name, R"({"id":"9"})", Op::Delete, std::string("{}"), std::nullopt)
+		};
+		TEST_ASSERT(RecipeIdsOf(rows) == std::set<uint32_t>({1, 8, 9}));
+		TEST_ASSERT(EffectsOf(rows, false).reload_mask == 0);
+		TEST_ASSERT(!Table("alternate_currency").editable && !Table("alternate_currency").read_only_why.empty());
+	}
+
 	void DescriptorsTest()
 	{
 		using namespace hs::content::changes;
 		// every table management.md's "Table descriptors" lists, with how it goes live
-		for (const char* name : {"npc_types", "npc_types_tint", "npc_spells", "npc_spells_entries", "spells_new", "items",
+		for (const char* name : {"npc_types", "npc_types_tint", "npc_spells", "npc_spells_entries", "spells_new", "base_data", "items",
+				 "damageshieldtypes", "horses", "start_zones", "starting_items",
+				 "blocked_spells", "books", "fishing", "forage", "skill_caps",
 				 "aa_ability", "aa_ranks", "aa_rank_effects", "aa_rank_prereqs", "hs_fellowship_kit_categories",
-				 "hs_fellowship_kits", "loottable", "loottable_entries", "lootdrop", "lootdrop_entries", "merchantlist",
+				 "hs_fellowship_kits", "loottable", "loottable_entries", "lootdrop", "lootdrop_entries", "global_loot", "merchantlist",
 				 "faction_list", "faction_base_data", "faction_list_mod", "npc_faction", "npc_faction_entries",
-				 "faction_association", "tasks", "task_activities", "tasksets", "spawngroup", "spawnentry", "spawn2"}) {
+				 "faction_association", "tasks", "task_activities", "tasksets", "spawngroup", "spawnentry", "grid",
+				 "grid_entries", "graveyard", "spawn2"}) {
 			const auto* t = FindTable(name);
 			TEST_ASSERT(t != nullptr);
 			TEST_ASSERT(t && t->from_schema);
 		}
 		TEST_ASSERT(Table("npc_types").live == Live::NpcTypes);
 		TEST_ASSERT(Table("spells_new").live == Live::Feed);
+		TEST_ASSERT(Table("base_data").live == Live::Feed &&
+			Table("base_data").journal_domain == hs::content::kDomainBaseData);
+		TEST_ASSERT(Table("base_data").journal_key == std::vector<std::string>({"level", "class"}));
+		TEST_ASSERT(Table("skill_caps").live == Live::Feed &&
+			Table("skill_caps").journal_domain == hs::content::kDomainSkillCaps &&
+			Table("skill_caps").journal_key == std::vector<std::string>({"class_id", "skill_id"}) &&
+			Table("skill_caps").journal_grouped && Table("skill_caps").check_row != nullptr);
+		TEST_ASSERT(Table("damageshieldtypes").editable && Table("damageshieldtypes").live == Live::Feed &&
+			Table("damageshieldtypes").journal_domain == hs::content::kDomainSpellServer &&
+			Table("damageshieldtypes").journal_key == std::vector<std::string>({"spellid"}));
+		TEST_ASSERT(Table("damageshieldtypes").refs.size() == 1 &&
+			Table("damageshieldtypes").refs.front().column == "spellid" &&
+			Table("damageshieldtypes").refs.front().table == "spells_new" &&
+			Table("damageshieldtypes").refs.front().target == "id" &&
+			!Table("damageshieldtypes").refs.front().zero_is_none);
+		TEST_ASSERT(Table("horses").live == Live::ZoneBoot && !Table("horses").editable &&
+			!Table("horses").read_only_why.empty());
+		TEST_ASSERT(Table("start_zones").live == Live::OnDemand && !Table("start_zones").editable &&
+			Table("start_zones").refs.size() == 2 && !Table("start_zones").read_only_why.empty());
+		TEST_ASSERT(Table("start_zones").refs[0].column == "zone_id" &&
+			Table("start_zones").refs[0].target == "zoneidnumber" && !Table("start_zones").refs[0].zero_is_none);
+		TEST_ASSERT(Table("start_zones").refs[1].column == "bind_id" &&
+			Table("start_zones").refs[1].target == "zoneidnumber" && Table("start_zones").refs[1].zero_is_none);
+		TEST_ASSERT(Table("starting_items").live == Live::OnDemand && Table("starting_items").editable &&
+			Table("starting_items").refs.size() == 8 && Table("starting_items").check_row != nullptr);
+		TEST_ASSERT(Table("starting_items").refs.back().column == "zone_id_list" &&
+			Table("starting_items").refs.back().table == "zone" && Table("starting_items").refs.back().list_separator == '|');
+		TEST_ASSERT(Table("blocked_spells").live == Live::ZoneBoot && Table("blocked_spells").refs.size() == 2);
+		TEST_ASSERT(Table("blocked_spells").refs[0].column == "spellid" &&
+			Table("blocked_spells").refs[0].table == "spells_new" && Table("blocked_spells").refs[0].zero_is_none);
+		TEST_ASSERT(Table("blocked_spells").refs[1].column == "zoneid" &&
+			Table("blocked_spells").refs[1].table == "zone" && !Table("blocked_spells").refs[1].zero_is_none);
+		TEST_ASSERT(Table("books").live == Live::OnDemand);
+		TEST_ASSERT(Table("fishing").live == Live::OnDemand && Table("fishing").refs.size() == 3);
+		TEST_ASSERT(Table("forage").live == Live::OnDemand && Table("forage").refs.size() == 2);
+		TEST_ASSERT(Table("fishing").refs[0].column == "zoneid" && Table("fishing").refs[0].table == "zone" &&
+			Table("fishing").refs[0].zero_is_none);
+		TEST_ASSERT(Table("fishing").refs[1].column == "Itemid" && Table("fishing").refs[1].table == "items" &&
+			!Table("fishing").refs[1].zero_is_none);
+		TEST_ASSERT(Table("fishing").refs[2].column == "npc_id" && Table("fishing").refs[2].table == "npc_types" &&
+			Table("fishing").refs[2].zero_is_none);
+		TEST_ASSERT(Table("forage").refs[0].column == "zoneid" && Table("forage").refs[0].table == "zone" &&
+			Table("forage").refs[0].zero_is_none);
+		TEST_ASSERT(Table("forage").refs[1].column == "Itemid" && Table("forage").refs[1].table == "items" &&
+			!Table("forage").refs[1].zero_is_none);
 		TEST_ASSERT(Table("hs_fellowship_kits").live == Live::Feed);
 		TEST_ASSERT(Table("lootdrop_entries").live == Live::Reload && Table("lootdrop_entries").reload_type == ServerReload::Loot);
+		TEST_ASSERT(Table("global_loot").live == Live::ZoneBoot && Table("global_loot").refs.size() == 1);
 		TEST_ASSERT(Table("merchantlist").reload_type == ServerReload::Merchants);
 		TEST_ASSERT(Table("npc_spells").reload_type == ServerReload::NPCSpells);
 		TEST_ASSERT(Table("npc_faction").reload_type == ServerReload::Factions);
 		TEST_ASSERT(Table("tasksets").reload_type == ServerReload::Tasks);
 		TEST_ASSERT(Table("spawnentry").live == Live::SpawnGroups && Table("spawnentry").id_column == "spawngroupID");
+		TEST_ASSERT(Table("grid").live == Live::ZoneBoot && Table("grid_entries").live == Live::ZoneBoot);
+		TEST_ASSERT(Table("graveyard").live == Live::ZoneBoot);
+		TEST_ASSERT(Table("grid").order > Table("zone").order && Table("grid_entries").order > Table("grid").order &&
+			Table("spawn2").order > Table("grid_entries").order);
+		TEST_ASSERT(Table("grid").editable && Table("grid_entries").editable);
+		TEST_ASSERT(Table("grid").check_row != nullptr && Table("grid_entries").check_row != nullptr);
+		TEST_ASSERT(Table("grid").refs.size() == 1 && !Table("grid").refs[0].IsComposite() &&
+			Table("grid").refs[0].column == "zoneid" && Table("grid").refs[0].table == "zone" &&
+			Table("grid").refs[0].target == "zoneidnumber" && !Table("grid").refs[0].zero_is_none);
+		TEST_ASSERT(Table("grid_entries").refs.size() == 2 && !Table("grid_entries").refs[0].IsComposite() &&
+			Table("grid_entries").refs[0].column == "zoneid" && Table("grid_entries").refs[0].table == "zone" &&
+			Table("grid_entries").refs[0].target == "zoneidnumber" && !Table("grid_entries").refs[0].zero_is_none &&
+			Table("grid_entries").refs[1].IsComposite() && Table("grid_entries").refs[1].table == "grid" &&
+			Table("grid_entries").refs[1].columns == std::vector<std::string>({"zoneid", "gridid"}) &&
+			Table("grid_entries").refs[1].targets == std::vector<std::string>({"zoneid", "id"}) &&
+			!Table("grid_entries").refs[1].zero_is_none);
+		TEST_ASSERT(Table("graveyard").editable);
+		TEST_ASSERT(Table("zone").refs.size() == 1 && Table("zone").refs.front().column == "graveyard_id" &&
+			Table("zone").refs.front().table == "graveyard" && Table("zone").refs.front().zero_is_none);
 		TEST_ASSERT(Table("spawn2").live == Live::Spawn2 && Table("spawn2").zone_column == "zone");
 		// AAs editable now the registry serves them (R5; slice M6b); items editable (R3c is in); the client policy (M6b)
 		for (const char* aa : {"aa_ability", "aa_ranks", "aa_rank_effects", "aa_rank_prereqs"}) {
@@ -896,6 +1150,15 @@ private:
 			CountSql("lootdrop_entries", "item_id", "1'0", esc),
 			std::string("SELECT COUNT(*) FROM (SELECT 1 FROM `lootdrop_entries` WHERE `item_id` = '1\\'0' LIMIT 1000) AS matched")
 		);
+		TEST_ASSERT_EQUALS(ReferencePredicateSql("item_id", "1'0", esc), std::string("`item_id` = '1\\'0'"));
+		TEST_ASSERT_EQUALS(
+			ReferencePredicateSql("zone_id_list", "7", esc, '|'),
+			std::string("FIND_IN_SET('7', REPLACE(COALESCE(`zone_id_list`,''),'|',',')) > 0")
+		);
+		TEST_ASSERT_EQUALS(
+			CountSql("starting_items", "zone_id_list", "7", esc, '|'),
+			std::string("SELECT COUNT(*) FROM (SELECT 1 FROM `starting_items` WHERE FIND_IN_SET('7', REPLACE(COALESCE(`zone_id_list`,''),'|',',')) > 0 LIMIT 1000) AS matched")
+		);
 	}
 
 	void CheckRowTest()
@@ -960,7 +1223,7 @@ private:
 		std::map<std::tuple<std::string, std::string, std::string>, uint64_t> db{
 			{{"lootdrop", "id", "5"}, 1}, {{"items", "id", "1001"}, 1}, {{"loottable", "id", "7"}, 1},
 		};
-		const CountRows count = [&](const std::string& t, const std::string& c, const std::string& v) -> std::optional<uint64_t> {
+		const CountRows count = [&](const std::string& t, const std::string& c, const std::string& v, char) -> std::optional<uint64_t> {
 			const auto it = db.find({t, c, v});
 			return it == db.end() ? 0 : it->second;
 		};
@@ -1010,7 +1273,7 @@ private:
 		r = CheckReferences(both, count);
 		TEST_ASSERT(r.warnings.size() == 1 && r.errors.size() == 1);
 		// a failed count fails the check (never passes it)
-		const CountRows broken = [](const std::string&, const std::string&, const std::string&) -> std::optional<uint64_t> { return std::nullopt; };
+		const CountRows broken = [](const std::string&, const std::string&, const std::string&, char) -> std::optional<uint64_t> { return std::nullopt; };
 		r = CheckReferences(rows, broken);
 		TEST_ASSERT(!r.ok && !r.errors.empty());
 	}
@@ -1022,7 +1285,7 @@ private:
 		std::map<std::tuple<std::string, std::string, std::string>, uint64_t> db{
 			{{"loottable_entries", "lootdrop_id", "5"}, 2}, {{"lootdrop_entries", "lootdrop_id", "5"}, 1},
 		};
-		const CountRows count = [&](const std::string& t, const std::string& c, const std::string& v) -> std::optional<uint64_t> {
+		const CountRows count = [&](const std::string& t, const std::string& c, const std::string& v, char) -> std::optional<uint64_t> {
 			const auto it = db.find({t, c, v});
 			return it == db.end() ? 0 : it->second;
 		};
@@ -1278,6 +1541,18 @@ private:
 		TEST_ASSERT_EQUALS(static_cast<int>(Table("items").journal_domain), static_cast<int>(hc::kDomainItems));
 		TEST_ASSERT_EQUALS(static_cast<int>(Table("hs_fellowship_kit_categories").journal_domain), static_cast<int>(hc::kDomainKitCategories));
 		TEST_ASSERT_EQUALS(static_cast<int>(Table("hs_fellowship_kits").journal_domain), static_cast<int>(hc::kDomainKits));
+		TEST_ASSERT(InstallColumns("skill_caps", {Col("id", "int unsigned"), Col("skill_id", "tinyint unsigned"),
+			Col("class_id", "tinyint unsigned"), Col("level", "tinyint unsigned"), Col("cap", "int unsigned"),
+			Col("class_", "tinyint unsigned")}, {"id"}, e));
+		TEST_ASSERT(Table("skill_caps").key == std::vector<std::string>({"id"}) && Table("skill_caps").journal_grouped);
+		const RowValues valid_cap{{"id", "9"}, {"skill_id", "4"}, {"class_id", "2"}, {"level", "1"}, {"cap", "65535"}, {"class_", "2"}};
+		TEST_ASSERT(CheckRow(Table("skill_caps"), valid_cap).empty());
+		auto invalid_cap = valid_cap;
+		invalid_cap["class_"] = "1";
+		TEST_ASSERT(!CheckRow(Table("skill_caps"), invalid_cap).empty());
+		invalid_cap = valid_cap;
+		invalid_cap["cap"] = "65536";
+		TEST_ASSERT(!CheckRow(Table("skill_caps"), invalid_cap).empty());
 		TEST_ASSERT_EQUALS(static_cast<int>(Table("loottable").journal_domain), 0);
 		std::vector<RowChange> rows{
 			Change("spells_new", "{\"id\":\"3\"}", Op::Update, std::string("{\"id\":\"3\",\"name\":\"a\"}"),
@@ -1286,13 +1561,28 @@ private:
 			Change("hs_fellowship_kits", "{\"kit_id\":\"12\"}", Op::Insert, std::nullopt,
 				std::string("{\"kit_id\":\"12\",\"name\":\"k\"}")),
 			Change("loottable", "{\"id\":\"7\"}", Op::Insert, std::nullopt, std::string("{\"id\":\"7\",\"name\":\"l\"}")),
+			Change("skill_caps", "{\"id\":\"9\"}", Op::Update,
+				std::string("{\"class_id\":\"1\",\"id\":\"9\",\"skill_id\":\"4\"}"),
+				std::string("{\"class_id\":\"2\",\"id\":\"9\",\"skill_id\":\"4\"}")),
+			Change("skill_caps", "{\"id\":\"10\"}", Op::Delete,
+				std::string("{\"class_id\":\"3\",\"id\":\"10\",\"skill_id\":\"0\"}"), std::nullopt),
+			Change("skill_caps", "{\"id\":\"11\"}", Op::Insert, std::nullopt,
+				std::string("{\"class_id\":\"4\",\"id\":\"11\",\"skill_id\":\"2\"}")),
 		};
 		const auto own = JournalKeysOf(rows);
-		// a spells_new-only, items or kits row is the change set's own journal row, never a direct edit
-		TEST_ASSERT_EQUALS(own.size(), static_cast<size_t>(3));
+		// grouped skill caps name old and new class:skill rows on a move, old on delete and new on insert
+		TEST_ASSERT_EQUALS(own.size(), static_cast<size_t>(7));
 		TEST_ASSERT(own.count({hc::kDomainSpells, "3"}));
 		TEST_ASSERT(own.count({hc::kDomainItems, "1001"}));
 		TEST_ASSERT(own.count({hc::kDomainKits, "12"}));
+		TEST_ASSERT(own.count({hc::kDomainSkillCaps, "1:4"}));
+		TEST_ASSERT(own.count({hc::kDomainSkillCaps, "2:4"}));
+		TEST_ASSERT(own.count({hc::kDomainSkillCaps, "3:0"}));
+		TEST_ASSERT(own.count({hc::kDomainSkillCaps, "4:2"}));
+		TEST_ASSERT(GroupedJournalKeysOf(rows).count({hc::kDomainSkillCaps, "1:4"}));
+		TEST_ASSERT(GroupedJournalKeysOf(rows).count({hc::kDomainSkillCaps, "2:4"}));
+		TEST_ASSERT(GroupedJournalKeysOf(rows).count({hc::kDomainSkillCaps, "3:0"}));
+		TEST_ASSERT(GroupedJournalKeysOf(rows).count({hc::kDomainSkillCaps, "4:2"}));
 		TEST_ASSERT(!own.count({hc::kDomainSpells, "4"}));
 	}
 	// AA change sets (slice M6b, now that content-registry.md R5 serves AAs): the four tables are editable and
@@ -1384,7 +1674,7 @@ private:
 		std::map<std::tuple<std::string, std::string, std::string>, uint64_t> have{
 			{{"aa_ranks", "id", "100"}, 1}, {{"aa_ranks", "id", "101"}, 1}, {{"aa_ability", "id", "8"}, 1},
 		};
-		const CountRows count = [&](const std::string& t, const std::string& c, const std::string& v) -> std::optional<uint64_t> {
+		const CountRows count = [&](const std::string& t, const std::string& c, const std::string& v, char) -> std::optional<uint64_t> {
 			const auto it = have.find({t, c, v});
 			return it == have.end() ? 0 : it->second;
 		};
@@ -1407,5 +1697,342 @@ private:
 		// AA edits are journaled (Live::Feed): no reload effects, the adopt carries them
 		const auto fx = EffectsOf({cost, effect}, false);
 		TEST_ASSERT(fx.reload_mask == 0 && fx.npc_types.empty() && !fx.quests);
+	}
+
+	void GlobalLootRowsTest()
+	{
+		using namespace hs::content::changes;
+		std::string error;
+		TEST_ASSERT(InstallColumns("global_loot", {
+			Col("id", "int(11)"), Col("description", "varchar(255)"), Col("loottable_id", "int(11)"),
+			Col("enabled", "tinyint(4)"), Col("min_level", "int(11)"), Col("max_level", "int(11)"),
+			Col("rare", "tinyint(4)"), Col("raid", "tinyint(4)"), Col("race", "varchar(255)"),
+			Col("class", "varchar(255)"), Col("bodytype", "varchar(255)"), Col("zone", "varchar(255)"),
+			Col("hot_zone", "tinyint(4)"), Col("min_expansion", "tinyint(4)"), Col("max_expansion", "tinyint(4)"),
+			Col("content_flags", "varchar(100)"), Col("content_flags_disabled", "varchar(100)"),
+		}, {"id"}, error));
+		const auto& t = Table("global_loot");
+		TEST_ASSERT(t.editable && t.live == Live::ZoneBoot && t.refs.size() == 1);
+		TEST_ASSERT(t.refs.front().column == "loottable_id" && t.refs.front().table == "loottable" &&
+			!t.refs.front().zero_is_none);
+
+		RowValues row{
+			{"id", "1"}, {"description", "rare beetles"}, {"loottable_id", "7"}, {"enabled", "1"},
+			{"min_level", "10"}, {"max_level", "50"}, {"rare", "1"}, {"raid", "0"},
+			{"race", "1|2"}, {"class", "1|16"}, {"bodytype", "1|3"}, {"zone", "12|13"},
+			{"hot_zone", "0"}, {"min_expansion", "-1"}, {"max_expansion", "-1"},
+			{"content_flags", std::string()}, {"content_flags_disabled", std::string()},
+		};
+		TEST_ASSERT(CheckRow(t, row).empty());
+		const auto change = Change("global_loot", "{\"id\":\"1\"}", Op::Insert, std::nullopt,
+			CanonicalJson(row));
+		const CountRows count = [](const std::string& table, const std::string& column,
+			const std::string& value, char) -> std::optional<uint64_t> {
+			return table == "loottable" && column == "id" && value == "7" ? 1 : 0;
+		};
+		TEST_ASSERT(CheckReferences({change}, count).errors.empty());
+		TEST_ASSERT(!CheckReferences({change}, [](const std::string&, const std::string&,
+			const std::string&, char) -> std::optional<uint64_t> { return 0; }).errors.empty());
+
+		// An empty filter applies everywhere; an enabled=0 row is valid and remains inspectable.
+		row["race"] = "";
+		row["class"] = "";
+		row["bodytype"] = "";
+		row["zone"] = "";
+		row["enabled"] = "0";
+		TEST_ASSERT(CheckRow(t, row).empty());
+		row["zone"] = "0";
+		TEST_ASSERT(CheckRow(t, row).empty());
+
+		for (const auto& [key, value] : std::vector<std::pair<std::string, std::string>>{
+			{"id", "0"}, {"loottable_id", "0"}, {"enabled", "2"}, {"rare", "2"}, {"raid", "-1"},
+			{"hot_zone", "2"}, {"min_level", "256"}, {"max_level", "256"},
+			{"min_level", "51"}, {"max_level", "9"},
+			{"race", "1|"}, {"race", "1|1"}, {"race", "01"}, {"race", "0"}, {"race", "65536"},
+			{"class", "1||2"}, {"class", "1|1"}, {"class", "256"},
+			{"bodytype", "1|256"}, {"bodytype", "1|01"},
+			{"zone", "12|12"}, {"zone", "2147483648"},
+		}) {
+			auto bad = row;
+			bad[key] = value;
+			TEST_ASSERT(!CheckRow(t, bad).empty());
+		}
+	}
+
+	void StartingItemsRowsTest()
+	{
+		using namespace hs::content::changes;
+		std::string error;
+		TEST_ASSERT(InstallColumns("starting_items", {
+			Col("id", "int(10) unsigned"), Col("class_list", "text", true), Col("race_list", "text", true),
+			Col("deity_list", "text", true), Col("zone_id_list", "text", true), Col("item_id", "int(10) unsigned"),
+			Col("item_charges", "tinyint(3) unsigned"), Col("augment_one", "int(10) unsigned"),
+			Col("augment_two", "int(10) unsigned"), Col("augment_three", "int(10) unsigned"),
+			Col("augment_four", "int(10) unsigned"), Col("augment_five", "int(10) unsigned"),
+			Col("augment_six", "int(10) unsigned"), Col("status", "int(10)"), Col("inventory_slot", "int(10)"),
+			Col("min_expansion", "tinyint(4)"), Col("max_expansion", "tinyint(4)"),
+			Col("content_flags", "varchar(100)", true), Col("content_flags_disabled", "varchar(100)", true),
+		}, {"id"}, error));
+		TEST_ASSERT(InstallColumns("items", {Col("id", "int(10) unsigned")}, {"id"}, error));
+		TEST_ASSERT(InstallColumns("zone", {Col("id", "int(10) unsigned"), Col("zoneidnumber", "smallint(5) unsigned")}, {"id"}, error));
+		const auto& t = Table("starting_items");
+		TEST_ASSERT(t.editable && t.live == Live::OnDemand && t.refs.size() == 8);
+		RowValues row{
+			{"id", "1"}, {"class_list", "1|16"}, {"race_list", "1|2"}, {"deity_list", "0"},
+			{"zone_id_list", "7|8"}, {"item_id", "1001"}, {"item_charges", "1"}, {"augment_one", "0"},
+			{"augment_two", "0"}, {"augment_three", "0"}, {"augment_four", "0"}, {"augment_five", "0"},
+			{"augment_six", "0"}, {"status", "0"}, {"inventory_slot", "-1"}, {"min_expansion", "-1"},
+			{"max_expansion", "-1"}, {"content_flags", std::string()}, {"content_flags_disabled", std::string()},
+		};
+		TEST_ASSERT(CheckRow(t, row).empty());
+		for (const auto& [key, value] : std::vector<std::pair<std::string, std::string>>{
+			{"id", "0"}, {"item_id", "0"}, {"item_charges", "256"}, {"class_list", "0|1"},
+			{"class_list", "1||2"}, {"class_list", "01"}, {"class_list", "1|1"},
+			{"class_list", "255"}, {"race_list", "0|1"}, {"race_list", "65535"}, {"deity_list", "1|01"},
+			{"zone_id_list", "7|7"}, {"zone_id_list", "7|"},
+		}) {
+			auto bad = row;
+			bad[key] = value;
+			TEST_ASSERT(!CheckRow(t, bad).empty());
+		}
+		auto bad_expansion = row;
+		bad_expansion["min_expansion"] = "5";
+		bad_expansion["max_expansion"] = "4";
+		TEST_ASSERT(!CheckRow(t, bad_expansion).empty());
+
+		const auto change = Change("starting_items", "{\"id\":\"1\"}", Op::Insert, std::nullopt,
+			CanonicalJson(row));
+		std::set<std::string> checked;
+		const CountRows count = [&](const std::string& table, const std::string& column,
+			const std::string& value, char separator) -> std::optional<uint64_t> {
+			checked.insert(table + "." + column + ":" + value);
+			return table == "items" && column == "id" && value >= "1001" && value <= "1006" ? 1 :
+				table == "zone" && column == "zoneidnumber" && (value == "7" || value == "8") && separator == '\0' ? 1 : 0;
+		};
+		TEST_ASSERT(CheckReferences({change}, count).errors.empty());
+		TEST_ASSERT(checked.count("zone.zoneidnumber:7") && checked.count("zone.zoneidnumber:8"));
+		TEST_ASSERT(!checked.count("zone.zoneidnumber:0"));
+
+		checked.clear();
+		auto augmented = row;
+		const std::vector<std::string> augment_columns{
+			"augment_one", "augment_two", "augment_three", "augment_four", "augment_five", "augment_six"
+		};
+		for (size_t i = 0; i < augment_columns.size(); ++i) {
+			augmented[augment_columns[i]] = std::to_string(1001 + i);
+		}
+		const auto augmented_change = Change("starting_items", "{\"id\":\"1\"}", Op::Insert, std::nullopt,
+			CanonicalJson(augmented));
+		TEST_ASSERT(CheckReferences({augmented_change}, count).errors.empty());
+		for (size_t i = 0; i < augment_columns.size(); ++i) {
+			TEST_ASSERT(checked.count("items.id:" + std::to_string(1001 + i)));
+		}
+
+		const auto deleted_zone = Change("zone", "{\"zoneidnumber\":\"7\"}", Op::Delete,
+			std::string("{\"zoneidnumber\":\"7\"}"), std::nullopt);
+		const auto orphans = OrphansOf({deleted_zone});
+		TEST_ASSERT(orphans.size() == 1 && orphans.front().table == "starting_items" &&
+			orphans.front().column == "zone_id_list" && orphans.front().value == "7" &&
+			orphans.front().list_separator == '|');
+		const CountRows in_use = [](const std::string& table, const std::string& column,
+			const std::string& value, char separator) -> std::optional<uint64_t> {
+			return table == "starting_items" && column == "zone_id_list" && value == "7" && separator == '|' ? 1 : 0;
+		};
+		TEST_ASSERT(!CheckReferences({deleted_zone}, in_use).errors.empty());
+	}
+
+	void GridRowsTest()
+	{
+		using namespace hs::content::changes;
+		std::string error;
+		TEST_ASSERT(InstallColumns("zone", {
+			Col("id", "int(10) unsigned"), Col("zoneidnumber", "int(11)"), Col("short_name", "varchar(32)"),
+		}, {"id"}, error));
+		const std::vector<ColumnInfo> grid_cols{
+			Col("id", "int(10)"), Col("zoneid", "int(10)"), Col("type", "int(10)", false, std::string("0")),
+			Col("type2", "int(10)", false, std::string("0")),
+		};
+		const std::vector<ColumnInfo> entry_cols{
+			Col("gridid", "int(10)"), Col("zoneid", "int(10)"), Col("number", "int(10)"),
+			Col("x", "float", false, std::string("0")), Col("y", "float", false, std::string("0")),
+			Col("z", "float", false, std::string("0")), Col("heading", "float", false, std::string("0")),
+			Col("pause", "int(10)", false, std::string("0")), Col("centerpoint", "tinyint(4)", false, std::string("0")),
+		};
+		// partial primary keys are rejected at schema install
+		TEST_ASSERT(!InstallColumns("grid", grid_cols, {"id"}, error));
+		TEST_ASSERT(!InstallColumns("grid", grid_cols, {"zoneid"}, error));
+		TEST_ASSERT(!InstallColumns("grid_entries", entry_cols, {"zoneid", "gridid"}, error));
+		TEST_ASSERT(!InstallColumns("grid_entries", entry_cols, {"gridid", "number"}, error));
+		TEST_ASSERT(InstallColumns("grid", grid_cols, {"zoneid", "id"}, error));
+		TEST_ASSERT(InstallColumns("grid_entries", entry_cols, {"zoneid", "gridid", "number"}, error));
+
+		const auto& grid = Table("grid");
+		const auto& entries = Table("grid_entries");
+		TEST_ASSERT(grid.loaded && grid.editable && grid.refs.size() == 1);
+		TEST_ASSERT(entries.loaded && entries.editable && entries.refs.size() == 2);
+
+		// partial request keys are rejected; integer keys normalize cleanly
+		RowValues key;
+		TEST_ASSERT(!KeyValues(grid, {{"id", std::string("5")}}, key, error));
+		TEST_ASSERT(!KeyValues(grid, {{"zoneid", std::string("10")}}, key, error));
+		TEST_ASSERT(!KeyValues(grid, {{"zoneid", std::string("10")}, {"id", std::string("")}}, key, error));
+		TEST_ASSERT(KeyValues(grid, {{"zoneid", std::string("010")}, {"id", std::string("+05")}}, key, error));
+		NormalizeKey(grid, key, std::nullopt);
+		TEST_ASSERT_EQUALS(KeyJson(key), std::string("{\"id\":\"5\",\"zoneid\":\"10\"}"));
+
+		TEST_ASSERT(!KeyValues(entries, {{"zoneid", std::string("10")}, {"gridid", std::string("5")}}, key, error));
+		TEST_ASSERT(!KeyValues(entries, {{"zoneid", std::string("10")}, {"gridid", std::string("5")}, {"number", std::nullopt}}, key, error));
+		TEST_ASSERT(KeyValues(entries, {{"zoneid", std::string("10")}, {"gridid", std::string("5")}, {"number", std::string("0")}}, key, error));
+		TEST_ASSERT_EQUALS(KeyJson(key), std::string("{\"gridid\":\"5\",\"number\":\"0\",\"zoneid\":\"10\"}"));
+
+		// value bounds
+		RowValues valid_grid{{"id", "5"}, {"zoneid", "10"}, {"type", "0"}, {"type2", "0"}};
+		TEST_ASSERT(CheckRow(grid, valid_grid).empty());
+		valid_grid["type"] = "9";
+		valid_grid["type2"] = "2";
+		TEST_ASSERT(CheckRow(grid, valid_grid).empty());
+		for (const auto& [col, val] : std::vector<std::pair<std::string, std::string>>{
+			{"id", "0"}, {"id", "-1"}, {"zoneid", "0"}, {"zoneid", "-5"},
+			{"type", "-1"}, {"type", "10"}, {"type2", "-1"}, {"type2", "3"},
+		}) {
+			auto bad = valid_grid;
+			bad[col] = val;
+			TEST_ASSERT(!CheckRow(grid, bad).empty());
+		}
+
+		RowValues valid_entry{
+			{"gridid", "5"}, {"zoneid", "10"}, {"number", "0"},
+			{"x", "12.5"}, {"y", "-3.25"}, {"z", "0"}, {"heading", "-1"}, {"pause", "-1"}, {"centerpoint", "0"},
+		};
+		TEST_ASSERT(CheckRow(entries, valid_entry).empty());
+		valid_entry["heading"] = "512";
+		valid_entry["pause"] = "2147483";
+		valid_entry["centerpoint"] = "1";
+		TEST_ASSERT(CheckRow(entries, valid_entry).empty());
+		for (const auto& [col, val] : std::vector<std::pair<std::string, std::string>>{
+			{"zoneid", "0"}, {"gridid", "0"}, {"number", "-1"},
+			{"pause", "-2"}, {"pause", "2147484"}, {"centerpoint", "-1"}, {"centerpoint", "2"},
+			{"heading", "-1.5"}, {"heading", "512.5"},
+		}) {
+			auto bad = valid_entry;
+			bad[col] = val;
+			TEST_ASSERT(!CheckRow(entries, bad).empty());
+		}
+
+		// composite and spawn2.pathgrid SQL predicates
+		const hs::content::changes::Escape esc = &ContentChangesTest::Esc;
+		TEST_ASSERT_EQUALS(
+			ReferencePredicateSql(std::vector<std::string>{"zoneid", "id"}, std::vector<std::string>{"10", "5'1"}, esc),
+			std::string("`zoneid` = '10' AND `id` = '5\\'1'")
+		);
+		TEST_ASSERT(ReferencePredicateSql(std::vector<std::string>{}, std::vector<std::string>{}, esc).empty());
+		TEST_ASSERT(ReferencePredicateSql(std::vector<std::string>{"zoneid"}, std::vector<std::string>{"10", "5"}, esc).empty());
+		TEST_ASSERT_EQUALS(
+			CountSql("grid", std::vector<std::string>{"zoneid", "id"}, std::vector<std::string>{"10", "5"}, esc),
+			std::string("SELECT COUNT(*) FROM (SELECT 1 FROM `grid` WHERE `zoneid` = '10' AND `id` = '5' LIMIT 1000) AS matched")
+		);
+		TEST_ASSERT(CountSql("grid", std::vector<std::string>{"zoneid"}, std::vector<std::string>{"10", "5"}, esc).empty());
+		TEST_ASSERT_EQUALS(
+			GridSpawnCountSql("10", "5", esc),
+			std::string(
+				"SELECT COUNT(*) FROM (SELECT 1 FROM `spawn2` s WHERE s.`pathgrid` = '5' AND EXISTS "
+				"(SELECT 1 FROM `zone` z WHERE z.`zoneidnumber` = '10' AND LOWER(z.`short_name`) = LOWER(s.`zone`)) LIMIT 1000) AS matched"
+			)
+		);
+		TEST_ASSERT(GridSpawnCountSql("", "5", esc).empty());
+		TEST_ASSERT(GridSpawnCountSql("10", "", esc).empty());
+
+		// composite reference and orphan validation (zone-scoped)
+		std::map<std::tuple<std::string, std::string, std::string>, uint64_t> single_db{
+			{{"zone", "zoneidnumber", "10"}, 1}, {{"zone", "zoneidnumber", "20"}, 1},
+		};
+		std::map<std::tuple<std::string, std::vector<std::string>, std::vector<std::string>>, uint64_t> comp_db{
+			{{"grid", {"zoneid", "id"}, {"20", "5"}}, 1}, // grid 5 exists in zone 20, NOT zone 10
+		};
+		const CountRows count_single = [&](const std::string& t, const std::string& c, const std::string& v, char) -> std::optional<uint64_t> {
+			const auto it = single_db.find({t, c, v});
+			return it == single_db.end() ? 0 : it->second;
+		};
+		const CountCompositeRows count_comp = [&](const std::string& t, const std::vector<std::string>& cols,
+			const std::vector<std::string>& vals) -> std::optional<uint64_t> {
+			const auto it = comp_db.find({t, cols, vals});
+			return it == comp_db.end() ? 0 : it->second;
+		};
+
+		const auto grid_ins = Change("grid", "{\"id\":\"5\",\"zoneid\":\"10\"}", Op::Insert, std::nullopt,
+			CanonicalJson(valid_grid));
+		const auto entry_ins = Change("grid_entries", "{\"gridid\":\"5\",\"number\":\"0\",\"zoneid\":\"10\"}", Op::Insert, std::nullopt,
+			CanonicalJson(valid_entry));
+
+		// grid 5 in zone 20 must not satisfy grid_entries in zone 10
+		auto res = CheckReferences({entry_ins}, count_single, count_comp);
+		TEST_ASSERT(res.ok && res.errors.size() == 1);
+		TEST_ASSERT(res.errors[0].find("names grid (zoneid, id) (10, 5), which does not exist") != std::string::npos);
+
+		// calling the single-column overload without a composite counter fails closed
+		res = CheckReferences({entry_ins}, count_single);
+		TEST_ASSERT(!res.ok && !res.errors.empty());
+
+		// grid created in the same change set: WriteOrder inserts grid before grid_entries, post-write count sees it
+		const std::vector<RowChange> batch{entry_ins, grid_ins};
+		const auto insert_order = WriteOrder(batch);
+		TEST_ASSERT(insert_order.size() == 2 && insert_order[0] == &batch[1] && insert_order[1] == &batch[0]);
+		comp_db[{"grid", {"zoneid", "id"}, {"10", "5"}}] = 1;
+		res = CheckReferences(batch, count_single, count_comp);
+		TEST_ASSERT(res.ok && res.errors.empty() && res.warnings.empty());
+
+		// partial composite key in a write is refused (never silently skipped)
+		const auto partial_entry = Change("grid_entries", "{\"gridid\":\"\",\"number\":\"0\",\"zoneid\":\"10\"}", Op::Insert, std::nullopt,
+			std::string("{\"gridid\":\"\",\"number\":\"0\",\"zoneid\":\"10\"}"));
+		res = CheckReferences({partial_entry}, count_single, count_comp);
+		TEST_ASSERT(res.ok && res.errors.size() == 1 && res.errors[0].find("partial reference") != std::string::npos);
+
+		// unchanged missing composite reference on update warns; changing zoneid to a missing target errors
+		comp_db.erase({"grid", {"zoneid", "id"}, {"10", "5"}});
+		const auto entry_upd_same = Change("grid_entries", "{\"gridid\":\"5\",\"number\":\"0\",\"zoneid\":\"10\"}", Op::Update,
+			CanonicalJson(valid_entry), CanonicalJson(valid_entry));
+		res = CheckReferences({entry_upd_same}, count_single, count_comp);
+		TEST_ASSERT(res.ok && res.errors.empty() && res.warnings.size() == 1 &&
+			res.warnings[0].find("did before this change too") != std::string::npos);
+		auto moved = valid_entry;
+		moved["zoneid"] = "10";
+		auto before_other = valid_entry;
+		before_other["zoneid"] = "20";
+		const auto entry_upd_moved = Change("grid_entries", "{\"gridid\":\"5\",\"number\":\"0\",\"zoneid\":\"10\"}", Op::Update,
+			CanonicalJson(before_other), CanonicalJson(moved));
+		res = CheckReferences({entry_upd_moved}, count_single, count_comp);
+		TEST_ASSERT(res.ok && res.errors.size() == 1 && res.warnings.empty());
+
+		// deleting grid (10, 5): entries in zone 20 do not block it; entries in zone 10 do
+		const auto grid_del = Change("grid", "{\"id\":\"5\",\"zoneid\":\"10\"}", Op::Delete,
+			CanonicalJson(valid_grid), std::nullopt);
+		comp_db[{"grid_entries", {"zoneid", "gridid"}, {"20", "5"}}] = 3;
+		res = CheckReferences({grid_del}, count_single, count_comp);
+		TEST_ASSERT(res.ok && res.errors.empty());
+
+		comp_db[{"grid_entries", {"zoneid", "gridid"}, {"10", "5"}}] = 2;
+		res = CheckReferences({grid_del}, count_single, count_comp);
+		TEST_ASSERT(res.ok && res.errors.size() == 1 &&
+			res.errors[0].find("2 grid_entries rows still name it (zoneid = 10, gridid = 5)") != std::string::npos);
+
+		// deleting grid with an incomplete base_row is refused
+		const auto partial_del = Change("grid", "{\"id\":\"5\",\"zoneid\":\"10\"}", Op::Delete,
+			std::string("{\"zoneid\":\"10\"}"), std::nullopt);
+		res = CheckReferences({partial_del}, count_single, count_comp);
+		TEST_ASSERT(res.ok && res.errors.size() == 1 && res.errors[0].find("incomplete") != std::string::npos);
+
+		// reverting the insert batch deletes grid_entries before grid; reverting that deletes->inserts grid before grid_entries
+		std::vector<RowChange> revert_batch{RevertOf(grid_ins), RevertOf(entry_ins)};
+		TEST_ASSERT(revert_batch[0].op == Op::Delete && revert_batch[1].op == Op::Delete);
+		const auto revert_order = WriteOrder(revert_batch);
+		TEST_ASSERT(revert_order.size() == 2 && revert_order[0] == &revert_batch[1] && revert_order[1] == &revert_batch[0]);
+		comp_db.erase({"grid_entries", {"zoneid", "gridid"}, {"10", "5"}});
+		res = CheckReferences(revert_batch, count_single, count_comp);
+		TEST_ASSERT(res.ok && res.errors.empty());
+
+		std::vector<RowChange> reinsert_batch{RevertOf(revert_batch[1]), RevertOf(revert_batch[0])};
+		TEST_ASSERT(reinsert_batch[0].op == Op::Insert && reinsert_batch[1].op == Op::Insert);
+		const auto reinsert_order = WriteOrder(reinsert_batch);
+		TEST_ASSERT(reinsert_order.size() == 2 && reinsert_order[0] == &reinsert_batch[1] && reinsert_order[1] == &reinsert_batch[0]);
 	}
 };

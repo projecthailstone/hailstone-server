@@ -74,6 +74,7 @@ constexpr const char* kContentStatus  = "content.status"; // request
 constexpr const char* kContentApply   = "content.apply";  // request
 constexpr const char* kQuestsReload   = "quests.reload";  // request
 constexpr const char* kZonesList      = "zones.list";     // request
+constexpr const char* kZoneStart       = "zone.start";     // confirmed offline base-zone start through World placement
 constexpr const char* kContentPublished = "content.published"; // request (M4a): adopt a publish, invalidate zones
 // request, world -> hs-control (N8c): a character's in-game Server Management open or save, answered by hs-control
 // with {"reply": hs::management::ReplyJson}. Fields: "request" (hs::management::RequestJson), "account_id",
@@ -134,6 +135,13 @@ struct Actor {
 	std::string             request_id;
 };
 nlohmann::json ActorJson(const Actor& actor);
+struct ZoneStartRequest {
+	std::string zone;
+	Actor actor;
+};
+// zone.start is {op, zone, instance:0, confirm:true} plus the standard actor fields on current senders.
+// The legacy four-field envelope remains accepted during rolling upgrades.
+bool ParseZoneStartRequest(const nlohmann::json& body, ZoneStartRequest& out, std::string& error);
 // Refuses a request without a name or with a source other than web, cli or cli-local; cuts the rest to the audit
 // columns' sizes.
 bool ParseActor(const nlohmann::json& body, Actor& out, std::string& error);
@@ -195,7 +203,9 @@ std::string PublishedSummary(const Published& in, uint32_t served_version);
 class PendingRequests {
 public:
 	struct Result {
-		bool           answered = false; // false: timed out, or the link went down
+		bool           answered = false; // false: no peer reply; request_sent distinguishes pre-send refusal
+		bool           request_sent = false; // NodeLinks sets after encoding and before handing the request to transport
+		bool           incompatible_protocol = false; // NodeLinks sets for a connected peer with an unknown node protocol
 		Status         status   = Status::Failed;
 		nlohmann::json body;             // the reply's object (answered)
 		std::string    error;            // why not answered

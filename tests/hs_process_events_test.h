@@ -101,12 +101,15 @@ private:
 		TEST_ASSERT_EQUALS(FromExit(Exit({{"status", 3}})).kind, std::string("crash"));
 		TEST_ASSERT_EQUALS(FromExit(Exit({{"error", "no binary"}})).kind, std::string("crash"));
 		// the third abnormal exit in 300 s: give_up (plan 4.37)
-		r = FromExit(Exit({{"reason", "crash"}, {"signal", 9}, {"counted", true}, {"crash_loop", true}, {"in_window", 3}}));
+		const std::string report_id(32, 'a');
+		r = FromExit(Exit({{"reason", "crash"}, {"signal", 9}, {"counted", true}, {"crash_loop", true},
+		                   {"in_window", 3}, {"crash_id", report_id}}));
 		TEST_ASSERT_EQUALS(r.kind, std::string("give_up"));
 		// the detail is the event without the port pool and the op
 		const auto d = json::parse(r.detail);
 		TEST_ASSERT(!d.contains("port_pool") && !d.contains("op"));
 		TEST_ASSERT_EQUALS(d.value("in_window", 0), 3);
+		TEST_ASSERT_EQUALS(d.value("crash_id", std::string()), report_id);
 	}
 
 	void ZoneTest()

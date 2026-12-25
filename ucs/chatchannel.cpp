@@ -45,10 +45,9 @@ ChatChannel::ChatChannel(const std::string& inName, const std::string& inOwner, 
 	m_moderated = false;
 
 	LogDebug(
-		"New ChatChannel created: Name: [{}] Owner: [{}] Password: [{}] MinStatus: [{}]",
+		"New ChatChannel created: Name: [{}] Owner: [{}] MinStatus: [{}]",
 		m_name,
 		m_owner,
-		m_password,
 		m_minimum_status
 	);
 
@@ -590,7 +589,7 @@ ChatChannel *ChatChannelList::AddClientToChannel(std::string channel_name, Clien
 			c->GeneralChannelMessage("Failed to create new channel with provided name. Possible blocked or reserved channel name.");
 			return nullptr;
 		}
-		LogDebug("Created and added Client to channel [{}] with password [{}]. Owner: {}. Command Directed: {}", normalized_name.c_str(), password.c_str(), channel_owner, command_directed);
+		LogDebug("Created and added Client to channel [{}]. Owner: {}. Command Directed: {}", normalized_name.c_str(), channel_owner, command_directed);
 	}
 
 	LogDebug("Checking status requirement of channel: {}. Channel status required: {}, player status: {}.", normalized_name, std::to_string(RequiredChannel->GetMinStatus()), std::to_string(c->GetAccountStatus()));
@@ -759,30 +758,6 @@ bool ChatChannel::HasVoice(std::string inVoiced)
 	return std::find(std::begin(m_voiced), std::end(m_voiced), inVoiced) != std::end(m_voiced);
 }
 
-std::string CapitaliseName(const std::string& inString) {
-
-	std::string NormalisedName = inString;
-
-	for(unsigned int i = 0; i < NormalisedName.length(); i++) {
-
-		if(i == 0)
-			NormalisedName[i] = toupper(NormalisedName[i]);
-		else
-			NormalisedName[i] = tolower(NormalisedName[i]);
-	}
-
-	return NormalisedName;
-}
-
-bool ChatChannelList::IsOnChannelBlockList(const std::string& channel_name) {
-	if (channel_name.empty()) {
-		return false;
-	}
-
-	// Check if channel_name is already in the BlockedChannelNames vector
-	return Strings::Contains(GetBlockedChannelNames(), channel_name);
-}
-
 bool ChatChannelList::IsOnFilteredNameList(const std::string& name) {
 	if (name.empty()) {
 		return false;
@@ -792,22 +767,6 @@ bool ChatChannelList::IsOnFilteredNameList(const std::string& name) {
 	return Strings::Contains(GetFilteredNames(), name);
 }
 
-
-void ChatChannelList::AddToChannelBlockList(const std::string& channel_name) {
-	if (channel_name.empty()) {
-		return;
-	}
-
-	// Check if channelName is already in the BlockedChannelNames vector
-	bool is_found = Strings::Contains(ChatChannelList::GetBlockedChannelNames(), channel_name);
-
-	// Add channelName to the BlockedChannelNames vector if it is not already present
-	if (!is_found) {
-		auto blocked_channel_names = GetBlockedChannelNames(); // Get current blocked list
-		blocked_channel_names.push_back(channel_name); // Add new name to local blocked list
-		SetChannelBlockList(blocked_channel_names); // Set blocked list to match local blocked list
-	}
-}
 
 void ChatChannelList::AddToFilteredNames(const std::string& name) {
 	if (name.empty()) {

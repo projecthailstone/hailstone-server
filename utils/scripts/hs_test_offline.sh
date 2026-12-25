@@ -12,6 +12,10 @@ if [[ ${1:-} == --tsan ]]; then
     HS_TSAN_RUN_DIR="$run" "$root/utils/scripts/hs_tsan_tests.sh"
 else
     binary=$(realpath "${1:-$root/build/bin/tests}")
+    if [[ $# == 0 ]]; then
+        bindir=$(dirname "$binary")
+        (cd "$run" && "$bindir/mercenary_copy_test" && "$bindir/restart_calendar_test" && "$bindir/restarts_test" && "$bindir/definitions_api_test" && "$bindir/world_lock_api_test" && "$bindir/node_summary_test" && "$bindir/host_metrics_test" && "$bindir/restart_api_test" "$run/restart-fixture")
+    fi
     (cd "$run" && "$binary") 2>&1 | tee "$run/output.log"
     # The test harness can report assertion failures with a zero exit code.
     grep -qE '^Total: .*100% correct' "$run/output.log"

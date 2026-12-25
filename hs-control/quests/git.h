@@ -80,6 +80,14 @@ struct RunResult {
 	std::string What() const;
 };
 
+struct WorkingTreeStatus {
+	bool        available = false;
+	bool        detached = false;
+	bool        dirty = false;
+	std::string branch;
+	std::string sha;
+};
+
 // Runs `git -C <dir> <args...>` with no shell, stdin /dev/null, at most `timeout_ms` and `max_output` bytes of
 // stdout. Thread safe.
 RunResult Run(const std::string& dir, const std::vector<std::string>& args, int timeout_ms = 60000,
@@ -213,6 +221,8 @@ public:
 	Version At(const std::string& sha, const std::string& path) const;
 
 	std::string Head() const;
+	// Read-only identity and dirtiness for source-build status. No paths or porcelain output are returned.
+	WorkingTreeStatus WorkingTree() const;
 
 private:
 	CommitResult CommitLocked(const CommitInfo& info, bool allow_empty);

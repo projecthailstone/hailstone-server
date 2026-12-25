@@ -64,6 +64,7 @@ public:
 		TEST_ADD(HsNodeTest::CrashRecordTest);
 		TEST_ADD(HsNodeTest::TickPageTest);
 		TEST_ADD(HsNodeTest::HelpersTest);
+		TEST_ADD(HsNodeTest::LinuxSystemTest);
 		TEST_ADD(HsNodeTest::PruneLogsTest);
 		TEST_ADD(HsNodeTest::ControlSideTest);
 		TEST_ADD(HsNodeTest::WatchdogFeedRuleTest);
@@ -541,6 +542,25 @@ private:
 		TEST_ASSERT(!fs::exists(dir / "crash/zonehost-1-77.rec"));
 	}
 
+	void LinuxSystemTest()
+	{
+		using hs::node::LinuxSystem;
+		const json expected{{"os", "Linux"}, {"kernel", "6.12.30"}, {"arch", "x86_64"},
+		                    {"uptime_s", 0}, {"cpu_count", 16}};
+		TEST_ASSERT(LinuxSystem("6.12.30-custom-build", "x86_64", 0, 16) == expected);
+		const json detailed{{"os", "Linux"}, {"kernel", "6.12.30"}, {"arch", "x86_64"}, {"uptime_s", 42},
+		                   {"cpu_count", 8}, {"platform", "ubuntu"}, {"platform_version", "24.04"},
+		                   {"process_count", 38}};
+		TEST_ASSERT(LinuxSystem("6.12.30", "x86_64", 42, 8, "ubuntu", "24.04", 38) == detailed);
+		TEST_ASSERT(LinuxSystem("6.12.30", "x86_64", 42, 8, "Ubuntu Linux", "24.04 LTS", 1 << 21) ==
+		            json({{"os", "Linux"}, {"kernel", "6.12.30"}, {"arch", "x86_64"}, {"uptime_s", 42}, {"cpu_count", 8}}));
+		const json minimal{{"os", "Linux"}};
+		TEST_ASSERT(LinuxSystem("custom", "unknown-machine", -1, 0) == minimal);
+		TEST_ASSERT(LinuxSystem("999999.1.2", "", -1, -1) == minimal);
+		TEST_ASSERT(LinuxSystem("6.10.4.9-suffix", "", 2, 1).at("kernel") == "6.10.4");
+		TEST_ASSERT(LinuxSystem("6.13-rc2", "", 2, 1).at("kernel") == "6.13");
+	}
+
 	void ControlSideTest()
 	{
 		// hs-control's control block: the 3011 listener
@@ -569,12 +589,45 @@ private:
 			{"port_pool", json{{"free", 3}}},
 		}, 1000);
 		TEST_ASSERT(n.connected && Links::Compatible(n));
+		TEST_ASSERT(Links::NodeJson(n).at("system").is_null());
+		Links::ApplyMetrics(n, json{{"system", {{"os", "Linux"}, {"arch", "x86_64"}, {"hostname", "private"},
+			{"kernel", "6.12.3-private"}, {"cpu_count", 4}, {"uptime_s", 600}}}}, 1001);
+		const json system_summary{{"os", "Linux"}, {"arch", "x86_64"}, {"kernel", "6.12.3"}, {"cpu_count", 4}, {"uptime_s", 600}};
+		TEST_ASSERT(Links::NodeJson(n).at("system") == system_summary);
+		Links::ApplyMetrics(n, json{{"system", {{"os", "Linux"}, {"arch", "unknown"}, {"kernel", nullptr},
+			{"cpu_count", -1}, {"uptime_s", "invalid"}}}}, 1002);
+		TEST_ASSERT(Links::NodeJson(n).at("system") == json({{"os", "Linux"}}));
+		const json sample{{"name", "world"}, {"state", "running"}, {"pid", 100}, {"restarts", 0},
+			{"started_at", 800}, {"uptime_s", 200}, {"memory", {{"rss_kb", 1024}, {"cpu_pct", 12}}},
+			{"ready", true}, {"host_ready", true}, {"watchdog", "armed"}, {"restart", "always"},
+			{"ports", "7000-7009"}, {"detail", "prior run"}, {"bin", "world"}};
+		Links::ApplyMetrics(n, json{{"processes", json::array({sample})}}, 1001);
 		Links::ApplyExit(n, json{{"name", "world"}, {"pid", 100}, {"reason", "fenced"}, {"state", "backoff"},
 			{"counted", false}, {"restart_in_ms", 1000}});
 		TEST_ASSERT_EQUALS(std::string("backoff"), n.processes[0]["state"].get<std::string>());
 		TEST_ASSERT_EQUALS(0, n.processes[0]["pid"].get<int>());
 		TEST_ASSERT_EQUALS(1, n.processes[0]["restarts"].get<int>());
 		TEST_ASSERT_EQUALS(1u, n.exits.size());
+		const auto& ended = n.processes.at(0);
+		TEST_ASSERT(ended.at("memory").is_null() && ended.at("started_at").is_null() && ended.at("uptime_s") == 0);
+		TEST_ASSERT(ended.at("ready") == false && ended.at("host_ready") == false && ended.at("ports") == "7000-7009");
+		const json start{{"name", "world"}, {"pid", 101}, {"at", 1010}, {"restart", true}, {"restarts", 1},
+			{"ports", "7010-7019"}};
+		Links::ApplyStarted(n, start);
+		TEST_ASSERT(n.processes.at(0).at("last_exit").at("reason") == "fenced");
+		// A start can also arrive without the prior exit. The old run's
+		// sample and readiness must never be attributed to the new pid.
+		Links::ApplyMetrics(n, json{{"processes", json::array({sample})}}, 1011);
+		Links::ApplyStarted(n, start);
+		const auto& fresh = n.processes.at(0);
+		TEST_ASSERT(fresh.at("state") == "running" && fresh.at("pid") == 101 && fresh.at("detail") == "");
+		TEST_ASSERT(fresh.at("memory").is_null() && fresh.at("started_at").is_null() && fresh.at("uptime_s") == 0);
+		TEST_ASSERT(fresh.at("ready") == false && fresh.at("host_ready") == false && fresh.at("watchdog") == "waiting");
+		TEST_ASSERT(fresh.at("restart") == "always" && fresh.at("bin") == "world" && fresh.at("restarts") == 1);
+		TEST_ASSERT(fresh.at("ports") == "7010-7019");
+		const auto before = n.processes;
+		Links::ApplyStarted(n, json{{"name", "other"}, {"pid", 102}});
+		TEST_ASSERT(n.processes == before);
 		for (int i = 0; i < 60; ++i) {
 			Links::ApplyExit(n, json{{"name", "other"}, {"reason", "exit"}});
 		}
@@ -738,6 +791,8 @@ private:
 		TEST_ASSERT(r.contains("exit") && r["exit"].value("status", -1) == 7);
 		TEST_ASSERT(r.value("node_pid_before", 0) == r.value("node_pid_after", -1));
 		TEST_ASSERT(r.value("pid_after_resume", 0) == r.value("child_pid", -1)); // carried over, not restarted
+		TEST_ASSERT(r.contains("exit") && r["exit"].value("crash_id", std::string()).size() == 32);
+		TEST_ASSERT(r.contains("exit") && r["exit"].value("stack_key", std::string()) == std::string(64, 'b'));
 	}
 
 	// the watchdog for real: a child feeds fd 3, writes a crash record and stops feeding; SIGABRT after 500 ms, the

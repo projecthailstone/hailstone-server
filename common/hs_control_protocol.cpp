@@ -153,6 +153,51 @@ bool ValidShortName(std::string_view name)
 	return true;
 }
 
+bool ParseZoneStartRequest(const nlohmann::json& body, ZoneStartRequest& out, std::string& error)
+{
+	out = {};
+	if (!body.is_object() || (body.size() != 4 && body.size() != 9)) {
+		error = "zone.start must contain op, zone, instance and confirm, with optional actor fields";
+		return false;
+	}
+	const auto op = body.find("op");
+	const auto zone = body.find("zone");
+	const auto instance = body.find("instance");
+	const auto confirm = body.find("confirm");
+	if (op == body.end() || !op->is_string() || op->get<std::string>() != hs::control::protocol::op::kZoneStart ||
+	    zone == body.end() || !zone->is_string() || !ValidShortName(zone->get<std::string>()) ||
+	    instance == body.end() || confirm == body.end() || !confirm->is_boolean() || !confirm->get<bool>()) {
+		error = "zone.start has invalid operation, zone, instance, or confirmation";
+		return false;
+	}
+	if (!instance->is_number_integer()) {
+		error = "zone.start instance must be an integer";
+		return false;
+	}
+	const bool zero = instance->is_number_unsigned()
+		? instance->get<uint64_t>() == 0
+		: instance->is_number_integer() && instance->get<int64_t>() == 0;
+	if (!zero) {
+		error = "zone.start only accepts base instance 0";
+		return false;
+	}
+	if (body.size() == 9) {
+		for (const auto* field : {"admin", "admin_id", "role", "source", "request_id"}) {
+			if (!body.contains(field)) {
+				error = "zone.start actor fields are incomplete";
+				return false;
+			}
+		}
+		if (!ParseActor(body, out.actor, error)) return false;
+		if (out.actor.role.empty() || out.actor.request_id.empty()) {
+			error = "zone.start actor role and request_id are required";
+			return false;
+		}
+	}
+	out.zone = zone->get<std::string>();
+	return true;
+}
+
 bool ParseQuestReload(const nlohmann::json& body, QuestReload& out, std::string& error)
 {
 	out = {};

@@ -4401,8 +4401,9 @@ Merc* Merc::LoadMercenary(Client *c, MercTemplate* merc_template, uint32 merchan
 					merc->RandomizeFeatures(false, true);
 				}
 
-				if(merc->GetMercenaryID()) {
-					database.LoadMercenaryBuffs(merc);
+				if (merc->GetMercenaryID() && !database.LoadMercenaryBuffs(merc)) {
+					delete merc;
+					return nullptr;
 				}
 
 				merc->LoadMercenarySpells();
@@ -5108,11 +5109,10 @@ void Client::SpawnMercOnZone() {
 			Log(Logs::General, Logs::Mercenaries, "SpawnMercOnZone Normal Merc (slot %i) for %s.", active_slot, GetName());
 		} else if (first_owned_slot >= 0) {
 			SetMercSlot(static_cast<uint8>(first_owned_slot));
-			int32 TimeDiff = GetMercInfo().SuspendedTime - time(nullptr);
-			if (TimeDiff > 0) {
-				if (!GetPTimers().Enabled(pTimerMercSuspend)) {
-					GetPTimers().Start(pTimerMercSuspend, TimeDiff);
-				}
+			const time_t now = time(nullptr);
+			const time_t suspendedUntil = static_cast<time_t>(GetMercInfo().SuspendedTime);
+			if (now >= 0 && suspendedUntil > now && !GetPTimers().Enabled(pTimerMercSuspend)) {
+				GetPTimers().Start(pTimerMercSuspend, static_cast<uint32>(suspendedUntil - now));
 			}
 			SendMercTimer(GetMerc());
 			Log(Logs::General, Logs::Mercenaries, "SpawnMercOnZone Suspended Merc (slot %i) for %s.", first_owned_slot, GetName());

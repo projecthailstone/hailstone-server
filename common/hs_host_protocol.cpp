@@ -96,6 +96,21 @@ bool GetBool(const json& body, const char* key, bool& out, std::string& error)
 	return true;
 }
 
+bool ValidBootToken(const std::string& token)
+{
+	if (token.size() != 36 || token[8] != '-' || token[13] != '-' || token[18] != '-' || token[23] != '-') {
+		return false;
+	}
+	bool nonzero = false;
+	for (size_t i = 0; i < token.size(); ++i) {
+		if (i == 8 || i == 13 || i == 18 || i == 23) continue;
+		const char c = token[i];
+		if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+		nonzero = nonzero || c != '0';
+	}
+	return nonzero;
+}
+
 bool GetString(const json& body, const char* key, size_t max, bool required, std::string& out, std::string& error)
 {
 	auto it = body.find(key);
@@ -338,6 +353,9 @@ json ZoneStartJson(const ZoneStart& s)
 	if (!s.admin.empty()) {
 		j["admin"] = s.admin;
 	}
+	if (!s.boot_token.empty()) {
+		j["boot_token"] = s.boot_token;
+	}
 	return j;
 }
 
@@ -348,7 +366,8 @@ bool ParseZoneStart(const json& body, ZoneStart& out, std::string& error)
 	if (!GetString(body, "zone", 32, true, out.zone, error) || !GetU(body, "zone_id", false, out.zone_id, error) ||
 		!GetU(body, "instance_id", false, out.instance_id, error) ||
 		!GetBool(body, "is_static", out.is_static, error) || !GetString(body, "reason", 16, false, reason, error) ||
-		!GetString(body, "admin", kMaxName, false, out.admin, error)) {
+		!GetString(body, "admin", kMaxName, false, out.admin, error) ||
+		!GetString(body, "boot_token", 36, false, out.boot_token, error)) {
 		return false;
 	}
 	if (!ValidZoneName(out.zone)) {
@@ -357,6 +376,10 @@ bool ParseZoneStart(const json& body, ZoneStart& out, std::string& error)
 	}
 	if (!ParseStartReason(reason, out.reason)) {
 		error = fmt::format("\"reason\" [{}] is not one of boot, gm_boot, move_in, takeover", reason);
+		return false;
+	}
+	if (!out.boot_token.empty() && !ValidBootToken(out.boot_token)) {
+		error = "\"boot_token\" is not a UUID";
 		return false;
 	}
 	if (auto it = body.find("start_from"); it != body.end()) {
@@ -388,6 +411,9 @@ json ReplyJson(const Reply& r)
 	if (r.port) {
 		j["port"] = r.port;
 	}
+	if (!r.data.is_null()) {
+		j["data"] = r.data;
+	}
 	return j;
 }
 
@@ -409,6 +435,9 @@ bool ParseReply(const json& body, Reply& out, std::string& error)
 	if (out.status != Status::Ok && out.reason.empty()) {
 		error = "a refusal or failure without a \"reason\"";
 		return false;
+	}
+	if (auto it = body.find("data"); it != body.end()) {
+		out.data = *it;
 	}
 	return true;
 }
@@ -918,6 +947,7 @@ const Boot& HostList::StartBoot(const HostEntry& host, const ZoneStart& start, u
 	b.reason      = start.reason;
 	b.admin       = start.admin;
 	b.is_static   = start.is_static;
+	b.boot_token  = start.boot_token;
 	m_boots.push_back(b);
 	return m_boots.back();
 }
@@ -1029,6 +1059,7 @@ ZoneStart StartOf(const Boot& b)
 	s.is_static   = b.is_static;
 	s.reason      = b.reason;
 	s.admin       = b.admin;
+	s.boot_token  = b.boot_token;
 	return s;
 }
 
