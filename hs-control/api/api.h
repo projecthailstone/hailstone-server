@@ -105,6 +105,8 @@ struct Services {
 void RegisterRestarts(http::Router& router, Services& services);
 // Hold an exclusion against scheduled restarts until this operation replies.
 bool BeginManual(Services& services, http::Reply& reply);
+// BeginManual for zone start, stop, restart and keep, which a deploy or host roll also excludes.
+bool BeginZoneControl(Services& services, http::Reply& reply);
 
 // An event to the WebSocket's subscribers of `topic` (nothing without a hub). On the event loop.
 void PublishEvent(Services& services, const std::string& topic, const nlohmann::json& data);

@@ -107,6 +107,9 @@ http::Response QueueCurrency(WorkerContext& ctx, const json& input, hs::audit::E
 	if (desired == expected) return Invalid();
 	if (!ctx.connected || !ctx.ContentReady() || !ctx.store) return Unavailable();
 
+	// Read the Content definition before the Player transaction: a slow content query must not hold the
+	// character's row locks past a zone's 2 s lock wait (world-ha.md 6.3).
+	auto definition = ctx.Content().QueryDatabase(fmt::format("SELECT item_id FROM alternate_currency WHERE id={} LIMIT 2", currency), false);
 	auto& db = ctx.db;
 	if (!db.TransactionBeginStrict().Success()) return Unavailable();
 	auto abort = [&](Response response) {
@@ -135,7 +138,6 @@ http::Response QueueCurrency(WorkerContext& ctx, const json& input, hs::audit::E
 	uint32_t account = 0;
 	if (owner.RowCount() != 1 || !owner.begin()[0] || owner.begin()[0] != name || !owner.begin()[1] ||
 	    !Number(owner.begin()[1], account) || !account) return abort(Conflict());
-	auto definition = ctx.Content().QueryDatabase(fmt::format("SELECT item_id FROM alternate_currency WHERE id={} LIMIT 2", currency), false);
 	if (!definition.Success()) return abort(Unavailable());
 	if (definition.RowCount() != 1 || !definition.begin()[0] || definition.begin()[0] != field("item")) return abort(Conflict());
 	auto pending = db.QueryDatabase(fmt::format(

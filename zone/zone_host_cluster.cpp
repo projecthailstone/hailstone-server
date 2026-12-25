@@ -21,6 +21,7 @@
 
 #include "common/hs_live_ops.h"
 #include "common/hs_placement.h"
+#include "common/util/uuid.h"
 
 #include <algorithm>
 #include <utility>
@@ -1074,6 +1075,8 @@ void ClusterOps::OnZoneLiveAction(Peer peer, const json &body, uint32_t request_
 	auto action_fn = m_live_action_fn;
 	const uint64_t exec_id = runner->Exec([cancelled, action_fn = std::move(action_fn), id, actor_kind, token, name, action, position]() {
 		if (cancelled->load(std::memory_order_acquire)) return std::string(R"({"status":"cancelled"})");
+		// a zone frozen for a move (paused, held or a shadow) takes no outside change (zone-hosts.md 4.3)
+		if (zone_thread::Frozen()) return std::string(R"({"status":"unavailable"})");
 		return action_fn(id, actor_kind, token, name, action, position);
 	});
 	if (exec_id == 0) {
@@ -1169,6 +1172,8 @@ void ClusterOps::OnZoneLiveLootEdit(Peer peer, const json &body, uint32_t reques
 	const auto edit_json = body.at("edit").dump();
 	const uint64_t exec_id = runner->Exec([cancelled, edit = std::move(edit), id, actor_kind, token, name, edit_json]() {
 		if (cancelled->load(std::memory_order_acquire)) return std::string(R"({"status":"cancelled"})");
+		// a zone frozen for a move (paused, held or a shadow) takes no outside change (zone-hosts.md 4.3)
+		if (zone_thread::Frozen()) return std::string(R"({"status":"unavailable"})");
 		return edit(id, actor_kind, token, name, edit_json);
 	});
 	if (exec_id == 0) {
@@ -1242,6 +1247,11 @@ void ClusterOps::OnZoneControlStatus(Peer peer, const json &body, uint32_t reque
 		return;
 	}
 	const bool is_static = spec.is_static;
+	// A zone moved or taken over to this host started without World's token: give this Runner one, so it can be
+	// kept or stopped from here.
+	if (!m_boot_tokens.count(spec.Text())) {
+		m_boot_tokens[spec.Text()] = EQ::Util::UUID::Generate().ToString();
+	}
 	auto cancelled = std::make_shared<std::atomic_bool>(false);
 	auto occupied = m_zone_occupied_fn;
 	auto retention_remaining = m_zone_retention_remaining_fn;
@@ -1328,6 +1338,8 @@ void ClusterOps::OnZoneControlKeep(Peer peer, const json &body, uint32_t request
 	const uint64_t exec_id = runner->Exec([cancelled, occupied = std::move(occupied), keep = std::move(keep),
 	                                      remaining = std::move(remaining), is_static, duration_ms]() {
 		if (cancelled->load(std::memory_order_acquire)) return std::string(R"({"status":"cancelled"})");
+		// a zone frozen for a move (paused, held or a shadow) takes no outside change (zone-hosts.md 4.3)
+		if (zone_thread::Frozen()) return std::string(R"({"status":"unavailable"})");
 		if (!keep(duration_ms)) return std::string(R"({"status":"unavailable"})");
 		const uint32_t duration = remaining();
 		return json{{"status", "active"}, {"occupied", occupied ? occupied() : false}, {"static", is_static},
@@ -1400,6 +1412,8 @@ void ClusterOps::OnZoneControlStop(Peer peer, const json &body, uint32_t request
 	}
 	auto occupied = m_zone_occupied_fn;
 	const uint64_t exec_id = runner->Exec([occupied = std::move(occupied)]() {
+		// a zone frozen for a move (paused, held or a shadow) takes no outside change (zone-hosts.md 4.3)
+		if (zone_thread::Frozen()) return std::string("frozen");
 		if (occupied()) return std::string("occupied");
 		auto *self = zone_thread::Self();
 		if (!self) return std::string("unavailable");

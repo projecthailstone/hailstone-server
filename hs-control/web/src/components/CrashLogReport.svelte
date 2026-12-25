@@ -8,6 +8,7 @@
 	let available = $state(false);
 	let text = $state('');
 	let truncated = $state(false);
+	let node = $state('');
 	let error = $state('');
 	let disposed = false;
 
@@ -25,13 +26,14 @@
 		loading = true;
 		error = '';
 		try {
-			const result = await api.call<{ available: boolean; text?: string; truncated?: boolean }>('GET crashes', {
+			const result = await api.call<{ available: boolean; text?: string; truncated?: boolean; node?: string }>('GET crashes', {
 				query: { report: id },
 			});
 			if (disposed) return;
 			available = result.available;
 			text = result.text ?? '';
 			truncated = result.truncated ?? false;
+			node = result.node ?? '';
 		} catch (e) {
 			if (!disposed) error = errorText(e);
 		} finally {
@@ -48,7 +50,7 @@
 	{:else if available}
 		{#if truncated}<p class="notice">Report truncated at 1 MiB.</p>{/if}
 		{#if text.length}<pre>{text}</pre>{:else}<p>Report file is empty.</p>{/if}
-	{:else}<p>No retained local crash report is available for this event.</p>{/if}
+	{:else}<p>No retained local crash report is available for this event.{#if node} It was recorded by node {node}; a report kept on another machine cannot be read from here.{/if}</p>{/if}
 </section>
 
 <style>

@@ -448,7 +448,7 @@ void RegisterPlacement(http::Router& router, Services& s)
 			}, 8000);
 	});
 	router.AddSession("POST", "zones/control/keep", auth::kClusterManage, [&s](Request& req, Reply reply) {
-		if (!BeginManual(s, reply)) return;
+		if (!BeginZoneControl(s, reply)) return;
 		auto body = OptionalBody(req, reply);
 		if (!body) return;
 		if (body->size() != 3 || !body->contains("host") || !body->at("host").is_string() ||
@@ -490,7 +490,7 @@ void RegisterPlacement(http::Router& router, Services& s)
 			}, 10000);
 	});
 	router.AddSession("POST", "zones/control/stop", auth::kClusterManage, [&s](Request& req, Reply reply) {
-		if (!BeginManual(s, reply)) return;
+		if (!BeginZoneControl(s, reply)) return;
 		auto body = OptionalBody(req, reply);
 		if (!body) return;
 		if (body->size() != 4 || !body->contains("host") || !body->at("host").is_string() ||
@@ -724,7 +724,7 @@ void RegisterPlacement(http::Router& router, Services& s)
 		reply(Ok(json{{"incidents", s.takeovers->Incidents()}}));
 	});
 	router.AddSession("POST", "zones/{zone}/start", auth::kClusterManage, [&s](Request& req, Reply reply) {
-		if (!BeginManual(s, reply)) return;
+		if (!BeginZoneControl(s, reply)) return;
 		auto body = OptionalBody(req, reply);
 		if (!body) return;
 		const auto zone = Param(req, "zone");
@@ -781,7 +781,7 @@ void RegisterPlacement(http::Router& router, Services& s)
 		});
 	});
 	router.AddSession("POST", "zones/control/restart", auth::kClusterManage, [&s](Request& req, Reply reply) {
-		if (!BeginManual(s, reply)) return;
+		if (!BeginZoneControl(s, reply)) return;
 		auto body = OptionalBody(req, reply);
 		if (!body) return;
 		if (body->size() != 4 || !body->contains("zone") || !body->at("zone").is_string() ||

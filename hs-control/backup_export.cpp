@@ -44,8 +44,8 @@ std::string Extension(const fs::path& path)
 
 } // namespace
 
-BackupExport::BackupExport(Jobs& jobs, std::string server_dir, std::string world_for_tests)
-	: m_jobs(jobs), m_server_dir(std::move(server_dir)), m_world_for_tests(std::move(world_for_tests)),
+BackupExport::BackupExport(Jobs& jobs, std::string server_dir, std::string world)
+	: m_jobs(jobs), m_server_dir(std::move(server_dir)), m_world(std::move(world)),
 	  m_worker([this] { WorkerLoop(); })
 {
 }
@@ -286,7 +286,7 @@ void BackupExport::Execute(uint64_t id, uint32_t owner_id, BackupExportRequest r
 		m_jobs.Finish(id, JobState::Failed, nlohmann::json{{"error", "server directory is unavailable"}});
 		return;
 	}
-	const fs::path world = m_world_for_tests.empty() ? server / "bin" / "world" : fs::path(m_world_for_tests);
+	const fs::path world = m_world.empty() ? server / "bin" / "world" : fs::path(m_world);
 	const fs::path executable = request.source == "database" ? world : fs::path("/usr/bin/tar");
 	if (!fs::is_regular_file(executable, ec) || ec) {
 		m_jobs.Finish(id, JobState::Failed, nlohmann::json{{"error", request.source == "database" ?

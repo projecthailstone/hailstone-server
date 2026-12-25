@@ -993,6 +993,7 @@ void IngameDeploy(Services& s, http::Request req, const std::string& command, bo
 		Control(s, req, std::move(reply), command);
 	} else {
 		req.body = json{{"sha", command}, {"zones_only", zones_only}}.dump();
+		if (!BeginManual(s, reply)) return;
 		StartDeploy(s, req, std::move(reply));
 	}
 }

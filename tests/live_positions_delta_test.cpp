@@ -1,4 +1,5 @@
 #include "common/hs_live_positions.h"
+#include "hs-control/live_hosts.h"
 
 #include <cstdint>
 #include <iostream>
@@ -21,6 +22,14 @@ json Actor(uint32_t id, int x)
 
 int main() try
 {
+	using hs::control::LiveHostAllowed;
+	const std::set<std::string> allowed{"Zonehost-1", "a-very-long-zonehost-name"};
+	Require(LiveHostAllowed(allowed, "Zonehost-1") && !LiveHostAllowed(allowed, "zonehost-1"), "configured names stay exact");
+	Require(LiveHostAllowed(allowed, "zonehost-1-abc1234") && LiveHostAllowed(allowed, "a-very-long-zone-abc1234"),
+	        "a rolled successor keeps its base name's access");
+	Require(!LiveHostAllowed(allowed, "zonehost-2-abc1234") && !LiveHostAllowed(allowed, "zonehost-1-abc123") &&
+	        !LiveHostAllowed(allowed, "zonehost-1-ABC1234") && !LiveHostAllowed({}, "zonehost-1"), "other names are refused");
+
 	SnapshotCursor cursor;
 	SnapshotCursor::Rows initial{{1, Actor(1, 1)}, {2, Actor(2, 2)}};
 	auto frame = cursor.Update(0, false, false, initial);

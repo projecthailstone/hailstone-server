@@ -317,6 +317,9 @@
 					<p class="ok">No backup alerts.</p>
 				{/each}
 				{#if can('backups.run')}
+					<p class="muted">The export below is a copy of selected tables, not a server backup. It uses the stock table
+					lists: the player category leaves out newer hs_ tables, and when Content has its own schema, "All tables" holds
+					no Content rows. Restore from the backup runs above.</p>
 					<div class="row">
 						<label><input type="checkbox" bind:checked={exportOptions.all_tables} disabled={exportBusy}/> All tables</label>
 						{#each ['content', 'player', 'bots', 'state', 'system', 'login'] as category}

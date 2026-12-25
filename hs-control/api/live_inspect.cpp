@@ -16,6 +16,7 @@
 	along with this program. If not, see <http://www.gnu.org/licenses/>.
 */
 #include "hs-control/api/live_inspect.h"
+#include "hs-control/live_hosts.h"
 
 #include "hs-control/api/common.h"
 #include "hs-control/host_links.h"
@@ -220,7 +221,7 @@ void RegisterLiveInspect(http::Router& router, Services& s)
 		}
 		if (operation == "clear" && body->size() != 9)
 			return reply(Response::Error(400, "invalid", "clear accepts only the live actor and revision fields."));
-		if (!s.live_position_hosts.count(host)) return reply(Response::Error(403, "host_not_allowed", "the zone host is not authorized for live loot edits"));
+		if (!LiveHostAllowed(s.live_position_hosts, host)) return reply(Response::Error(403, "host_not_allowed", "the zone host is not authorized for live loot edits"));
 		if (!s.hosts) return reply(Response::Error(503, "host_listener_unavailable", "the zone-host listener is not configured"));
 		json edit = *body;
 		for (const char* key : {"host", "zone", "instance_id", "id", "kind", "token", "name"}) edit.erase(key);
@@ -330,7 +331,7 @@ void RegisterLiveInspect(http::Router& router, Services& s)
 			return reply(Response::Error(400, "invalid", "name must contain 1 to 189 UTF-8 bytes without control characters"));
 		if (!hs::live::ValidLiveNpcAction(static_cast<uint32_t>(id), static_cast<uint32_t>(kind), static_cast<uint32_t>(token), name, action))
 			return reply(Response::Error(400, "invalid", "Live actor action selection is invalid."));
-		if (!s.live_position_hosts.count(host)) return reply(Response::Error(403, "host_not_allowed", "the zone host is not authorized for live actions"));
+		if (!LiveHostAllowed(s.live_position_hosts, host)) return reply(Response::Error(403, "host_not_allowed", "the zone host is not authorized for live actions"));
 		if (!s.hosts) return reply(Response::Error(503, "host_listener_unavailable", "the zone-host listener is not configured"));
 		const uint64_t operator_id = req.caller && req.caller->admin_id > 0 ? req.caller->admin_id : 0;
 		auto command_lease = g_live_npc_action_limits.Acquire(operator_id);
@@ -401,7 +402,7 @@ void RegisterLiveInspect(http::Router& router, Services& s)
 		const auto host = req.QueryParam("host").value_or("");
 		const auto zone = req.QueryParam("zone").value_or("");
 		uint32_t instance = 0, id = 0, token = 0, kind_value = 0;
-		if (!s.live_position_hosts.count(host)) {
+		if (!LiveHostAllowed(s.live_position_hosts, host)) {
 			reply(Response::Error(403, "host_not_allowed", "the zone host is not authorized for live inspection"));
 			return;
 		}

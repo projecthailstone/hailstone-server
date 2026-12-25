@@ -928,7 +928,11 @@ int main(int argc, char** argv)
 	hs::control::SourceBuilder source_builder(
 		jobs, hs::control::SourceBuilderConfig{services.source_dir, server_path, {}});
 	services.source_builder = &source_builder;
-	hs::control::BackupExport backup_export(jobs, server_path);
+	// The world beside this hs-control: releases/<sha>/bin in a release layout, <server>/bin otherwise.
+	std::error_code exe_error;
+	const auto exe = std::filesystem::read_symlink("/proc/self/exe", exe_error);
+	hs::control::BackupExport backup_export(jobs, server_path,
+		exe_error ? std::string{} : (exe.parent_path() / "world").string());
 	services.backup_export = &backup_export;
 	if (offline_maintenance) {
 		LogWarning("Offline maintenance enabled. Keep world and all zones stopped. Node and host listener disabled.");

@@ -179,6 +179,16 @@ std::unique_ptr<restarts::Scheduler> OpenRestarts(Services& s, std::function<boo
 	return scheduler;
 }
 
+bool BeginZoneControl(Services& s, http::Reply& reply)
+{
+	if ((s.roll && (s.roll->Running() || s.roll->Recovering())) ||
+	    (s.deploy && (s.deploy->Starting() || s.deploy->Current()))) {
+		reply(http::Response::Error(409, "busy", "A deploy or host roll is moving zones. Wait for it to finish."));
+		return false;
+	}
+	return BeginManual(s, reply);
+}
+
 bool BeginManual(Services& s, http::Reply& reply)
 {
 	if (!s.restarts) return true;

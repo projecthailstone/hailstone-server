@@ -5801,3 +5801,39 @@ Offline: full build; 1,787 unit tests; standalone test binaries;
 `definitions_db_test` on a disposable MariaDB (1,856 unsplit and 1,865 split
 checks); 635 dashboard tests and Svelte checks. Spire remains installed.
 
+
+### 2026-12-25: fit with zone hosts, rolls and write ownership
+
+A review of the parity work against Hailstone's own architecture led to these changes:
+
+- Live `player.action` writes and the live NPC kill now run in a write unit, so `Hailstorm:UnitMode` 1 and higher
+  fence them like other character writes. A failed unit reports failure and disconnects the player.
+- A zone frozen for a move (paused, held or a shadow) refuses control keep and stop, live actions and loot edits.
+- A zone moved or taken over to another host gets a new boot token, so it can still be kept or stopped.
+- Zone start, stop, restart and keep are refused during a deploy or host roll. In-game `#hotpatch` now respects an
+  active scheduled restart.
+- A rolled host (`<base>-<sha7>`) keeps its base name's `control.live_position_hosts` access.
+- Database export runs the `world` beside hs-control, which is the current release in a release layout.
+- A crash event without a local report names the node that recorded it.
+- Queued currency edits read the Content definition before locking the character.
+- Live inventory and loot edits refuse to hand out a retired item or augment.
+- Rules reload receipts need servertalk 4 like Logs receipts, so a mixed-version cluster does not wait on zones that
+  never send one. A refused opcodes or AA data reload no longer stays pending for good.
+
+Still open:
+
+- Title set grant and revoke write `player_titlesets` while the character may be online. world-ha.md 5.6 would refuse
+  that; the earlier live probe relied on it. Decide which behaviour to keep.
+- Offline maintenance cannot see running zones when `UnitMode` and `LeaseMode` are 0. Stopping every zone is still
+  the operator's precondition.
+- Backup archives, crash reports, crash alerts and release builds work only on hs-control's own machine. Releases do
+  not package `utils/control/crash_alerts.py`.
+- The world login lock does not survive a world failover.
+- A published task change that a zone refuses (a player has incompatible progress) is only logged in that zone.
+- Database export follows the stock `world database:dump` lists. It is not a server backup: the player category
+  omits newer `hs_` tables, and with Content in its own schema the export of all tables has no Content rows. The
+  dashboard says so.
+- Several hs-control transactions span Player, Content, Runtime and Logs on one connection. That works with all
+  four on one server and has to be split before any role moves to its own server (databases.md). Mercenary and spell
+  reference reads also go through the Player connection's compatibility views instead of the Content connection.
+- None of these fixes has been tried with a live client or a second zone host.

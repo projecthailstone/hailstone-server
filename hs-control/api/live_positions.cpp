@@ -16,6 +16,7 @@
 	along with this program. If not, see <http://www.gnu.org/licenses/>.
 */
 #include "hs-control/api/common.h"
+#include "hs-control/live_hosts.h"
 #include "hs-control/host_links.h"
 #include "hs-control/ws_hub.h"
 
@@ -82,7 +83,7 @@ void RegisterLivePositions(http::Router& router, Services& s)
 		const auto host = req.QueryParam("host").value_or("");
 		const auto zone = req.QueryParam("zone").value_or("");
 		uint32_t instance = 0, offset = 0, count = 0;
-		if (!s.live_position_hosts.count(host)) return reply(Response::Error(403, "host_not_allowed", "the zone host is not authorized for map reads"));
+		if (!LiveHostAllowed(s.live_position_hosts, host)) return reply(Response::Error(403, "host_not_allowed", "the zone host is not authorized for map reads"));
 		if (host.empty() || host.size() > 64 || !ValidZone(zone) ||
 		    !ParseU32(req.QueryParam("instance_id").value_or("0"), instance) ||
 		    !ParseU32(req.QueryParam("offset").value_or(""), offset) ||
@@ -142,7 +143,7 @@ void RegisterLivePositions(http::Router& router, Services& s)
 		    !ReadInstance(*body, instance) ||
 		    !ReadRayPoint(*body, "from", from) || !ReadRayPoint(*body, "to", to))
 			return reply(Response::Error(400, "invalid", "host, zone, instance_id, from and to are invalid"));
-		if (!s.live_position_hosts.count(*host)) return reply(Response::Error(403, "host_not_allowed", "the zone host is not authorized for map reads"));
+		if (!LiveHostAllowed(s.live_position_hosts, *host)) return reply(Response::Error(403, "host_not_allowed", "the zone host is not authorized for map reads"));
 		const auto dx = static_cast<double>(to[0]) - from[0];
 		const auto dy = static_cast<double>(to[1]) - from[1];
 		const auto dz = static_cast<double>(to[2]) - from[2];
@@ -184,7 +185,7 @@ void RegisterLivePositions(http::Router& router, Services& s)
 		const auto host = req.QueryParam("host").value_or("");
 		const auto zone = req.QueryParam("zone").value_or("");
 		uint32_t instance = 0;
-		if (!s.live_position_hosts.count(host)) {
+		if (!LiveHostAllowed(s.live_position_hosts, host)) {
 			reply(Response::Error(403, "host_not_allowed", "the zone host is not authorized for live-position reads"));
 			return;
 		}

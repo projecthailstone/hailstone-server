@@ -70,13 +70,15 @@ namespace hs::reload_gen {
 constexpr uint8_t kFormat           = 1; // a ServerReload::Request
 constexpr uint8_t kFormatInvalidate = 2; // a ServerOP_HsContentInvalidate packet
 constexpr int     kServertalk       = 3;
-// Logs receipts need a newer zone build than numbered reload generations: older peers process Logs but do not report it.
+// Reload receipts (Rules, Logs) need a newer zone build than numbered reload generations: older peers run the reload
+// but do not report it.
 constexpr int     kLogsReceiptServertalk = 4;
 
 inline bool ReportsReceipt(ServerReload::Type type, int peer_version)
 {
-	if (type == ServerReload::Type::Rules) return peer_version >= kServertalk;
-	if (type == ServerReload::Type::Logs) return peer_version >= kLogsReceiptServertalk;
+	if (type == ServerReload::Type::Rules || type == ServerReload::Type::Logs) {
+		return peer_version >= kLogsReceiptServertalk;
+	}
 	return false;
 }
 

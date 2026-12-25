@@ -19,6 +19,7 @@
 // hs-control/ws_hub.cpp.
 
 #include "hs-control/api/common.h"
+#include "hs-control/live_hosts.h"
 #include "hs-control/host_links.h"
 #include "hs-control/ws_hub.h"
 
@@ -118,7 +119,7 @@ struct WebSocketGate::Impl {
 		size_t play_admitted = 0;
 		for (const auto& [topic, entry] : active_play) {
 			const auto& key = entry.first;
-			if (!s.live_position_hosts.count(key.host)) continue;
+			if (!LiveHostAllowed(s.live_position_hosts, key.host)) continue;
 			if (play_admitted >= 64) {
 				play_capacity.insert(topic);
 				if (!live_play_capacity.count(topic)) hub.Publish(topic, json{{"status", "capacity"}});
@@ -189,7 +190,7 @@ struct WebSocketGate::Impl {
 		size_t admitted = 0;
 		for (const auto& [topic, entry] : active) {
 			const auto& [key, subscribers] = entry;
-			if (!s.live_position_hosts.count(key.host)) {
+			if (!LiveHostAllowed(s.live_position_hosts, key.host)) {
 				PublishLiveFailure(topic, "disabled");
 				continue;
 			}

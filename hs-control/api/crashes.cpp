@@ -121,16 +121,18 @@ Response Report(Database& db, const json& input, std::string_view server_dir)
 
 	auto result = db.QueryDatabase(fmt::format(
 		"SELECT CASE WHEN JSON_VALID(p.detail) AND JSON_TYPE(JSON_EXTRACT(p.detail,'$.crash_id'))='STRING' "
-		"THEN JSON_VALUE(p.detail,'$.crash_id') END FROM hs_process_events p "
+		"THEN JSON_VALUE(p.detail,'$.crash_id') END, p.node FROM hs_process_events p "
 		"WHERE p.id={} AND p.kind IN ('crash','give_up') LIMIT 1", id));
 	if (!result.Success()) return Unavailable();
 	if (!result.RowCount()) return Response::Error(404, "missing", "Crash event not found.");
+	// The report file is on the machine of the node that saw the crash; only a local one can be read.
+	const std::string node = result.begin()[1] ? result.begin()[1] : "";
 	if (!result.begin()[0]) return Ok({{"available", false}});
 	const std::string crash_id = result.begin()[0];
 	std::string text;
 	bool truncated = false;
 	if (!hs::crash::ReadCrashReport(server_dir.empty() ? "." : server_dir, crash_id, text, truncated))
-		return Ok({{"available", false}});
+		return Ok({{"available", false}, {"node", node}});
 	return Ok({{"available", true}, {"text", text}, {"truncated", truncated}});
 }
 

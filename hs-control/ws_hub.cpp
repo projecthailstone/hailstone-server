@@ -16,6 +16,7 @@
 	along with this program. If not, see <http://www.gnu.org/licenses/>.
 */
 #include "hs-control/ws_hub.h"
+#include "hs-control/live_hosts.h"
 
 #include "hs-control/jobs.h"
 
@@ -309,13 +310,13 @@ std::string TopicRefusal(const std::string& topic, const auth::Caller& caller, c
 	if (const auto key = ParseLivePositionsTopic(topic)) {
 		const auto permission = need(auth::kLivePositionsRead, "live.positions.read");
 		if (!permission.empty()) return permission;
-		if (!live_position_hosts || !live_position_hosts->count(key->host)) return "live-position host is not configured";
+		if (!live_position_hosts || !LiveHostAllowed(*live_position_hosts, key->host)) return "live-position host is not configured";
 		return {};
 	}
 	if (const auto key = ParseLivePlayTopic(topic)) {
 		const auto permission = need(auth::kLivePositionsRead | auth::kClusterManage, "live.positions.read and cluster.manage");
 		if (!permission.empty()) return permission;
-		if (!live_position_hosts || !live_position_hosts->count(key->host)) return "live-position host is not configured";
+		if (!live_position_hosts || !LiveHostAllowed(*live_position_hosts, key->host)) return "live-position host is not configured";
 		return {};
 	}
 	// slice D5-6a: a deploy's steps as they are recorded (hot-patch-ops.md 13.4), deploy/<id>

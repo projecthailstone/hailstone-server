@@ -37,7 +37,7 @@ struct BackupExportChunk {
 // Invokes world database:dump as a supervised child and serves its artifact in authenticated, bounded chunks.
 class BackupExport {
 public:
-	BackupExport(Jobs& jobs, std::string server_dir, std::string world_for_tests = {});
+	BackupExport(Jobs& jobs, std::string server_dir, std::string world = {});
 	~BackupExport();
 	BackupExport(const BackupExport&) = delete;
 	BackupExport& operator=(const BackupExport&) = delete;
@@ -66,7 +66,7 @@ private:
 
 	Jobs& m_jobs;
 	std::string m_server_dir;
-	std::string m_world_for_tests;
+	std::string m_world;
 	std::mutex m_mutex;
 	std::condition_variable m_cv;
 	std::thread m_worker;

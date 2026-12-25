@@ -23,8 +23,10 @@
 #include "common/loot.h"
 #include "common/json/json.hpp"
 #include "common/rulesys.h"
+#include "common/content_registry.h"
 #include "zone/corpse.h"
 #include "zone/entity.h"
+#include "zone/hs_units.h"
 #include "zone/mob.h"
 #include "zone/npc.h"
 #include "zone/map.h"
@@ -90,6 +92,7 @@ bool ValidLiveAugments(uint32_t item_id, uint16_t charges, const std::array<uint
 	bool valid = true;
 	for (uint8_t slot = 0; slot < augments.size(); ++slot) {
 		if (augments[slot] == 0) continue;
+		if (hs::content::Now().ItemRetired(augments[slot])) return false;
 		const auto *augment = database.GetItem(augments[slot]);
 		bool restricted = true;
 		if (base && augment) {
@@ -422,6 +425,8 @@ std::string Act(uint32_t id, uint8_t kind, uint32_t token, const std::string &na
 	}
 	else if (action == "kill") {
 		auto *npc = mob->CastToNPC();
+		// runs between ticks, outside any unit: the death's writes (respawn, rewards) need their own
+		HS_ACTION_UNIT(unit, "live.action", 0);
 		if (!npc->Death(npc, 0, SPELL_UNKNOWN, EQ::skills::SkillHandtoHand)) return Status("refused");
 	}
 	else if (action == "depop") {
@@ -529,12 +534,13 @@ std::string EditLoot(uint32_t id, uint8_t kind, uint32_t token, const std::strin
 			if (!only_fields({"op", "revision", "item_id", "charges", "equip", "augments"}) || !has_item || item_id == 0)
 				return Status("invalid_operation");
 			if (!CanAddLiveLootSnapshotItem(npc->GetLootItems())) return Status("too_large");
-			if (!database.GetItem(item_id) || !ValidLiveAugments(item_id, static_cast<uint16>(charges), augments)) return Status("invalid_item");
+			if (hs::content::Now().ItemRetired(item_id) || !database.GetItem(item_id) || !ValidLiveAugments(item_id, static_cast<uint16>(charges), augments)) return Status("invalid_item");
 			if (!npc->AddLiveLootItem(item_id, static_cast<uint16>(charges), equip, augments)) return Status("refused");
 		}
 		else if (operation == "update") {
 			if (!only_fields({"op", "revision", "index", "expected_item_id", "item_id", "charges", "equip", "augments"}) ||
-			    !has_index || !has_expected || !has_item || !expected_item_id || !item_id || !database.GetItem(item_id))
+			    !has_index || !has_expected || !has_item || !expected_item_id || !item_id || !database.GetItem(item_id) ||
+			    (item_id != expected_item_id && hs::content::Now().ItemRetired(item_id)))
 				return Status("invalid_operation");
 			if (index >= npc->GetLootItems().size()) return Status("stale");
 			auto it = npc->GetLootItems().begin();
@@ -580,7 +586,7 @@ std::string EditLoot(uint32_t id, uint8_t kind, uint32_t token, const std::strin
 			if (!only_fields({"op", "revision", "item_id", "charges", "equip", "augments"}) || !has_item || item_id == 0)
 				return Status("invalid_operation");
 			if (!CanAddLiveLootSnapshotItem(corpse->GetLootItems())) return Status("too_large");
-			if (!database.GetItem(item_id) || !ValidLiveAugments(item_id, static_cast<uint16>(charges), augments)) return Status("invalid_item");
+			if (hs::content::Now().ItemRetired(item_id) || !database.GetItem(item_id) || !ValidLiveAugments(item_id, static_cast<uint16>(charges), augments)) return Status("invalid_item");
 			int16 equip_slot = EQ::invslot::SLOT_INVALID;
 			if (equip) {
 				const auto *data = database.GetItem(item_id);
@@ -599,7 +605,8 @@ std::string EditLoot(uint32_t id, uint8_t kind, uint32_t token, const std::strin
 		}
 		else if (operation == "update") {
 			if (!only_fields({"op", "revision", "index", "expected_item_id", "item_id", "charges", "equip", "augments"}) ||
-			    !has_index || !has_expected || !has_item || !expected_item_id || !item_id || !database.GetItem(item_id))
+			    !has_index || !has_expected || !has_item || !expected_item_id || !item_id || !database.GetItem(item_id) ||
+			    (item_id != expected_item_id && hs::content::Now().ItemRetired(item_id)))
 				return Status("invalid_operation");
 			if (index >= corpse->GetLootItems().size()) return Status("stale");
 			auto it = corpse->GetLootItems().begin();

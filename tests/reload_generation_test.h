@@ -146,8 +146,8 @@ private:
 	{
 		namespace rg = hs::reload_gen;
 		TEST_ASSERT_EQUALS(SERVERTALK_VERSION, rg::kLogsReceiptServertalk);
-		TEST_ASSERT(rg::ReportsReceipt(ServerReload::Type::Rules, rg::kServertalk));
-		TEST_ASSERT(!rg::ReportsReceipt(ServerReload::Type::Rules, rg::kServertalk - 1));
+		TEST_ASSERT(rg::ReportsReceipt(ServerReload::Type::Rules, rg::kLogsReceiptServertalk));
+		TEST_ASSERT(!rg::ReportsReceipt(ServerReload::Type::Rules, rg::kServertalk));
 		TEST_ASSERT(rg::ReportsReceipt(ServerReload::Type::Logs, rg::kLogsReceiptServertalk));
 		TEST_ASSERT(!rg::ReportsReceipt(ServerReload::Type::Logs, rg::kLogsReceiptServertalk - 1));
 		TEST_ASSERT(!rg::ReportsReceipt(ServerReload::Type::Loot, rg::kLogsReceiptServertalk));
@@ -157,12 +157,11 @@ private:
 	{
 		namespace rg = hs::reload_gen;
 		using T = ServerReload::Type;
-		// every type at peer versions 2, 3 and 4: only Rules reports at 3+, only Logs at 4+, the rest never
+		// every type at peer versions 2, 3 and 4: only Rules and Logs report, at 4+
 		for (const int version : {2, 3, 4}) {
 			for (int type = T::ReloadTypeNone; type < T::Max; ++type) {
-				const bool expect =
-				    (type == static_cast<int>(T::Rules) && version >= rg::kServertalk) ||
-				    (type == static_cast<int>(T::Logs) && version >= rg::kLogsReceiptServertalk);
+				const bool expect = (type == static_cast<int>(T::Rules) || type == static_cast<int>(T::Logs)) &&
+				    version >= rg::kLogsReceiptServertalk;
 				TEST_ASSERT_MSG(rg::ReportsReceipt(static_cast<T>(type), version) == expect,
 					(ServerReload::GetName(type) + " at servertalk " + std::to_string(version)).c_str());
 			}

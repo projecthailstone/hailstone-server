@@ -21,6 +21,7 @@
 #include "zone/hs_units.h"
 #include "zone/zone_move.h"
 #include "zone/reload_generations.h"
+#include "common/content_registry.h"
 #include "common/hs_reload_generation.h"
 #include "zone/addon_host.h"
 
@@ -5182,7 +5183,10 @@ void WorldServer::ProcessReload(const ServerReload::Request& request, bool annou
 	}
 
 	// D5-8: a failed run is reportable but must remain pending in the generation tracker until a later successful run.
-	const auto covered_generations = hs::reload_gen_z::OnProcessed(request.type, reload_succeeded);
+	// AAData and refused opcodes have no later successful run, so they settle or the tracker's floor stops for good.
+	const bool settled = reload_succeeded || request.type == ServerReload::Type::AAData ||
+		request.type == ServerReload::Type::Opcodes;
+	const auto covered_generations = hs::reload_gen_z::OnProcessed(request.type, settled);
 	if (!covered_generations.empty()) {
 		std::string generations;
 		for (const auto generation : covered_generations) {
@@ -5192,8 +5196,9 @@ void WorldServer::ProcessReload(const ServerReload::Request& request, bool annou
 		LogInfo("Reload generation coverage for [{}]: [{}], outcome [{}], generations [{}]",
 			ServerReload::GetName(request.type), covered_generations.size(), reload_succeeded ? "success" : "failure",
 			generations);
-		const bool reports_reload = request.type == ServerReload::Type::Rules ||
-			(request.type == ServerReload::Type::Logs && m_world_takes_logs_reload_receipts);
+		// only a world that asked for receipts in world.hello understands them
+		const bool reports_reload = m_world_takes_logs_reload_receipts &&
+			(request.type == ServerReload::Type::Rules || request.type == ServerReload::Type::Logs);
 		if (reports_reload && m_hello_epoch && m_zone_server_id) {
 			hs::cluster::ReloadResult result;
 			result.world_epoch = *m_hello_epoch;
@@ -5648,6 +5653,9 @@ void WorldServer::HandleCluster(const EQ::Net::Packet &p)
 			result_message = "Action request expired or was already handled.";
 		}
 		if (ok) {
+			// HandleCluster runs before the world message's unit: open one here so these writes are all-or-nothing
+			// and fenced like any other character write (world-ha.md 6.2-6.4).
+			hs::save::FinalScope unit(database, "player.action", c->CharacterID(), hs::UnitsOn());
 			if (action == "kick") c->Kick("Removed by a game administrator");
 			else if (action == "heal") c->RestoreHealth();
 			else if (action == "kill") c->GMKill();
@@ -5838,6 +5846,8 @@ void WorldServer::HandleCluster(const EQ::Net::Packet &p)
 					const bool cursor_slot = slot == EQ::invslot::slotCursor;
 					const auto* item_data = action == "set_item" ? database.GetItem(item_id) : current->GetItem();
 					bool compatible = item_data != nullptr;
+					// a retired item is never newly handed out (content-registry.md 6.5); one already held stays editable
+					if (compatible && action == "set_item" && hs::content::Now().ItemRetired(item_id)) compatible = false;
 					if (compatible && item_charges_present && !hs::live::ValidPlayerInventoryItemCharges(
 						item_data->Stackable, item_data->StackSize, item_data->MaxCharges, item_charges)) compatible = false;
 					if (compatible && cursor_slot && (item_data->BagSlots > 0 || (current && current->IsClassBag()))) compatible = false;
@@ -5883,6 +5893,12 @@ void WorldServer::HandleCluster(const EQ::Net::Packet &p)
 						for (uint8 augment_slot = 0; augment_slot < augments.size(); ++augment_slot) {
 							const uint32_t augment_id = augments[augment_slot].get<uint32_t>();
 							if (!augment_id) continue;
+							const auto* held = current ? current->GetAugment(augment_slot) : nullptr;
+							if (hs::content::Now().ItemRetired(augment_id) &&
+								(action == "set_item" || !held || held->GetID() != augment_id)) {
+								compatible = false;
+								break;
+							}
 							std::unique_ptr<EQ::ItemInstance> augment(database.CreateItem(augment_id));
 							if (!augment || !augment->GetItem() ||
 								!replacement->IsAugmentSlotAvailable(augment->GetAugmentType(), augment_slot) ||
@@ -6028,6 +6044,13 @@ void WorldServer::HandleCluster(const EQ::Net::Packet &p)
 				}
 			}
 			else c->Message(Chat::Yellow, "[GM] %s", message.c_str());
+			const auto outcome = unit.Close();
+			if (outcome.started && outcome.failed) {
+				// the writes were rolled back: what this zone holds in memory no longer matches, so drop the client
+				ok = false;
+				result_message = "The change could not be saved; the player was disconnected.";
+				c->Disconnect();
+			}
 		}
 		if (epoch_valid && !replayed) {
 			SendCluster({{"op", "player.result"}, {"world_epoch", world_epoch}, {"serial", serial},

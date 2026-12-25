@@ -1437,7 +1437,7 @@ world's counter, the zone's `Tracker` and its catch-up plan), `zone/reload_gener
   format 1 the stock `ServerReload::Request` or format 2 the `ServerOP_HsContentInvalidate` packet (with the repop flag
   for the zones it repops); an older one gets the stock message. When the table cannot be read or written the reload
   goes out unnumbered with a warning (as before D5-8). Numbered reload packets remain available from servertalk 3;
-  Logs receipt tracking requires servertalk 4. A v4 World advertises `logs_reload_receipts` in `world.hello`, so a
+  Receipt tracking (Rules and Logs) requires servertalk 4. A v4 World advertises `logs_reload_receipts` in `world.hello`, so a
   v4 zone connected to an older World stays silent and an older zone connected to a v4 World is recorded as
   untracked/unknown instead of remaining pending. `SERVERTALK_VERSION` is 4.
 - **Table.** `hs_reload_generations` (runtime, `kRuntime`, custom migration 37, expand): `generation` PK, `kind`
