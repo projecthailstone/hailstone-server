@@ -75,8 +75,13 @@ void WorldserverCLI::DatabaseContentReader(int argc, char **argv, argh::parser &
 		};
 		check("SELECT 1 FROM `zone` LIMIT 1", true);
 		check("SELECT 1 FROM `npc_types` LIMIT 1", true);
-		check("SELECT 1 FROM `account` LIMIT 1", false);
-		check("SELECT 1 FROM `character_data` LIMIT 1", false);
+		// An unqualified probe on a split installation would only test for a missing table.
+		std::string player = c->DatabaseDB;
+		for (size_t pos = 0; (pos = player.find('`', pos)) != std::string::npos; pos += 2) {
+			player.insert(pos, 1, '`');
+		}
+		check("SELECT 1 FROM `" + player + "`.`account` LIMIT 1", false);
+		check("SELECT 1 FROM `" + player + "`.`character_data` LIMIT 1", false);
 		check("SELECT @@global.read_only", true); // a replica should say 1; the primary 0 (informational)
 		std::cout << "content reader " << creds.user << "@" << host << ":" << port << "/" << db << ": "
 		          << (rc ? "problems" : "ok") << std::endl;

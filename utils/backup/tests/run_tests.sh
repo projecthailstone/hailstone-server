@@ -287,6 +287,7 @@ if command -v zstd >/dev/null && command -v flock >/dev/null; then
 sql=""
 while [ $# -gt 0 ]; do [ "$1" = -e ] && sql=$2; shift; done
 case "$sql" in
+*'information_schema.TABLES'*) echo "${RT_CONTENT_OK:-1}" ;;
 *'SELECT @@version'*) printf '11.8.3-MariaDB\t1\n' ;;
 *'CONSISTENT SNAPSHOT'*)
 	printf 'Binlog_snapshot_file\tmain-bin.000004\nBinlog_snapshot_position\t3000\n'
@@ -315,6 +316,13 @@ EOS
 		"$(jq -c .checksums "$m" 2>&1)"
 	(cd "$(dirname "$m")" && sha256sum -c --quiet SHA256SUMS) && ok dump_stub_sums || bad dump_stub_sums "SHA256SUMS"
 	check dump_marks_day_past_dump_at "$(date +%F)" "$(cat "$d/state/last_dump_day" 2>/dev/null)"
+	rm -rf "$d/dumps"
+	RT_CONTENT_OK=0 PATH=$stub:$PATH MIN_FREE_MB=0 LAN_METHOD=none HSB_RUN_DIR=$work/runs2 "$here/dump.sh" manual >/dev/null 2>&1
+	check dump_content_view_without_base 1 $?
+	CONTENT_SCHEMA=peq_content PATH=$stub:$PATH MIN_FREE_MB=0 LAN_METHOD=none HSB_RUN_DIR=$work/runs2 "$here/dump.sh" manual >/dev/null 2>&1
+	check dump_four_schemas 0 $?
+	m=$(find "$d/dumps" -name MANIFEST.json | head -n 1)
+	check dump_content_schema peq_content "$(jq -r '.files."content.sql.zst".schemas[]' "$m")"
 	check dump_run_pid_removed "" "$(ls "$work/runs2" 2>/dev/null)"
 else
 	echo "skip the stub dump (no zstd here)"
@@ -491,7 +499,7 @@ if [ "$scratch" = 1 ]; then
 	*'CHECKSUM TABLE'*) printf "$RT_SCRATCH_CHECKSUMS" ;;
 	*information_schema.COLUMNS*"'float', 'double'"*) printf "${RT_FLOAT_TABLES:-}" ;;
 	*verify_audit*) printf "$RT_AUDIT" ;;
-	*information_schema.TABLES*) printf 'peq.account\npeq.character_currency\npeq.character_data\npeq.inventory\npeq_logs.hs_audit_log\n' ;;
+	*information_schema.TABLES*) printf "${RT_EXTRA_TABLES:-}"; printf 'peq.account\npeq.character_currency\npeq.character_data\npeq.inventory\npeq_logs.hs_audit_log\n' ;;
 	*' AS n, '*) printf '2\t12345\n' ;;
 	*'SELECT COUNT(*) FROM'*) echo "$RT_SCRATCH_COUNT" ;;
 	*BROKEN*) echo "ERROR 1064 (42000): broken" >&2; exit 1 ;;
@@ -608,6 +616,23 @@ EOS
 		ok restore_custom_not_recorded || bad restore_custom_not_recorded "$(grep 'hs_backup_runs' "$RT_LOG") $(jq -c .recorded "$work/rt.json")"
 	# header reads never print the row events' SQL
 	! grep 'dec=1' "$RT_BINLOG_LOG" | grep -q 'skipann=0' && ok restore_skip_annotate || bad restore_skip_annotate "$(grep 'dec=1' "$RT_BINLOG_LOG")"
+	# A compatibility view in the player dump needs its base table when MariaDB creates it.
+	echo "CREATE DATABASE peq_content;" | zstd -q -o "$src/dumps/$dn/content.sql.zst"
+	(cd "$src/dumps/$dn" && sha256sum -- *.sql.zst >SHA256SUMS)
+	jq --arg cs "$(sha256sum "$src/dumps/$dn/content.sql.zst" | cut -d' ' -f1)" '
+		.schemas += ["peq_content"] | .files."content.sql.zst" = {schemas:["peq_content"],
+			gtid:"1-1-51",binlog_file:"main-bin.000004",binlog_pos:150,sha256:$cs,bytes:10}' \
+		"$src/dumps/$dn/MANIFEST.json" >"$work/split.json"
+	cp "$work/split.json" "$src/dumps/$dn/MANIFEST.json"
+	CONTENT_SCHEMA=peq_content RT_EXTRA_TABLES='peq_content.items\n' rt --source "$src"
+	check restore_split_ok 0 $?
+	check restore_split_load_order "peq_content; peq; peq_runtime;" "$(awk '/^scratch: CREATE DATABASE peq/ {print $4}' "$RT_LOG" | paste -sd' ')"
+	grep -q 'db=peq_content start=1-1-51 stop=1-1-55' "$RT_BINLOG_LOG" && ok restore_content_position || bad restore_content_position "wrong GTID"
+	CONTENT_SCHEMA=peq_content rt --source "$src"
+	check restore_split_missing_items 1 $?
+	rm "$src/dumps/$dn/content.sql.zst"
+	(cd "$src/dumps/$dn" && sha256sum -- *.sql.zst >SHA256SUMS)
+	mk_manifest
 	# a player's " GTID 1-1-99999" in the annotated SQL moves neither the target nor the reach
 	RT_FAKE=1 rt --source "$src"
 	check restore_fake_gtid_text "0 1-1-58" "$? $(jq -r .target_gtid "$work/rt.json")"
@@ -669,6 +694,10 @@ EOS
 	# no dump ended before the target
 	rt --source "$src" --to '2026-12-14 03:00:00'
 	check restore_no_dump "dump false" "$(jq -r '.steps[-1] | "\(.name) \(.ok)"' "$work/rt.json")"
+	rt --source "$src" --dump "$dn" --to '2026-12-14 03:00:00'
+	check restore_named_dump_too_new "dump false" "$(jq -r '.steps[-1] | "\(.name) \(.ok)"' "$work/rt.json")"
+	rt --source "$src" --dump "$dn" --to '2026-12-14 12:00:00'
+	check restore_named_dump_past_end 0 $?
 	# from the disk with the live comparison: replayed on to the live snapshot (1-1-70) and equal
 	BACKUP_DIR=$src rt --from disk
 	check restore_live_pass 0 $?

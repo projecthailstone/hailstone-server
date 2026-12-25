@@ -56,12 +56,13 @@ void command_faction(Client *c, const Seperator *sep)
 		else {
 			query = fmt::format(
 				"SELECT id, `name`, current_value FROM faction_list INNER JOIN faction_values ON faction_list.id = faction_values.faction_id WHERE `name` like '%{}%' and char_id = {}",
-				faction_filter.c_str(),
+				Strings::Escape(faction_filter),
 				character_id
 			);
 		}
 
-		auto results = content_db.QueryDatabase(query);
+		// Player owns faction_values and exposes faction_list through the compatibility view.
+		auto results = database.QueryDatabase(query);
 		if (!results.Success() || !results.RowCount()) {
 			c->Message(Chat::Yellow, "No faction hits found. All are at base level.");
 			return;
