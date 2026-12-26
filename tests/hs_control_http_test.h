@@ -1061,9 +1061,14 @@ private:
 		{
 			ControlConfig c;
 			ConfigProblems p;
-			ParseControlConfig(R"({"control":{"crash_alert_destination_file":"/var/lib/hs-private/hook"}})", c, p);
+#ifdef _WIN32
+			const std::string hook = "C:/var/lib/hs-private/hook"; // absolute needs a drive here
+#else
+			const std::string hook = "/var/lib/hs-private/hook";
+#endif
+			ParseControlConfig("{\"control\":{\"crash_alert_destination_file\":\"" + hook + "\"}}", c, p);
 			TEST_ASSERT(p.errors.empty());
-			TEST_ASSERT_EQUALS(std::string("/var/lib/hs-private/hook"), c.crash_alert_destination_file);
+			TEST_ASSERT_EQUALS(hook, c.crash_alert_destination_file);
 			ControlConfig invalid;
 			ConfigProblems invalid_problems;
 			ParseControlConfig(R"({"control":{"crash_alert_destination_file":"relative/hook"}})", invalid, invalid_problems);
