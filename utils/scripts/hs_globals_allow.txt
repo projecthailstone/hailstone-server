@@ -194,7 +194,6 @@ ItemParse(char const*, int, std::map<int, std::map<int, std::__cxx11::basic_stri
 ItemParse(char const*, int, std::map<int, std::map<int, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::less<int>, std::allocator<std::pair<int const, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > >, std::less<int>, std::allocator<std::pair<int const, std::map<int, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::less<int>, std::allocator<std::pair<int const, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > > > > >&, int, int, int, int)::buffsize	L	scratch buffer state, thread_local (H5-2)
 NPC::forced_level_roll	L	thread_local: the level roll a zone-state load forces, set and cleared around one new NPC on the zone thread (S5-3)
 PlayerEventLogs::Instance()::instance	L	shared, needs a lock, atomic or thread_local
-PlayerEventLogs::ProcessBatchQueue()::counter	L	shared, needs a lock, atomic or thread_local
 RDTSC_Timer::_inited	L	shared, needs a lock, atomic or thread_local
 RDTSC_Timer::_ticsperms	L	shared, needs a lock, atomic or thread_local
 RoF2::NextItemInstSerialNumber	L	thread_local since H5-2
@@ -327,7 +326,6 @@ Bot::BotGetSpellsByType(unsigned short) const::empty	R	read-only after start (by
 Bot::spell_casting_chances	R	loaded once in main() before any zone runs, never reloaded: the host's part (zone-hosts.md 4.2; H5-3d)
 CRC32EncodeTable	R	read-only after start (by default: check by hand)
 CRC32Table	R	read-only after start (by default: check by hand)
-CREDENTIALS_FILE	R	read-only after start (by default: check by hand)
 Client::GetInventorySlots()::slot_ids	R	read-only after start (by default: check by hand)
 Client::GetInventorySlots()::slots	R	read-only after start (by default: check by hand)
 DBFieldNames[abi:cxx11]	R	read-only after start (by default: check by hand)

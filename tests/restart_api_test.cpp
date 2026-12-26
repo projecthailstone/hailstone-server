@@ -142,7 +142,9 @@ void NodeTest(const fs::path& root)
 		service.kind.clear();
 		service.name = std::string("test-") + bin;
 		service.bin = (root / bin).string();
-		fs::create_symlink("/bin/sleep", service.bin);
+		// A script, not a symlink: a multi-call sleep (Ubuntu 26.04) refuses to run under another name.
+		std::ofstream(service.bin) << "#!/bin/sh\nexec /bin/sleep \"$@\"\n";
+		fs::permissions(service.bin, fs::perms::owner_all);
 		options.config.processes.push_back(service);
 	}
 	auto idle = spec;

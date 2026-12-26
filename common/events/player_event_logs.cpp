@@ -545,7 +545,7 @@ void PlayerEventLogs::ProcessBatchQueue()
 		for (size_t i = 0; i < rows.size(); ++i) {
 			single.assign(1, rows[i]);
 			if (!save(insert, single)) return false;
-			auto result = db.QueryDatabase("SELECT LAST_INSERT_ID()", false);
+			auto result = db.QueryDatabase(std::string("SELECT LAST_INSERT_ID()"), false);
 			if (!result.Success() || result.RowCount() != 1 || !result.begin()[0]) return false;
 			std::string_view value(result.begin()[0]);
 			auto& id = m_record_batch_queue[indices[i]].etl_table_id;
