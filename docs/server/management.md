@@ -1875,6 +1875,14 @@ Use the parcel ID to match a container to its contents. A missing item name
 leaves the item ID visible. Mail text, correspondents, parcel notes and
 custom inventory data are excluded. These views perform no repairs or sends.
 
+**Parcel and mail repairs.** The delivery panels for the inspected character send a parcel or a mail message
+(`POST repair/parcel`, `POST repair/mail`, each with a required reason) as saved rows, so the
+character may be online; a parcel is collected at a parcel merchant and mail is seen when the mailbox is next
+opened. Parcels take the next free slot up to the `Parcel:ParcelMaxItems` limit (50 by default), stackable and
+charged items keep their stack and charge limits, and money is stored as the money item with a copper quantity
+(a platinum amount is sent as platinum alone and converted). Unknown and retired items are refused, as is a
+full mailbox. The audit record holds the character, item or mail IDs, quantity and reason, never a mail body.
+
 **Alternate currency** (`mode=currency`) lists saved currency IDs and amounts,
 including balances without a current definition. With `content.read`, follow
 an ID to check the [currency definition](#currency-lookup).

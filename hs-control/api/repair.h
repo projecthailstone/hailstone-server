@@ -4,6 +4,7 @@
 
 #include "hs-control/api/common.h"
 #include "hs-control/api/offline_character.h"
+#include "common/hs_audit.h"
 
 namespace hs::control::api {
 
@@ -11,5 +12,8 @@ void RegisterRepairCharacter(http::Router& router, Services& services, const EQE
 void RegisterRepairDelivery(http::Router& router, Services& services, const EQEmuConfig* config);
 void RegisterRepairItems(http::Router& router, Services& services, const EQEmuConfig* config);
 void RegisterRepairPetitions(http::Router& router, Services& services, const EQEmuConfig* config);
+http::Response RepairParcel(WorkerContext& ctx, const json& input, hs::audit::Entry entry);
+http::Response RepairMail(WorkerContext& ctx, const json& input, hs::audit::Entry entry,
+	const std::string& world_short_name);
 
 } // namespace hs::control::api

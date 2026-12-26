@@ -1442,3 +1442,41 @@ export interface SourceBuildStarted {
 	job: number;
 	state: string;
 }
+
+// --- player support repairs: parcel and mail delivery (POST repair/parcel, POST repair/mail) ---
+
+/** POST repair/parcel: send money by `platinum` alone, or an item by `item_id` and `quantity` (copper when the item is 99990). */
+export interface RepairParcelRequest {
+	character: number;
+	item_id?: number;
+	quantity?: number;
+	platinum?: number;
+	from: string;
+	note: string;
+	reason: string;
+}
+
+export interface RepairParcelAnswer {
+	message: string;
+	character: number;
+	item_id: number;
+	quantity: number;
+	slot_id: number;
+	parcel_id: number;
+}
+
+/** POST repair/mail */
+export interface RepairMailRequest {
+	character: number;
+	from: string;
+	subject: string;
+	body: string;
+	reason: string;
+}
+
+export interface RepairMailAnswer {
+	message: string;
+	character: number;
+	mail_id: number;
+	to: string;
+}
