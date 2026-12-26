@@ -1,5 +1,14 @@
 # The management system, step 4: hs-control, Quests and Content
 
+**Character move and restore.** `GET repair/character?character=<id>` (`players.read`) inspects a character's
+saved zone, coordinates, deletion state and stripped original name. Moving an active character to a zone's
+version-0 safe point (`POST repair/character/move`) or restoring a soft-deleted character
+(`POST repair/character/restore`) requires `players.manage`, a reason and that the character be offline (both
+world and the online lease are checked; a live session returns 409 and an unreadable state returns 503). Restore
+clears `deleted_at` and restores either the stripped original name or a supplied 4–15 letter name after checking
+`character_data` and `bot_data` for conflicts; bots renamed on deletion are left unchanged. Both writes lock the
+character row, commit with an audit entry recording before and after state, and audit refusals.
+
 Status: built through M9 (phase two step 4, branch `phase2/step4-content-db`): slices M1 (the hs-control skeleton),
 M2 (accounts, sessions, roles, tokens, the audit log, hsctl), M3 (the world link, `hs_audit` in the registry's audit
 sink), M4a (`content.published`), M4b (quest change sets, review, merged delivery), M4c (the quests git export and

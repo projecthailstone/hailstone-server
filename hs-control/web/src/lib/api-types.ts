@@ -66,6 +66,9 @@ export const ROUTES = [
 	'POST titles',
 	'POST repair/parcel',
 	'POST repair/mail',
+	'GET repair/character',
+	'POST repair/character/move',
+	'POST repair/character/restore',
 	'GET repair/petitions',
 	'POST repair/petitions/answer',
 	'POST repair/petitions/close',
@@ -1519,4 +1522,51 @@ export interface RepairPetitionCloseRequest {
 export interface RepairPetitionActionAnswer {
 	message: string;
 	mail_id?: number;
+}
+
+// --- player support repairs: character move and restore (GET repair/character, POST repair/character/move, POST repair/character/restore) ---
+
+export interface RepairCharacterInfo {
+	id: number;
+	name: string;
+	account_id: number;
+	level: number;
+	zone_id: number;
+	zone_short_name: string;
+	x: number;
+	y: number;
+	z: number;
+	deleted: boolean;
+	original_name: string;
+}
+
+export interface RepairCharacterMoveRequest {
+	character: number;
+	zone: string;
+	reason: string;
+}
+
+export interface RepairCharacterMoveAnswer {
+	message: string;
+	character: number;
+	zone_id: number;
+	zone: string;
+	zone_instance: number;
+	x: number;
+	y: number;
+	z: number;
+	heading: number;
+}
+
+export interface RepairCharacterRestoreRequest {
+	character: number;
+	name?: string;
+	reason: string;
+}
+
+export interface RepairCharacterRestoreAnswer {
+	message: string;
+	character: number;
+	name: string;
+	previous_name: string;
 }

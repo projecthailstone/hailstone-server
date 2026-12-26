@@ -19,5 +19,10 @@ http::Response RepairPetitionsList(WorkerContext& ctx, const json& input);
 http::Response RepairPetitionsAnswer(WorkerContext& ctx, const json& input, hs::audit::Entry entry,
 	const std::string& world_short_name = "");
 http::Response RepairPetitionsClose(WorkerContext& ctx, const json& input, hs::audit::Entry entry);
+http::Response RepairCharacterGet(WorkerContext& ctx, uint32_t character);
+http::Response RepairCharacterMove(WorkerContext& ctx, const json& input, hs::audit::Entry entry,
+	uint32_t holder_dead_s = 15, bool online_in_world = false);
+http::Response RepairCharacterRestore(WorkerContext& ctx, const json& input, hs::audit::Entry entry,
+	uint32_t holder_dead_s = 15, bool online_in_world = false);
 
 } // namespace hs::control::api
