@@ -1,5 +1,6 @@
 <script lang="ts">
 	import CurrencyHolders from '../components/CurrencyHolders.svelte';
+	import AaRankChain from '../components/AaRankChain.svelte';
 	import CurrencyReplacement from '../components/CurrencyReplacement.svelte';
 	import ClientImport from '../components/ClientImport.svelte';
 	import StringType from '../components/StringType.svelte';
@@ -737,6 +738,9 @@
 		</div>
 	{:else}
 		{#if table === 'spells_new'}<SpellSlots row={values} />{/if}
+		{#if table === 'aa_ability' && values.first_rank_id && mode === 'update'}
+			<AaRankChain firstRankId={values.first_rank_id} />
+		{/if}
 		<form class="form" onsubmit={(e) => { e.preventDefault(); void save(); }}>
 			{#each groups as g (g.title)}
 				<fieldset class="panel">
