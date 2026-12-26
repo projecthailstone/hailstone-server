@@ -60,6 +60,7 @@
 	import { layouts } from '../lib/layouts';
 	import { hasFlag, toggleFlag } from '../lib/layouts/widgets';
 	import SpellSlots from '../components/SpellSlots.svelte';
+	import ItemPreview from '../components/ItemPreview.svelte';
 	import type { ChangeSet, ChangeSetRow, ColumnDesc, ContentRow, Problem, RowRefs, RowValues, TableDesc } from '../lib/api-types';
 
 	let { table, query }: { table: string; query: Record<string, string> } = $props();
@@ -741,6 +742,7 @@
 		{#if table === 'aa_ability' && values.first_rank_id && mode === 'update'}
 			<AaRankChain firstRankId={values.first_rank_id} />
 		{/if}
+		{#if table === 'items'}<ItemPreview row={values} />{/if}
 		<form class="form" onsubmit={(e) => { e.preventDefault(); void save(); }}>
 			{#each groups as g (g.title)}
 				<fieldset class="panel">
