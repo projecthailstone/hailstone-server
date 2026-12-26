@@ -1559,30 +1559,6 @@ Select the zone version by its row ID
 Follow a point to its content row. Spawn points and the zone row itself
 support draft edits; doors, traps and zone lines are read-only.
 
-### Zone rows and versions
-
-**Edit zone row** opens the zone's `zone` row in the content editor. An edit
-applies when a zone next boots; restart a running zone to apply it sooner.
-World keeps its own copy until it restarts, or until a publish changes a
-zone's name or expansion. Validation refuses a changed zone number, short
-name or version, a second row for the same version, a version without
-version 0, and deletion of version 0 or of a version that has spawn points
-of its own. A row with a new zone number and short name is accepted with a
-warning, because clients need its files.
-
-**Copy zone to a new version** stages a copy of the row, and optionally of the
-spawn points stored for that version. Points with version −1 already apply to
-every version. Doors, traps and zone lines are not copied.
-
-### NPC paths
-
-**NPC waypoint path editor** creates, edits or deletes a `grid` and its
-`grid_entries`, or sets a spawn point's `pathgrid`. Waypoints are numbered in
-list order and can be pasted as `x y z [heading] [pause]` lines, up to 500.
-Each tool stages rows into a new draft, which is validated and published like
-any other. Paths apply when the zone next boots. A path that a spawn point
-still uses cannot be deleted.
-
 The map includes matching versions and version -1 for spawns, doors and
 exits. Traps require an exact match. The definitions include records that
 content flags may hide at runtime. Wildcard coordinates (±999999 on any
@@ -1642,6 +1618,30 @@ target zone's default-off live-action rule. Verify destination geometry and
 player state before dispatch. The owning zone requires collision geometry and
 a floor within 20 units of the requested Z, then snaps the destination to that
 floor; requests without nearby floor geometry are refused.
+
+### Zone rows and versions
+
+**Edit zone row** opens the zone's `zone` row in the content editor. An edit
+applies when a zone next boots; restart a running zone to apply it sooner.
+World keeps its own copy until it restarts, or until a publish changes a
+zone's name or expansion. Validation refuses a changed zone number, short
+name or version, a second row for the same version, a version without
+version 0, and deletion of version 0 or of a version that has spawn points
+of its own. A row with a new zone number and short name is accepted with a
+warning, because clients need its files.
+
+**Copy zone to a new version** stages a copy of the row, and optionally of the
+spawn points stored for that version. Points with version −1 already apply to
+every version. Doors, traps and zone lines are not copied.
+
+### NPC paths
+
+**NPC waypoint path editor** creates, edits or deletes a `grid` and its
+`grid_entries`, or sets a spawn point's `pathgrid`. Waypoints are numbered in
+list order and can be pasted as `x y z [heading] [pause]` lines, up to 500.
+Each tool stages rows into a new draft, which is validated and published like
+any other. Paths apply when the zone next boots. A path that a spawn point
+still uses cannot be deleted.
 
 ## Asset viewer
 
