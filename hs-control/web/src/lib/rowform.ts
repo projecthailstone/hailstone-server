@@ -13,6 +13,7 @@ import { lootProblems, lootTables } from './loot';
 // from the draft's row or the row now).
 import type { ColumnDesc, PutRow, RowValues, TableDesc, TableRef } from './api-types';
 import { checkValue } from './columns';
+import { layouts } from './layouts';
 
 export type Mode = 'insert' | 'update';
 
@@ -34,6 +35,7 @@ export interface Group {
 	title: string;
 	columns: ColumnDesc[];
 	readOnly?: boolean;
+	collapsed?: boolean;
 }
 
 /** The form's groups: the key, the name and search columns, references, the other columns, and what the server keeps. */
@@ -56,9 +58,19 @@ export function groupColumns(t: TableDesc): Group[] {
 		if (columns.length) groups.push(readOnly ? { title, columns, readOnly } : { title, columns });
 	};
 	add('Key', take(t.key));
-	add('Name and search', take([...(t.label ? [t.label] : []), ...(t.zone_column ? [t.zone_column] : []), ...t.search]));
-	add('References', take(t.refs.map((r) => r.column)));
-	add('Columns', take(t.columns.map((c) => c.name)));
+	const layout = layouts[t.name];
+	if (layout) {
+		for (const s of layout.sections) {
+			const before = groups.length;
+			add(s.title, take(s.columns));
+			if (s.collapsed && groups.length > before) groups[before].collapsed = true;
+		}
+		add('Other columns', take(t.columns.map((c) => c.name)));
+	} else {
+		add('Name and search', take([...(t.label ? [t.label] : []), ...(t.zone_column ? [t.zone_column] : []), ...t.search]));
+		add('References', take(t.refs.map((r) => r.column)));
+		add('Columns', take(t.columns.map((c) => c.name)));
+	}
 	add('Kept by the server', kept, true);
 	return groups;
 }
