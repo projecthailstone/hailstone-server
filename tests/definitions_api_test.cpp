@@ -205,6 +205,7 @@ int main() try
 	call("logs", "configuration/crash-webhook", {{"url","https://discord.com/api/webhooks/1/abcdefghijklmnop"}}, 403, "", "PUT");
 	call("writer", "configuration/crash-webhook", {{"url","invalid"}}, 400, "", "PUT");
 	call("logs", "configuration/crash-webhook", nullptr, 403, "", "DELETE");
+#ifndef _WIN32
 	if (!destination_root.empty()) {
 		if (::chmod(services.crash_alert_destination_file.c_str(), 0644) != 0)
 			throw std::runtime_error("make crash webhook destination unsafe for status check");
@@ -219,6 +220,7 @@ int main() try
 		    restored_settings.at("crashWebhookConfigured") != true)
 			throw std::runtime_error("configuration status did not refresh after destination repair");
 	}
+#endif
 	if (!destination_root.empty()) {
 		if (ClearDiscordCrashWebhookDestination(services.crash_alert_destination_file) !=
 		    DestinationWriteResult::Applied)
