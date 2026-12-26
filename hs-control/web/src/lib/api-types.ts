@@ -76,6 +76,10 @@ export const ROUTES = [
 	'GET repair/petitions',
 	'POST repair/petitions/answer',
 	'POST repair/petitions/close',
+	'GET repair/achievements',
+	'POST repair/achievements/grant',
+	'POST repair/achievements/reward',
+	'POST repair/achievements/selection',
 	'GET flags',
 	'POST flags',
 	'GET content/{table}',
@@ -1629,4 +1633,101 @@ export interface RepairItemAddAnswer {
 	slot: number;
 	item_id: number;
 	charges: number;
+}
+
+// --- player support repairs: achievements (GET repair/achievements, POST repair/achievements/grant, reward, selection) ---
+
+export interface RepairAchievementRewardRow {
+	achievement_id: number;
+	name: string;
+	reward_id: number;
+	status: number;
+	attempt_count: number;
+	last_attempt_at: number;
+	last_error: string;
+}
+
+export interface RepairAchievementSelectionRow {
+	achievement_id: number;
+	name: string;
+	reward_set_id: number;
+	selected_option_id: number;
+	status: number;
+	attempt_count: number;
+	last_error: string;
+}
+
+export interface RepairAchievementQueuedRow {
+	update_id: number;
+	achievement_id: number;
+	name: string;
+	operation: number;
+	component_type: number;
+	component_id: number;
+	requested_value: number;
+	status: number;
+	attempt_count: number;
+	last_error: string;
+}
+
+export interface RepairAchievementCompletedRow {
+	achievement_id: number;
+	name: string;
+	completed_at: number;
+}
+
+export interface RepairAchievementsList {
+	character: number;
+	rewards: RepairAchievementRewardRow[];
+	selections: RepairAchievementSelectionRow[];
+	queued: RepairAchievementQueuedRow[];
+	completed: RepairAchievementCompletedRow[];
+}
+
+export interface RepairAchievementGrantRequest {
+	character: number;
+	achievement_id: number;
+	reason: string;
+	component_type?: number;
+	component_id?: number;
+	amount?: number;
+}
+
+export interface RepairAchievementGrantAnswer {
+	message: string;
+	character: number;
+	achievement_id: number;
+	update_id: number;
+	operation: number;
+}
+
+export interface RepairAchievementRewardRequest {
+	character: number;
+	achievement_id: number;
+	reward_id: number;
+	outcome: 'resend' | 'delivered';
+	reason: string;
+}
+
+export interface RepairAchievementRewardAnswer {
+	message: string;
+	character: number;
+	achievement_id: number;
+	reward_id: number;
+	outcome: 'resend' | 'delivered';
+	reopened_selections: number[];
+}
+
+export interface RepairAchievementSelectionRequest {
+	character: number;
+	achievement_id: number;
+	reward_set_id: number;
+	reason: string;
+}
+
+export interface RepairAchievementSelectionAnswer {
+	message: string;
+	character: number;
+	achievement_id: number;
+	reward_set_id: number;
 }

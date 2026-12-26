@@ -9,6 +9,7 @@
 	import type { StoragePage } from '../lib/api-types';
 
 	import MercenaryDirectory from '../components/MercenaryDirectory.svelte';
+	import RepairAchievements from '../components/RepairAchievements.svelte';
 	import RepairCharacter from '../components/RepairCharacter.svelte';
 	import RepairDelivery from '../components/RepairDelivery.svelte';
 	import RepairItems from '../components/RepairItems.svelte';
@@ -153,6 +154,7 @@
 	{/if}
 	{#if page && can('players.manage')}
 		{#key page.id}
+			<RepairAchievements character={Number(page.id)} />
 			<RepairCharacter character={Number(page.id)} />
 			<RepairDelivery character={Number(page.id)} />
 			<RepairItems character={Number(page.id)} />

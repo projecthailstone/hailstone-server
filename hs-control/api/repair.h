@@ -8,6 +8,7 @@
 
 namespace hs::control::api {
 
+void RegisterRepairAchievements(http::Router& router, Services& services, const EQEmuConfig* config);
 void RegisterRepairCharacter(http::Router& router, Services& services, const EQEmuConfig* config);
 void RegisterRepairDelivery(http::Router& router, Services& services, const EQEmuConfig* config);
 void RegisterRepairItems(http::Router& router, Services& services, const EQEmuConfig* config);
@@ -30,6 +31,13 @@ http::Response RepairKeys(WorkerContext& ctx, const json& input, hs::audit::Entr
 http::Response RepairItemRemove(WorkerContext& ctx, const json& input, hs::audit::Entry entry,
 	uint32_t holder_dead_s, bool online_in_world);
 http::Response RepairItemAdd(WorkerContext& ctx, const json& input, hs::audit::Entry entry,
+	uint32_t holder_dead_s, bool online_in_world);
+http::Response RepairAchievementsRead(WorkerContext& ctx, uint32_t character);
+http::Response RepairAchievementsGrant(WorkerContext& ctx, const json& input, hs::audit::Entry entry,
+	uint32_t holder_dead_s, bool online_in_world);
+http::Response RepairAchievementsReward(WorkerContext& ctx, const json& input, hs::audit::Entry entry,
+	uint32_t holder_dead_s, bool online_in_world);
+http::Response RepairAchievementsSelection(WorkerContext& ctx, const json& input, hs::audit::Entry entry,
 	uint32_t holder_dead_s, bool online_in_world);
 
 } // namespace hs::control::api

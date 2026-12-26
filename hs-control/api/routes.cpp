@@ -55,6 +55,7 @@ void RegisterAll(http::Router& router, Services& services, const EQEmuConfig* co
 	RegisterResume(router, services);
 	RegisterOperations(router, services);
 	RegisterDefinitions(router, services, config);
+	RegisterRepairAchievements(router, services, config);
 	RegisterRepairCharacter(router, services, config);
 	RegisterRepairDelivery(router, services, config);
 	RegisterRepairItems(router, services, config);

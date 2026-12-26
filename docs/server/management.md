@@ -1932,7 +1932,28 @@ the current definition. Check the recorded version separately. A missing
 definition leaves the stored ID visible. The dashboard keeps full decimal
 counts and IDs, even above the JavaScript integer precision limit. It omits
 free-form delivery errors. An ambiguous delivery requires reconciliation
-before any retry. The dashboard cannot grant credit or replay a reward.
+before any retry.
+
+**Achievement repairs.** The achievements repair panel (`GET repair/achievements`,
+`players.manage`) acts only on offline characters. Every write needs a reason
+and is audited.
+
+- **Grant credit** (`POST repair/achievements/grant`) queues a completion, or
+  progress on one component, in the game's own pending-update queue. The zone
+  applies it at the next login under its normal rules, rewards included. An
+  achievement already completed, disabled or already queued is refused.
+- A reward that **failed** is retried by the game at the next login, so there is
+  nothing to do for it.
+- A reward that is **unconfirmed** was claimed but its delivery was never
+  recorded. The game never retries it. Check the character first, then either
+  send it again or mark it delivered (`POST repair/achievements/reward`).
+  Sending again pays twice if the first delivery did arrive.
+- A reward choice the game set aside as ambiguous can be reopened
+  (`POST repair/achievements/selection`) once no unconfirmed reward remains.
+
+Before this release, every item reward that landed on the cursor was recorded as
+unconfirmed even though it arrived. Treat older unconfirmed item rows as
+delivered unless the character shows otherwise.
 
 ### Mercenaries
 
