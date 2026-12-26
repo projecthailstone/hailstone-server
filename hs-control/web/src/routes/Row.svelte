@@ -876,5 +876,8 @@
 <style>
 	.section > summary.hidden { display: none; }
 	.flags { display: flex; flex-wrap: wrap; gap: .25rem .75rem; }
+	.flags label { display: inline-flex; align-items: center; gap: .25rem; }
+	.flags input { width: auto; }
+	.field strong { margin-right: .35rem; }
 	.db-text { max-height: 14rem; overflow: auto; }
 </style>

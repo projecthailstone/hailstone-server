@@ -3070,6 +3070,13 @@ Abandon and Revert.
 Special editors (the loot tree, the spawn map, the task builder) are later. Step 4's forms edit every column of
 those tables.
 
+The forms for `items`, `spells_new`, `aa_ability`, `aa_ranks`, `aa_rank_effects` and `aa_rank_prereqs` have named
+sections, plain labels, value lists and flag checkboxes. Columns a layout does not name are listed under
+**Other columns**, and a value outside a list stays as stored. The item form previews the item, the spell form
+summarizes the used effect slots, and an ability shows its rank chain with each rank's effects and prerequisites.
+The layouts live in `hs-control/web/src/lib/layouts`; names that come from server enumerations must be kept in step
+with them.
+
 ### Client policy
 
 The plan puts the client policy in the content DB in step 4, edited through the API with roles and audit in place
