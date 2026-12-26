@@ -1,5 +1,6 @@
 // Run only in the isolated disposable MariaDB fixture. No command-line or
 // environment overrides for the endpoint, credentials or schema.
+#include "common/achievement_content.h"
 #include "common/mysql_stmt.h"
 #include "hs-control/api/definitions.h"
 #include "hs-control/api/support.h"
@@ -1429,10 +1430,30 @@ void TestStorage(WorkerContext& ctx)
 	for (const char* name : {"achievements","achievement_categories","achievement_category_associations",
 	     "achievement_components","achievement_criteria","achievement_associations","achievement_cast_requirements"}) {
 		const auto* t = cc::FindTable(name);
-		Check(t && t->loaded && !t->editable && !t->read_only_why.empty() && t->section == "achievements",
-		      "achievement definition available for inspection only");
+		Check(t && t->loaded && t->editable && t->section == "achievements", "achievement definitions can be edited");
 	}
 	sql("INSERT INTO achievements(id,name,description) VALUES(21,'Wayfarer','Explore the world')");
+	// the checks a publish runs, which are the ones a zone runs when it loads
+	for (const auto& migration : DatabaseUpdate::CustomEntries()) {
+		if (migration.sql.find("CREATE TABLE IF NOT EXISTS `reward_sets`") != std::string::npos ||
+		    migration.sql.find("CREATE TABLE `reward_sets`") != std::string::npos)
+			Check(ctx.db.QueryDatabaseMulti(migration.sql).Success(), "apply reward migration");
+	}
+	const auto loads = [&](const char* reason) {
+		AchievementContent content;
+		const bool ok = content.LoadContent(ctx.db);
+		if (!reason) Check(ok && content.Definitions().size() == 1, ("achievement graph loads: " + content.Error()).c_str());
+		else Check(!ok && content.Error().find(reason) != std::string::npos && content.Definitions().empty(),
+		           (std::string("achievement graph refused: ") + reason + " / " + content.Error()).c_str());
+	};
+	loads("has no valid category association");
+	sql("INSERT INTO achievement_categories(id,name,description) VALUES(1,'Travel','Places')");
+	sql("INSERT INTO achievement_category_associations(category_id,achievement_id) VALUES(1,21)");
+	loads(nullptr);
+	sql("INSERT INTO achievement_criteria(id,achievement_id,component_type,component_id,required_count) VALUES(1,21,0,7,1)");
+	loads("references missing component");
+	sql("DELETE FROM achievement_criteria WHERE id=1");
+	loads(nullptr);
 	auto definitions = content::Search(ctx.db, {.table="achievements", .q="Wayfarer"});
 	Check(definitions.ok() && definitions.body.at("items").at(0).at("label") == "Wayfarer", "achievement definition lookup");
 	sql("INSERT INTO character_achievements VALUES(1,21,4,123),(8,22,5,124)");

@@ -1917,8 +1917,14 @@ an ID to check the [currency definition](#currency-lookup).
 
 **Content → Achievements** shows the seven definition tables for categories,
 achievements, category membership, components, associations, event criteria
-and casting requirements. These tables are read-only. Changing a version
-can reset progress, and a reward may already have been delivered.
+and casting requirements. Edit them in a change set. Before publishing, HS
+Control runs the zone's own achievement loader over the whole graph, so a set
+that a zone would refuse is not published, with the loader's first problem as
+the reason. This also applies when `Achievements:EnableAchievements` is off,
+and a fault already in the tables blocks achievement changes until it is fixed.
+An achievement that characters hold progress or rewards for cannot be deleted;
+disable it instead. Changing a version can reset progress when
+`reset_on_version_change` is set, and a reward may already have been delivered.
 
 In **Player storage**, inspect completed achievements, component progress,
 automatic rewards, reward selections and pending updates. Names come from

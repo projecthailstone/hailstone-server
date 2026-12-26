@@ -1,4 +1,4 @@
-#include "zone/reward_selection_catalog.h"
+#include "common/reward_selection_catalog.h"
 
 #include "common/database.h"
 #include "common/eqemu_logsys.h"

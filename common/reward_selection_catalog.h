@@ -1,6 +1,6 @@
 #pragma once
 
-#include "zone/reward_selection.h"
+#include "common/reward_selection.h"
 
 #include <cstdint>
 #include <unordered_map>
@@ -8,6 +8,13 @@
 #include <vector>
 
 class Database;
+
+using RewardSelectionSource = EQ::RewardSelection::Source;
+using RewardSelectionRewardType = EQ::RewardSelection::RewardType;
+using RewardSelectionExperienceMode = EQ::RewardSelection::ExperienceMode;
+using RewardSelectionReward = EQ::RewardSelection::Reward;
+using RewardSelectionOption = EQ::RewardSelection::Option;
+using RewardSelectionSet = EQ::RewardSelection::Set;
 
 struct RewardSelectionCatalog {
 	std::unordered_map<uint64_t, RewardSelectionSet> selectable;

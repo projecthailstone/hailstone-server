@@ -31,7 +31,7 @@
 #include "zone/dynamic_zone.h"
 #include "zone/entity.h"
 #include "zone/task_reload.h"
-#include "zone/reward_selection_catalog.h"
+#include "common/reward_selection_catalog.h"
 #include "zone/string_ids.h"
 #include "zone/worldserver.h"
 

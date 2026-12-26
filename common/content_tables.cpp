@@ -978,28 +978,23 @@ std::deque<TableInfo> Build()
 	currency.read_only_why = "Currency IDs are tied to player balances. Definitions are available for inspection only.";
 	t.push_back(std::move(currency));
 
-	// A version change can reset player progress. Expose the relationships
-	// for review until publication validates the complete achievement graph.
-	auto achievement = [&](TableInfo table) {
-		table.editable = false;
-		table.read_only_why = "Achievement changes can reset progress or affect rewards. Inspection only.";
-		t.push_back(std::move(table));
-	};
-	achievement(Reloads("achievement_categories", "achievements", "name", {"id", "name", "parent_id"},
+	// Publication runs the zone's achievement loader over the whole graph (hs-control/changesets.cpp
+	// CheckAchievementChanges). Changing a definition's version can reset progress (reset_on_version_change).
+	t.push_back(Reloads("achievement_categories", "achievements", "name", {"id", "name", "parent_id"},
 		10, ServerReload::Achievements, {Ref("parent_id", "achievement_categories")}));
-	achievement(Reloads("achievements", "achievements", "name", {"id", "name", "description"},
+	t.push_back(Reloads("achievements", "achievements", "name", {"id", "name", "description"},
 		10, ServerReload::Achievements));
-	achievement(Reloads("achievement_category_associations", "achievements", "display_text",
+	t.push_back(Reloads("achievement_category_associations", "achievements", "display_text",
 		{"category_id", "achievement_id", "display_text"}, 20, ServerReload::Achievements, {
 			Ref("category_id", "achievement_categories", "id", false), Ref("achievement_id", "achievements", "id", false),
 		}));
-	achievement(Reloads("achievement_associations", "achievements", "", {"component_id"},
+	t.push_back(Reloads("achievement_associations", "achievements", "", {"component_id"},
 		10, ServerReload::Achievements));
-	achievement(Reloads("achievement_components", "achievements", "name", {"achievement_id", "component_id", "name"},
+	t.push_back(Reloads("achievement_components", "achievements", "name", {"achievement_id", "component_id", "name"},
 		20, ServerReload::Achievements, {Ref("achievement_id", "achievements", "id", false)}));
-	achievement(Reloads("achievement_criteria", "achievements", "", {"id", "achievement_id", "component_id", "target_id"},
+	t.push_back(Reloads("achievement_criteria", "achievements", "", {"id", "achievement_id", "component_id", "target_id"},
 		30, ServerReload::Achievements, {Ref("achievement_id", "achievements", "id", false)}));
-	achievement(Reloads("achievement_cast_requirements", "achievements", "", {"restriction_id", "achievement_id"},
+	t.push_back(Reloads("achievement_cast_requirements", "achievements", "", {"restriction_id", "achievement_id"},
 		20, ServerReload::Achievements, {Ref("achievement_id", "achievements", "id", false)}));
 
 	// AAs (content-registry.md R5): domains 18-21, the registry's AA file built by world's adopt; CheckAa judges them
