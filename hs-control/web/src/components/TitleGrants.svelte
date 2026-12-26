@@ -91,7 +91,7 @@
 {#if set > 0}
 	<section class="panel">
 		<h3>Grants for title set #{set}</h3>
-		<p>Grants affect every title in this set. Other requirements still apply. Reload titles to refresh online quest checks. Revoking a grant leaves worn title text unchanged.</p>
+		<p>Grants affect every title in this set. Other requirements still apply. Log the character out before granting or revoking. Reload titles to refresh online quest checks. Revoking a grant leaves worn title text unchanged.</p>
 		<form class="row" onsubmit={(e) => { e.preventDefault(); void load(search, 0); }}>
 			<label>Filter grants <input bind:value={search} /></label>
 			<button disabled={locked || busy || utf8Bytes(search) > 100}>Search grants</button>

@@ -64,6 +64,7 @@ public:
 		TEST_ADD(ZoneMoveTest::TargetCommittingDecidesTest);
 		TEST_ADD(ZoneMoveTest::TargetForwardOrderTest);
 		TEST_ADD(ZoneMoveTest::TargetForwardTimeoutTest);
+		TEST_ADD(ZoneMoveTest::TargetRetentionTest);
 		TEST_ADD(ZoneMoveTest::ParkedRefsTest);
 		TEST_ADD(ZoneMoveTest::AimTest);
 		TEST_ADD(ZoneMoveTest::CooldownTest);
@@ -135,6 +136,7 @@ private:
 		std::vector<std::pair<std::string, bool>>      applied; // blob, final
 		std::vector<std::pair<uint16_t, std::string>>  forwards;
 		uint64_t                                       commit_epoch = 0;
+		uint32_t                                       retention_remaining_ms = 0;
 		void Send(const json &c) override
 		{
 			sent.push_back(c);
@@ -150,6 +152,11 @@ private:
 		{
 			commit_epoch = e;
 			calls.push_back("commit");
+		}
+		void ApplyRetention(uint32_t ms) override
+		{
+			retention_remaining_ms = ms;
+			calls.push_back("apply_retention " + std::to_string(ms));
 		}
 		void Run() override { calls.push_back("run"); }
 		void Forward(uint16_t op, std::string m) override
@@ -1022,6 +1029,68 @@ private:
 		m.Tick(run + zm::kForwardWaitMs);
 		TEST_ASSERT(io.Has("end_forward"));
 		TEST_ASSERT(m.Stage() == zm::TargetStage::Done);
+	}
+
+	void TargetRetentionTest()
+	{
+		namespace zm = hs::zone_move;
+		// carried retention is applied on the target after commit succeeds and before the zone resumes
+		{
+			TargetLog     io;
+			zm::TargetMove m(9, Prep(zm::Mode::Bytes), io);
+			uint64_t t = 0;
+			ToPrepared(m, t);
+			m.OnMessage("move.state", {{"phase", "final"}, {"deadline_left_ms", 700}, {"retention_remaining_ms", 14500}},
+			            t += 1);
+			m.OnState("FINAL", t);
+			m.OnApplied(true, "", 1, true, "", 10, t += 10);
+			TEST_ASSERT_EQUALS(io.retention_remaining_ms, 0u); // not before commit
+			m.OnCommitted(true, "", 42, t += 5);
+			TEST_ASSERT_EQUALS(io.retention_remaining_ms, 14500u);
+			const auto ret = std::find(io.calls.begin(), io.calls.end(), "apply_retention 14500");
+			const auto run = std::find(io.calls.begin(), io.calls.end(), "run");
+			TEST_ASSERT(ret != io.calls.end() && run != io.calls.end() && ret < run);
+		}
+		// mixed versions: a peer that omits retention_remaining_ms behaves as today
+		{
+			TargetLog     io;
+			zm::TargetMove m(9, Prep(zm::Mode::Bytes), io);
+			uint64_t t = 0;
+			ToPrepared(m, t);
+			m.OnMessage("move.state", {{"phase", "final"}, {"deadline_left_ms", 700}}, t += 1);
+			m.OnState("FINAL", t);
+			m.OnApplied(true, "", 1, true, "", 10, t += 10);
+			m.OnCommitted(true, "", 42, t += 5);
+			TEST_ASSERT_EQUALS(io.retention_remaining_ms, 0u);
+			TEST_ASSERT(!io.Has("apply_retention 0"));
+		}
+		// rollback at commit: retention is not applied on the target
+		{
+			TargetLog     io;
+			zm::TargetMove m(9, Prep(zm::Mode::Bytes), io);
+			uint64_t t = 0;
+			ToPrepared(m, t);
+			m.OnMessage("move.state", {{"phase", "final"}, {"deadline_left_ms", 700}, {"retention_remaining_ms", 18000}},
+			            t += 1);
+			m.OnState("FINAL", t);
+			m.OnApplied(true, "", 1, true, "", 10, t += 10);
+			m.OnCommitted(false, "the epoch moved", 0, t += 5);
+			TEST_ASSERT(m.Stage() == zm::TargetStage::Aborted);
+			TEST_ASSERT_EQUALS(io.retention_remaining_ms, 0u);
+		}
+		// abort before commit: retention is not applied on the target
+		{
+			TargetLog     io;
+			zm::TargetMove m(9, Prep(zm::Mode::Bytes), io);
+			uint64_t t = 0;
+			ToPrepared(m, t);
+			m.OnMessage("move.state", {{"phase", "final"}, {"deadline_left_ms", 700}, {"retention_remaining_ms", 18000}},
+			            t += 1);
+			m.OnState("FINAL", t);
+			m.OnApplied(false, "refused", 0, true, "", 10, t += 10);
+			TEST_ASSERT(m.Stage() == zm::TargetStage::Aborted);
+			TEST_ASSERT_EQUALS(io.retention_remaining_ms, 0u);
+		}
 	}
 
 	// --- parked references and forwarded messages ---

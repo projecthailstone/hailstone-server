@@ -26,6 +26,7 @@
 #include "cppunit/cpptest.h"
 #include "common/content_changes.h"
 #include "common/content_feed.h"
+#include "common/hs_content_invalidate.h"
 #include "common/dbcore.h"
 #include "common/server_reload_types.h"
 
@@ -42,6 +43,7 @@ public:
 		TEST_ADD(ContentChangesTest::CanonicalFormTest);
 		TEST_ADD(ContentChangesTest::CanonicalRoundTripTest);
 		TEST_ADD(ContentChangesTest::HashTest);
+		TEST_ADD(ContentChangesTest::ReloadTablesArePublishableTest);
 		TEST_ADD(ContentChangesTest::ScriptsHashedOverPathAndBodyTest);
 		TEST_ADD(ContentChangesTest::KeyAndRowFromRequestTest);
 		TEST_ADD(ContentChangesTest::SqlFromDescriptorTest);
@@ -86,6 +88,7 @@ public:
 		TEST_ADD(ContentChangesTest::GlobalLootRowsTest);
 		TEST_ADD(ContentChangesTest::StartingItemsRowsTest);
 		TEST_ADD(ContentChangesTest::GridRowsTest);
+		TEST_ADD(ContentChangesTest::ZoneRowsTest);
 	}
 
 private:
@@ -139,6 +142,16 @@ private:
 		TEST_ASSERT(!ParseCanonical("{\"a\":\"x\"", back));
 		TEST_ASSERT(!ParseCanonical("[\"a\"]", back));
 		TEST_ASSERT(!ParseCanonical("{\"a\":\"\\u0100\"}", back));
+	}
+
+	// a publish refuses a reload type it does not know, so an editable table with one cannot be published
+	void ReloadTablesArePublishableTest()
+	{
+		for (const auto* table : hs::content::changes::Tables()) {
+			if (table->editable && table->live == hs::content::changes::Live::Reload) {
+				TEST_ASSERT_MSG(hs::content::invalidate::ReloadAllowed(table->reload_type), table->name.c_str());
+			}
+		}
 	}
 
 	void HashTest()
@@ -1276,6 +1289,48 @@ private:
 		const CountRows broken = [](const std::string&, const std::string&, const std::string&, char) -> std::optional<uint64_t> { return std::nullopt; };
 		r = CheckReferences(rows, broken);
 		TEST_ASSERT(!r.ok && !r.errors.empty());
+	}
+
+	// Zone rows are editable, apply at boot, and versions share their zone number.
+	void ZoneRowsTest()
+	{
+		using namespace hs::content::changes;
+		std::string error;
+		TEST_ASSERT(InstallColumns("zone", {
+			Col("id", "int(10) unsigned"), Col("zoneidnumber", "int(11)"), Col("short_name", "varchar(32)"),
+			Col("version", "tinyint(3) unsigned"), Col("min_level", "tinyint(3) unsigned"),
+			Col("max_level", "tinyint(3) unsigned"),
+		}, {"id"}, error));
+		const auto* zone = FindTable("zone");
+		TEST_ASSERT(zone && zone->editable && zone->live == Live::ZoneBoot && zone->zone_column == "short_name");
+		RowValues row{{"id", "1"}, {"zoneidnumber", "10"}, {"short_name", "alpha"}, {"version", "0"},
+			{"min_level", "0"}, {"max_level", "255"}};
+		TEST_ASSERT(CheckRow(*zone, row).empty());
+		for (const auto& [column, value] : std::vector<std::pair<std::string, std::string>>{
+			{"zoneidnumber", "0"}, {"version", "256"}, {"short_name", ""}, {"short_name", "a b"},
+			{"max_level", "-1"},
+		}) {
+			auto bad = row;
+			bad[column] = value;
+			TEST_ASSERT(!CheckRow(*zone, bad).empty());
+		}
+		row["min_level"] = "50";
+		row["max_level"] = "10";
+		TEST_ASSERT(!CheckRow(*zone, row).empty());
+
+		TEST_ASSERT(InstallColumns("grid", {
+			Col("id", "int(10)"), Col("zoneid", "int(10)"), Col("type", "int(10)"), Col("type2", "int(10)"),
+		}, {"zoneid", "id"}, error));
+		const std::vector<RowChange> rows{Change("zone", "{\"id\":\"2\"}", Op::Delete,
+			std::string("{\"id\":\"2\",\"short_name\":\"alpha\",\"zoneidnumber\":\"10\"}"), std::nullopt)};
+		uint64_t zones_left = 1;
+		const CountRows count = [&](const std::string& table, const std::string&, const std::string&,
+		                            char) -> std::optional<uint64_t> {
+			return table == "zone" ? zones_left : 3;
+		};
+		TEST_ASSERT(CheckReferences(rows, count).errors.empty());
+		zones_left = 0;
+		TEST_ASSERT(!CheckReferences(rows, count).errors.empty());
 	}
 
 	void OrphansTest()

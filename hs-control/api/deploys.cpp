@@ -22,7 +22,8 @@
 //   GET  source/status            deploy.read  configured source checkout branch, commit and dirty state (read only)
 //   GET  source/branches          deploy.read  already-present local branches (read only; never fetches)
 //   POST source/branch            deploy.run   {branch}: switch a clean configured checkout to an existing local ref
-//   POST source/build             deploy.run   {sha}: build the verified clean HEAD commit via utils/release/hs-release
+//   POST source/build             deploy.run   {sha, jobs?, clean?}: build the verified clean HEAD commit via
+//                                              utils/release/hs-release (jobs: integer 1..64, clean: boolean)
 //   GET  releases/{sha}           deploy.read  one release.json and its hs_releases row
 //   POST releases/{sha}/verify    deploy.run   release.fetch on every node: files and signature checked there
 //   POST deploys                  deploy.run   {sha, from?, zones_only, one_way, cold_ok, drop_caps, canary?, dry_run,
@@ -309,14 +310,23 @@ void RegisterReleases(http::Router& router, Services& s)
 			reply(Response::Error(400, "invalid", "sha must be a 40-character lowercase hex commit SHA"));
 			return;
 		}
+		SourceBuildOptions options;
+		std::string option_error;
+		if (!ParseSourceBuildOptions(*body, options, option_error)) {
+			reply(Response::Error(400, "invalid", option_error));
+			return;
+		}
 		std::string error;
-		const auto id = s.source_builder->Start(req.caller->admin_id, req.caller->name, *sha, error);
+		const auto id = s.source_builder->Start(req.caller->admin_id, req.caller->name, *sha, options, error);
 		if (!id) {
 			reply(Response::Error(409, "busy", error.empty() ? "source build could not be started" : error));
 			return;
 		}
 		auto audit = AuditOf(req, "source.build", "job", std::to_string(id));
-		audit.after = Dump(json{{"sha", *sha}});
+		json after{{"sha", *sha}};
+		if (options.jobs) after["jobs"] = *options.jobs;
+		if (options.clean) after["clean"] = true;
+		audit.after = Dump(after);
 		audit.message = "sha " + *sha;
 		Audit(s, std::move(audit));
 		reply(Ok(json{{"job", id}, {"state", "queued"}}, 202));

@@ -35,6 +35,12 @@ set(hs_control_sources
 	api/item_icons.cpp
 	api/zone_map.cpp
 	api/titles.cpp
+	api/offline_character.cpp
+	api/repair_achievements.cpp
+	api/repair_character.cpp
+	api/repair_delivery.cpp
+	api/repair_items.cpp
+	api/repair_petitions.cpp
 	api/restarts.cpp
 	restart_calendar.cpp
 	restarts.cpp

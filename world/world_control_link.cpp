@@ -1281,6 +1281,29 @@ void HandleRequest(
 	else if (op == "players.list") {
 		Players(body, reply);
 	}
+	else if (op == "players.online") {
+		// Is this character in a zone or between zones. A handover or a standby world does not know yet.
+		if (body.size() != 2 || !body.contains("id") || !body.at("id").is_number_unsigned() || // op and id
+		    !WorldLeader::Leading() || WorldCluster::HandoverBegan() || WorldCluster::HandingOver()) {
+			reply(proto::Status::Refused, {{"message", "World cannot say who is online."}});
+			return;
+		}
+		const auto ids = ClientList::Instance()->InZoneCharacterIds();
+		reply(proto::Status::Ok, {{"online", std::find(ids.begin(), ids.end(), body.at("id").get<uint64>()) != ids.end()}});
+	}
+	else if (op == "petitions.refresh") {
+		if (body.size() != 1 || !WorldLeader::Leading() || WorldCluster::HandoverBegan() || WorldCluster::HandingOver()) {
+			reply(proto::Status::Refused, {{"message", "World cannot refresh petitions right now."}});
+			return;
+		}
+		ServerPacket pack(ServerOP_Petition, sizeof(ServerPetitionUpdate_Struct));
+		memset(pack.pBuffer, 0, pack.size);
+		auto* update = reinterpret_cast<ServerPetitionUpdate_Struct*>(pack.pBuffer);
+		update->petid = 0;
+		update->status = 1;
+		ZSList::Instance()->SendPacket(&pack);
+		reply(proto::Status::Ok, {{"refreshed", true}});
+	}
 	else if (op == "players.action") {
 		PlayerAction(body, reply);
 	}

@@ -117,6 +117,7 @@ struct CommitResult {
 	uint64      epoch = 0;
 };
 CommitResult Commit(uint64 expected_epoch);
+void         ApplyRetention(uint32 remaining_ms);
 // A crash takeover (S5-20, zone/zone_takeover.cpp) loaded this shadow (LoadForTakeover, references to the players who
 // are not here parked) and took the epoch: from now it is the owner as after a commit, with no forward from a source
 // (there is none). The players the copy carries are awaited for ResumeWaitSeconds; the zone is claimed with world.

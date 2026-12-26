@@ -2,10 +2,12 @@
 # hs-release: make a release, releases/<sha40>/ (docs/server/hot-patch-ops.md 3.1-3.5, slice D5-1). Run it in the
 # build container (the test server's hailstorm-server today):
 #
-#   hs-release [--key <file|->] [--keep-build] <ref>
+#   hs-release [--key <file|->] [--keep-build] [--jobs <n>] [--clean-cache] <ref>
 #       a release of a commit: git archive of <ref>, each submodule at the revision the commit records, vcpkg
 #       packages per manifest hash, a build with HAILSTORM_BUILD_ID=<sha40>, debug info split off, release.json,
-#       SHA256SUMS, signed. Refused when the release (or a .partial of it) is there already.
+#       SHA256SUMS, signed. Refused when the release (or a .partial of it) is there already. --jobs <n> (1..64)
+#       overrides BUILD_JOBS; --clean-cache clears only this build's cache under HS_BUILD_CACHE and disables
+#       ccache reuse for it; it never removes an existing release, mirrors, downloads or the source checkout.
 #   hs-release --from-worktree <worktree> [--key <file|->]
 #       packages a worktree's current build (no new build) as the release of its HEAD. Refused when the worktree has
 #       local changes or its build is not of HEAD (build id): a release is a commit. The fast path for test servers.
@@ -20,7 +22,8 @@
 # complete but unsigned in releases/<name>.partial, and the command to finish it is printed.
 #
 # Environment: HS_SRC (/src: the repository), HS_SERVER (/server), HS_RELEASES ($HS_SERVER/releases),
-# HS_BUILD_CACHE ($HS_SERVER/build-cache), BUILD_JOBS (8), HS_RELEASE_PUB (the public key a signed release is checked
+# HS_BUILD_CACHE ($HS_SERVER/build-cache), BUILD_JOBS (8; --jobs overrides), HS_RELEASE_CLEAN_CACHE=1 (same as
+# --clean-cache), HS_RELEASE_PUB (the public key a signed release is checked
 # against; default the supervisors' key, hailstorm.json deploy.release_key (relative to $HS_SERVER), else
 # $HS_SERVER/release.pub when there is one; "none" skips the check), HS_VCPKG_EXE (the vcpkg tool; default
 # $HS_SRC/submodules/vcpkg/vcpkg). Test hooks (utils/release/test-hs-release.sh): HS_RELEASE_BUILD=<command> runs
@@ -37,7 +40,12 @@ BUILD_JOBS=${BUILD_JOBS:-8}
 
 die() { echo "hs-release: $*" >&2; exit 1; }
 log() { echo "hs-release: $*" >&2; }
-usage() { sed -n '2,30p' "$0" >&2; exit 2; }
+
+case "$BUILD_JOBS" in *[!0-9]*|"") die "BUILD_JOBS must be a positive integer" ;; esac
+[ ${#BUILD_JOBS} -le 9 ] || die "BUILD_JOBS must be a positive integer"
+BUILD_JOBS=$((10#$BUILD_JOBS))
+[ "$BUILD_JOBS" -ge 1 ] || die "BUILD_JOBS must be a positive integer"
+usage() { sed -n '2,31p' "$0" >&2; exit 2; }
 
 # The binaries a release holds (3.1). The first group must be there; the rest are packaged when built. Every one must
 # carry its build's marker string "HS_BUILD_ID=<id>" (common/hs_build_id.cpp): a required binary without it stops the
@@ -52,11 +60,21 @@ BUILD_TARGETS=(world zone loginserver ucs hs-control hsctl hs-release-tool share
 # builtin-baseline with `git show <baseline>:versions/baseline.json` in its root's git directory.
 GIT_CHECKOUT_SUBMODULES=(submodules/vcpkg)
 
-mode=ref key="" keep_build=0 ref="" worktree="" finish="" unsigned=0
+mode=ref key="" keep_build=0 ref="" worktree="" finish="" unsigned=0 clean_cache=0
+[ "${HS_RELEASE_CLEAN_CACHE:-0}" = 1 ] && clean_cache=1
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--key) [ $# -ge 2 ] || usage; key=$2; shift 2 ;;
 		--keep-build) keep_build=1; shift ;;
+		--clean-cache) clean_cache=1; shift ;;
+		--jobs)
+			[ $# -ge 2 ] || usage
+			jobs_arg=$2
+			case "$jobs_arg" in *[!0-9]*|"") die "--jobs must be an integer between 1 and 64" ;; esac
+			[ ${#jobs_arg} -le 9 ] || die "--jobs must be an integer between 1 and 64"
+			jobs_arg=$((10#$jobs_arg))
+			[ "$jobs_arg" -ge 1 ] && [ "$jobs_arg" -le 64 ] || die "--jobs must be an integer between 1 and 64"
+			BUILD_JOBS=$jobs_arg; shift 2 ;;
 		--from-worktree) [ $# -ge 2 ] || usage; mode=worktree; worktree=$2; shift 2 ;;
 		--dev) [ $# -ge 2 ] || usage; mode=dev; worktree=$2; shift 2 ;;
 		--finish) [ $# -ge 2 ] || usage; mode=finish; finish=$2; shift 2 ;;
@@ -373,6 +391,9 @@ src=$work/src
 build=$src/build
 out=$HS_RELEASES/$name.partial
 blog=$work/build.log
+if [ "$clean_cache" = 1 ]; then
+	log "clean cache: removing $work, this manifest's vcpkg cache, and not reusing ccache"
+fi
 rm -rf "$work"
 mkdir -p "$src" "$out"
 trap 'log "failed: see $blog; $out left for a look, remove it before trying again"' ERR
@@ -423,6 +444,15 @@ submodules_json git -C "$HS_SRC" > "$subs"
 vcpkg_rev=$(jq -r '."submodules/vcpkg" // ""' "$subs")
 manifest_hash=$( (cat "$src/vcpkg.json"; echo "$vcpkg_rev") | sha256sum | cut -c1-16)
 installed=$HS_BUILD_CACHE/vcpkg/$manifest_hash
+if [ "$clean_cache" = 1 ]; then
+	# Only the folder this script itself computed for this manifest under HS_BUILD_CACHE/vcpkg: never a
+	# caller-named path, the source checkout, mirrors, downloads or an existing release.
+	case "$installed" in
+		"$HS_BUILD_CACHE"/vcpkg/?*) ;;
+		*) die "refusing to clean vcpkg cache outside $HS_BUILD_CACHE/vcpkg: $installed" ;;
+	esac
+	rm -rf "$installed" "$installed.partial" || die "cannot remove vcpkg cache $installed"
+fi
 if [ "${HS_RELEASE_SKIP_VCPKG:-0}" = 1 ]; then
 	log "vcpkg: skipped (test hook)"
 elif [ -d "$installed" ]; then
@@ -450,6 +480,10 @@ if [ -n "${HS_RELEASE_BUILD:-}" ]; then
 else
 	# CCACHE_BASEDIR: every release's sources and vcpkg folder sit at the same relative places, so ccache hits
 	export CCACHE_BASEDIR=$HS_BUILD_CACHE
+	if [ "$clean_cache" = 1 ]; then
+		# --clean-cache: no compiler-cache reuse for this build (the launcher stays, as a pass-through).
+		export CCACHE_DISABLE=1
+	fi
 	cmake -S "$src" -B "$build" -G Ninja \
 		-DCMAKE_BUILD_TYPE=RelWithDebInfo \
 		-DCMAKE_TOOLCHAIN_FILE="$src/submodules/vcpkg/scripts/buildsystems/vcpkg.cmake" \

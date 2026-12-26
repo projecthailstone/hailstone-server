@@ -19,6 +19,7 @@
 #include "hs-control/changesets.h"
 #include "hs-control/quests/test_runner.h"
 
+#include "common/achievement_content.h"
 #include "common/content_aa.h"
 #include "common/content_apply.h"
 #include "common/content_audit.h"
@@ -407,6 +408,41 @@ std::string CheckTaskChanges(Database& content, Database& player, const TaskEdit
 		auto used = player.QueryDatabase(sql, false);
 		if (!used.Success() || !used.RowCount() || !used.begin()[0] || std::string_view(used.begin()[0]) != "0")
 			return "Cannot verify that these task IDs are free of saved progress, rewards, timers and mission links.";
+	}
+	return {};
+}
+
+// Achievements load as one graph: a zone refuses all of it for one bad row, and a starting zone then has none.
+// Run the zone's own loader (common/achievement_content.h) over the projected rows, inside the content
+// transaction, whatever Achievements:EnableAchievements says. Saved progress is keyed by achievement ID, so an
+// ID that characters hold cannot be deleted; disabling the achievement keeps it.
+std::string CheckAchievementChanges(Database& content, Database& player, const std::vector<RowChange>& rows)
+{
+	bool touched = false;
+	for (const auto& change : rows) {
+		if (!change.table.starts_with("achievement")) continue;
+		touched = true;
+		if (change.table != "achievements" || change.op != Op::Delete) continue;
+		cc::RowValues key;
+		if (!cc::ParseCanonical(change.key, key) || !key["id"] || !Strings::IsNumber(*key["id"]))
+			return "Invalid achievement key.";
+		std::string sql = "SELECT 0";
+		for (const auto* table : {"character_achievements", "character_achievement_progress",
+		                         "character_achievement_rewards", "character_achievement_reward_selections",
+		                         "character_achievement_pending_updates"}) {
+			sql += fmt::format(" OR EXISTS(SELECT 1 FROM {} WHERE achievement_id={})", table, *key["id"]);
+		}
+		auto used = player.QueryDatabase(sql, false);
+		if (!used.Success() || !used.RowCount() || !used.begin()[0])
+			return "Cannot verify that this achievement is free of saved progress and rewards.";
+		if (std::string_view(used.begin()[0]) != "0")
+			return "Characters hold progress or rewards for this achievement. Disable it instead of deleting it.";
+	}
+	if (!touched) return {};
+	AchievementContent achievements;
+	if (!achievements.LoadContent(content)) {
+		return "A zone could not load these achievements: " +
+		       (achievements.Error().empty() ? "the achievement tables cannot be read." : achievements.Error());
 	}
 	return {};
 }
@@ -1593,6 +1629,11 @@ Answer Publish(Database& db, uint64_t id, const Actor& a, const PublishOptions& 
 		return refuse(422, "invalid", issue);
 	}
 
+	if (auto issue = CheckAchievementChanges(db, player ? *player : db, rows); !issue.empty()) {
+		rollback();
+		return refuse(422, "invalid", issue);
+	}
+
 	// Learned recipe IDs and made counts belong to Player. Do not let
 	// deletion or reuse attach them to a different recipe.
 	std::set<uint32_t> recipe_keys;
@@ -1674,7 +1715,8 @@ Answer Publish(Database& db, uint64_t id, const Actor& a, const PublishOptions& 
 		};
 		const auto refs        = cc::CheckReferences(rows, count, count_composite);
 		const auto grid_spawns = cc::CheckGridSpawns(db, rows);
-		for (const auto* result : {&refs, &grid_spawns}) {
+		const auto zone_rows   = cc::CheckZoneRows(db, rows);
+		for (const auto* result : {&refs, &grid_spawns, &zone_rows}) {
 			for (const auto& w : result->warnings) {
 				validation["warnings"].push_back(json{{"path", ""}, {"line", 0}, {"kind", "reference"}, {"message", w}, {"error", false}});
 			}
@@ -1682,7 +1724,7 @@ Answer Publish(Database& db, uint64_t id, const Actor& a, const PublishOptions& 
 				validation["problems"].push_back(json{{"path", ""}, {"line", 0}, {"kind", "reference"}, {"message", e}, {"error", true}});
 			}
 		}
-		if (!refs.errors.empty() || !grid_spawns.errors.empty()) {
+		if (!refs.errors.empty() || !grid_spawns.errors.empty() || !zone_rows.errors.empty()) {
 			rollback();
 			return refuse(422, "validation_failed", "references do not hold");
 		}

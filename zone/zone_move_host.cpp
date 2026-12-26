@@ -307,6 +307,10 @@ struct MoveHost::Target : zm::TargetIo {
 			});
 		}, "the commit");
 	}
+	void ApplyRetention(uint32_t remaining_ms) override
+	{
+		Run([remaining_ms] { zmz::ApplyRetention(remaining_ms); }, "the control retention");
+	}
 	void Run() override
 	{
 		Command(host->m_driver, spec, zt::Command::MakeResume());

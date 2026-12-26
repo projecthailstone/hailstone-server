@@ -64,6 +64,22 @@ export const ROUTES = [
 	'GET evolution-options',
 	'GET titles',
 	'POST titles',
+	'POST repair/parcel',
+	'POST repair/mail',
+	'GET repair/keys',
+	'POST repair/keys',
+	'POST repair/item/remove',
+	'POST repair/item/add',
+	'GET repair/character',
+	'POST repair/character/move',
+	'POST repair/character/restore',
+	'GET repair/petitions',
+	'POST repair/petitions/answer',
+	'POST repair/petitions/close',
+	'GET repair/achievements',
+	'POST repair/achievements/grant',
+	'POST repair/achievements/reward',
+	'POST repair/achievements/selection',
 	'GET flags',
 	'POST flags',
 	'GET content/{table}',
@@ -1429,12 +1445,289 @@ export interface SourceBranchResult {
 	selected: boolean;
 }
 
-/** POST source/build: 40-character lowercase hex commit SHA shown by GET source/status. */
+/** POST source/build: 40-character lowercase hex commit SHA shown by GET source/status.
+ *  jobs: optional integer 1..64 (parallel build jobs; server default when omitted).
+ *  clean: optional boolean (default false; do not reuse the compiler/vcpkg cache for this build). */
 export interface SourceBuildRequest {
 	sha: string;
+	jobs?: number;
+	clean?: boolean;
 }
 
 export interface SourceBuildStarted {
 	job: number;
 	state: string;
+}
+
+// --- player support repairs: parcel and mail delivery (POST repair/parcel, POST repair/mail) ---
+
+/** POST repair/parcel: send money by `platinum` alone, or an item by `item_id` and `quantity` (copper when the item is 99990). */
+export interface RepairParcelRequest {
+	character: number;
+	item_id?: number;
+	quantity?: number;
+	platinum?: number;
+	from: string;
+	note: string;
+	reason: string;
+}
+
+export interface RepairParcelAnswer {
+	message: string;
+	character: number;
+	item_id: number;
+	quantity: number;
+	slot_id: number;
+	parcel_id: number;
+}
+
+/** POST repair/mail */
+export interface RepairMailRequest {
+	character: number;
+	from: string;
+	subject: string;
+	body: string;
+	reason: string;
+}
+
+export interface RepairMailAnswer {
+	message: string;
+	character: number;
+	mail_id: number;
+	to: string;
+}
+
+// --- player support repairs: petitions (GET repair/petitions, POST repair/petitions/answer, POST repair/petitions/close) ---
+
+export interface RepairPetitionRow {
+	dib: string;
+	petid: string;
+	text: string;
+	zone: string;
+	senttime: string;
+	checkouts: string;
+}
+
+export interface RepairPetitionsListAnswer {
+	rows: RepairPetitionRow[];
+}
+
+export interface RepairPetitionAnswerRequest {
+	character: number;
+	petid: number;
+	senttime: number;
+	message: string;
+	reason: string;
+}
+
+export interface RepairPetitionCloseRequest {
+	character: number;
+	petid: number;
+	senttime: number;
+	reason: string;
+}
+
+export interface RepairPetitionActionAnswer {
+	message: string;
+	mail_id?: number;
+}
+
+// --- player support repairs: character move and restore (GET repair/character, POST repair/character/move, POST repair/character/restore) ---
+
+export interface RepairCharacterInfo {
+	id: number;
+	name: string;
+	account_id: number;
+	level: number;
+	zone_id: number;
+	zone_short_name: string;
+	x: number;
+	y: number;
+	z: number;
+	deleted: boolean;
+	original_name: string;
+}
+
+export interface RepairCharacterMoveRequest {
+	character: number;
+	zone: string;
+	reason: string;
+}
+
+export interface RepairCharacterMoveAnswer {
+	message: string;
+	character: number;
+	zone_id: number;
+	zone: string;
+	zone_instance: number;
+	x: number;
+	y: number;
+	z: number;
+	heading: number;
+}
+
+export interface RepairCharacterRestoreRequest {
+	character: number;
+	name?: string;
+	reason: string;
+}
+
+export interface RepairCharacterRestoreAnswer {
+	message: string;
+	character: number;
+	name: string;
+	previous_name: string;
+}
+
+// --- player support repairs: keyring and offline inventory (GET/POST repair/keys, POST repair/item/remove, POST repair/item/add) ---
+
+export interface RepairKeyRow {
+	id: number;
+	item_id: number;
+	name: string;
+}
+
+export interface RepairKeysList {
+	character: number;
+	keys: RepairKeyRow[];
+}
+
+export interface RepairKeysRequest {
+	character: number;
+	action: 'add' | 'remove';
+	item_id: number;
+	reason: string;
+}
+
+export interface RepairKeysAnswer {
+	message: string;
+	character: number;
+	action: 'add' | 'remove';
+	item_id: number;
+}
+
+export interface RepairItemRemoveRequest {
+	character: number;
+	slot: number;
+	expected_item_id: number;
+	reason: string;
+}
+
+export interface RepairItemRemoveAnswer {
+	message: string;
+	character: number;
+	slot: number;
+	item_id: number;
+}
+
+export interface RepairItemAddRequest {
+	character: number;
+	item_id: number;
+	charges: number;
+	reason: string;
+}
+
+export interface RepairItemAddAnswer {
+	message: string;
+	character: number;
+	slot: number;
+	item_id: number;
+	charges: number;
+}
+
+// --- player support repairs: achievements (GET repair/achievements, POST repair/achievements/grant, reward, selection) ---
+
+export interface RepairAchievementRewardRow {
+	achievement_id: number;
+	name: string;
+	reward_id: number;
+	status: number;
+	attempt_count: number;
+	last_attempt_at: number;
+	last_error: string;
+}
+
+export interface RepairAchievementSelectionRow {
+	achievement_id: number;
+	name: string;
+	reward_set_id: number;
+	selected_option_id: number;
+	status: number;
+	attempt_count: number;
+	last_error: string;
+}
+
+export interface RepairAchievementQueuedRow {
+	update_id: number;
+	achievement_id: number;
+	name: string;
+	operation: number;
+	component_type: number;
+	component_id: number;
+	requested_value: number;
+	status: number;
+	attempt_count: number;
+	last_error: string;
+}
+
+export interface RepairAchievementCompletedRow {
+	achievement_id: number;
+	name: string;
+	completed_at: number;
+}
+
+export interface RepairAchievementsList {
+	character: number;
+	rewards: RepairAchievementRewardRow[];
+	selections: RepairAchievementSelectionRow[];
+	queued: RepairAchievementQueuedRow[];
+	completed: RepairAchievementCompletedRow[];
+}
+
+export interface RepairAchievementGrantRequest {
+	character: number;
+	achievement_id: number;
+	reason: string;
+	component_type?: number;
+	component_id?: number;
+	amount?: number;
+}
+
+export interface RepairAchievementGrantAnswer {
+	message: string;
+	character: number;
+	achievement_id: number;
+	update_id: number;
+	operation: number;
+}
+
+export interface RepairAchievementRewardRequest {
+	character: number;
+	achievement_id: number;
+	reward_id: number;
+	outcome: 'resend' | 'delivered';
+	reason: string;
+}
+
+export interface RepairAchievementRewardAnswer {
+	message: string;
+	character: number;
+	achievement_id: number;
+	reward_id: number;
+	outcome: 'resend' | 'delivered';
+	reopened_selections: number[];
+}
+
+export interface RepairAchievementSelectionRequest {
+	character: number;
+	achievement_id: number;
+	reward_set_id: number;
+	reason: string;
+}
+
+export interface RepairAchievementSelectionAnswer {
+	message: string;
+	character: number;
+	achievement_id: number;
+	reward_set_id: number;
 }

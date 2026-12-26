@@ -3474,7 +3474,15 @@ bool Zone::KeepActiveForControl(uint32 duration_ms)
 	if (staticzone || instanceid != 0 || (duration_ms != 13'000 && duration_ms != 20'000)) {
 		return false;
 	}
-	m_control_retention_timer.Start(duration_ms);
+	return RestoreControlRetention(duration_ms);
+}
+
+bool Zone::RestoreControlRetention(uint32 remaining_ms)
+{
+	if (staticzone || instanceid != 0 || remaining_ms == 0) {
+		return false;
+	}
+	m_control_retention_timer.Start(std::min<uint32>(remaining_ms, 20'000));
 	m_control_retention_expired = false;
 	m_mob_settle_timer.Disable();
 	m_settle_old_client_count = numclients;

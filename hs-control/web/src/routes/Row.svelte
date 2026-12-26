@@ -1,5 +1,6 @@
 <script lang="ts">
 	import CurrencyHolders from '../components/CurrencyHolders.svelte';
+	import AaRankChain from '../components/AaRankChain.svelte';
 	import CurrencyReplacement from '../components/CurrencyReplacement.svelte';
 	import ClientImport from '../components/ClientImport.svelte';
 	import StringType from '../components/StringType.svelte';
@@ -56,6 +57,10 @@
 		valuesOf,
 		type Mode,
 	} from '../lib/rowform';
+	import { layouts } from '../lib/layouts';
+	import { hasFlag, toggleFlag } from '../lib/layouts/widgets';
+	import SpellSlots from '../components/SpellSlots.svelte';
+	import ItemPreview from '../components/ItemPreview.svelte';
 	import type { ChangeSet, ChangeSetRow, ColumnDesc, ContentRow, Problem, RowRefs, RowValues, TableDesc } from '../lib/api-types';
 
 	let { table, query }: { table: string; query: Record<string, string> } = $props();
@@ -733,10 +738,17 @@
 			<pre>{stored?.row.document ?? ''}</pre>
 		</div>
 	{:else}
+		{#if table === 'spells_new'}<SpellSlots row={values} />{/if}
+		{#if table === 'aa_ability' && values.first_rank_id && mode === 'update'}
+			<AaRankChain firstRankId={values.first_rank_id} />
+		{/if}
+		{#if table === 'items'}<ItemPreview row={values} />{/if}
 		<form class="form" onsubmit={(e) => { e.preventDefault(); void save(); }}>
 			{#each groups as g (g.title)}
 				<fieldset class="panel">
 					<legend>{g.title}</legend>
+					<details class="section" open={!g.collapsed || g.columns.some((c) => !!problems[c.name] || changed.includes(c.name))}>
+					<summary class:hidden={!g.collapsed}>{g.columns.length} columns</summary>
 					<div class="fields">
 						{#each g.columns as c (c.name)}
 							{@const v = g.readOnly ? (stored?.row[c.name] ?? null) : (values[c.name] ?? null)}
@@ -749,12 +761,29 @@
 							{@const multiline = isLongText(c) || (table === 'db_str' && c.name === 'value')}
 							{@const options = table === evolutionTable && c.name === 'sub_type' && values.type === '1' ? experienceTypes : table === 'auras' ? auraChoices[c.name] : comparison ? comparisons : !g.readOnly && flag ? ['No', 'Yes'] : table === 'npc_emotes' && !g.readOnly ? choices(c.name) : null}
 							{@const p = g.readOnly ? '' : (problems[c.name] ?? '')}
+							{@const field = layouts[table]?.fields[c.name]}
+							{@const widget = g.readOnly || v === null ? undefined : field?.widget}
 							<div class="field" class:changed={!g.readOnly && changed.includes(c.name) && mode === 'update'} class:clash={clashes.includes(c.name)} class:long={multiline || !!evolutionKind}>
 								<label for={'f-' + c.name}>
-									<span class="mono">{c.name}</span>
-									<span class="muted hint">{table === evolutionTable ? evolutionHint(c.name, values.type) ?? describe(c) : table === 'auras' ? auraHints[c.name] ?? describe(c) : comparison ? 'Bucket comparison' : flag ? '' : options ? (c.name === 'event_' ? 'Event' : 'Delivery') : describe(c)}</span>
+									{#if field?.label}<strong>{field.label}</strong> {/if}<span class="mono">{c.name}</span>
+									<span class="muted hint">{table === evolutionTable ? evolutionHint(c.name, values.type) ?? describe(c) : table === 'auras' ? auraHints[c.name] ?? describe(c) : comparison ? 'Bucket comparison' : field?.hint ? field.hint : flag ? '' : options ? (c.name === 'event_' ? 'Event' : 'Delivery') : describe(c)}</span>
 								</label>
-								{#if table === 'db_str' && c.name === 'type'}
+								{#if widget?.kind === 'select'}
+									<select id={'f-' + c.name} value={v ?? ''} disabled={inputDisabled(c, g.readOnly)} onchange={(e) => setValue(c, e.currentTarget.value)}>
+										{#if !(v !== null && v in widget.options)}<option value={v ?? ''}>{v ? 'Other value ' + v : 'Choose a value'}</option>{/if}
+										{#each Object.entries(widget.options) as [id, label] (id)}<option value={id}>{label} ({id})</option>{/each}
+									</select>
+								{:else if widget?.kind === 'toggle' && (v === '0' || v === '1')}
+									<label class="null"><input id={'f-' + c.name} type="checkbox" checked={v === '1'} disabled={inputDisabled(c, g.readOnly)} onchange={(e) => setValue(c, e.currentTarget.checked ? '1' : '0')} /> On</label>
+								{:else if widget?.kind === 'flags'}
+									<input id={'f-' + c.name} inputmode="numeric" value={v ?? ''} disabled={inputDisabled(c, g.readOnly)} aria-invalid={p ? 'true' : undefined} oninput={(e) => setValue(c, e.currentTarget.value)} />
+									<div class="flags">
+										{#each widget.bits as bit (bit.value)}
+											<label><input type="checkbox" checked={hasFlag(v ?? '', bit.value)} disabled={inputDisabled(c, g.readOnly) || toggleFlag(v ?? '', bit.value, true) === null}
+												onchange={(e) => { const next = toggleFlag(v ?? '', bit.value, e.currentTarget.checked); if (next !== null) setValue(c, next); }} /> {bit.label}</label>
+										{/each}
+									</div>
+								{:else if table === 'db_str' && c.name === 'type'}
 									<StringType value={v ?? ''} disabled={inputDisabled(c, g.readOnly)} change={(next) => setValue(c, next)} />
 								{:else if table === evolutionTable && c.name === 'type'}
 									<select id="f-type" value={v ?? ''} disabled={inputDisabled(c, g.readOnly)} onchange={(e) => setValue(c, e.currentTarget.value)}>
@@ -804,6 +833,7 @@
 							</div>
 						{/each}
 					</div>
+					</details>
 				</fieldset>
 			{/each}
 
@@ -844,5 +874,10 @@
 {/if}
 
 <style>
+	.section > summary.hidden { display: none; }
+	.flags { display: flex; flex-wrap: wrap; gap: .25rem .75rem; }
+	.flags label { display: inline-flex; align-items: center; gap: .25rem; }
+	.flags input { width: auto; }
+	.field strong { margin-right: .35rem; }
 	.db-text { max-height: 14rem; overflow: auto; }
 </style>

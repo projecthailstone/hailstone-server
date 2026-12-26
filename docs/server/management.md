@@ -1,5 +1,23 @@
 # The management system, step 4: hs-control, Quests and Content
 
+**Keyring and offline inventory repairs.** With `players.read`, `GET repair/keys?character=<id>` lists a
+character's keyring entries with item names from content. With `players.manage` as well, `POST repair/keys`
+adds or removes keyring entries, `POST repair/item/remove` deletes a single inventory row only when it still
+holds the expected item ID (refusing non-empty bags and recording the full removed row in the audit log), and
+`POST repair/item/add` places an item into the first empty general inventory slot (23–32, refusing unknown,
+retired or conflicting lore items and validating stack or charge limits). Because zones hold inventory and
+keyring state in memory, every write requires a reason and is refused while world reports the character online
+or its online lease is live.
+
+**Character move and restore.** `GET repair/character?character=<id>` (`players.read`) inspects a character's
+saved zone, coordinates, deletion state and stripped original name. Moving an active character to a zone's
+version-0 safe point (`POST repair/character/move`) or restoring a soft-deleted character
+(`POST repair/character/restore`) requires `players.manage`, a reason and that the character be offline (both
+world and the online lease are checked; a live session returns 409 and an unreadable state returns 503). Restore
+clears `deleted_at` and restores either the stripped original name or a supplied 4–15 letter name after checking
+`character_data` and `bot_data` for conflicts; bots renamed on deletion are left unchanged. Both writes lock the
+character row, commit with an audit entry recording before and after state, and audit refusals.
+
 Status: built through M9 (phase two step 4, branch `phase2/step4-content-db`): slices M1 (the hs-control skeleton),
 M2 (accounts, sessions, roles, tokens, the audit log, hsctl), M3 (the world link, `hs_audit` in the registry's audit
 sink), M4a (`content.published`), M4b (quest change sets, review, merged delivery), M4c (the quests git export and
@@ -1142,7 +1160,17 @@ With `deploy.run`, choose **Build current HEAD** to run the configured clean
 checkout's current commit through `utils/release/hs-release`. `POST source/build`
 requires `{"sha": "<40 lowercase hex>"}` naming the commit shown by
 `GET source/status` (missing or malformed values return 400) and records that
-SHA in the audit log. HS Control checks the tree again before starting, fails
+SHA in the audit log. Two options are optional: `jobs` (an integer from 1 to
+64; any other type or range returns 400) sets the parallel build jobs passed
+to `hs-release` as `BUILD_JOBS`, never through a shell,
+and when absent the previous behaviour is unchanged (`BUILD_JOBS=2`, one
+build at a time); `clean` (a boolean, default false; any other type returns
+400) asks `hs-release` not to reuse caches for this build: it removes only
+the per-commit work directory and this manifest's vcpkg folder under the
+builder-owned `build-cache`, and disables ccache reuse (`CCACHE_DISABLE=1`).
+`clean` never touches the source checkout, mirrors, downloads or a caller
+named path, and never deletes an existing release or `.partial` output —
+those are still refused. HS Control checks the tree again before starting, fails
 the job without running `utils/release/hs-release` if HEAD differs from the
 requested SHA, never changes branches or fetches, and runs one build at a time.
 The job produces a complete unsigned release under `releases/<sha>.partial`; it
@@ -1528,8 +1556,8 @@ expansion, zone type, minimum level, bind, combat, levitation, outdoor casting
 and hotzone. The list shows the same capability flags exposed by the beta.
 Select the zone version by its row ID
 (`zone.id`). Pan, zoom or tilt the map to inspect stored coordinates.
-Follow a point to its content row. Only existing spawn points support
-draft edits among these locations.
+Follow a point to its content row. Spawn points and the zone row itself
+support draft edits; doors, traps and zone lines are read-only.
 
 The map includes matching versions and version -1 for spawns, doors and
 exits. Traps require an exact match. The definitions include records that
@@ -1590,6 +1618,30 @@ target zone's default-off live-action rule. Verify destination geometry and
 player state before dispatch. The owning zone requires collision geometry and
 a floor within 20 units of the requested Z, then snaps the destination to that
 floor; requests without nearby floor geometry are refused.
+
+### Zone rows and versions
+
+**Edit zone row** opens the zone's `zone` row in the content editor. An edit
+applies when a zone next boots; restart a running zone to apply it sooner.
+World keeps its own copy until it restarts, or until a publish changes a
+zone's name or expansion. Validation refuses a changed zone number, short
+name or version, a second row for the same version, a version without
+version 0, and deletion of version 0 or of a version that has spawn points
+of its own. A row with a new zone number and short name is accepted with a
+warning, because clients need its files.
+
+**Copy zone to a new version** stages a copy of the row, and optionally of the
+spawn points stored for that version. Points with version −1 already apply to
+every version. Doors, traps and zone lines are not copied.
+
+### NPC paths
+
+**NPC waypoint path editor** creates, edits or deletes a `grid` and its
+`grid_entries`, or sets a spawn point's `pathgrid`. Waypoints are numbered in
+list order and can be pasted as `x y z [heading] [pause]` lines, up to 500.
+Each tool stages rows into a new draft, which is validated and published like
+any other. Paths apply when the zone next boots. A path that a spawn point
+still uses cannot be deleted.
 
 ## Asset viewer
 
@@ -1865,6 +1917,22 @@ Use the parcel ID to match a container to its contents. A missing item name
 leaves the item ID visible. Mail text, correspondents, parcel notes and
 custom inventory data are excluded. These views perform no repairs or sends.
 
+**Parcel and mail repairs.** The delivery panels for the inspected character send a parcel or a mail message
+(`POST repair/parcel`, `POST repair/mail`, each with a required reason) as saved rows, so the
+character may be online; a parcel is collected at a parcel merchant and mail is seen when the mailbox is next
+opened. Parcels take the next free slot up to the `Parcel:ParcelMaxItems` limit (50 by default), stackable and
+charged items keep their stack and charge limits, and money is stored as the money item with a copper quantity
+(a platinum amount is sent as platinum alone and converted). Unknown and retired items are refused, as is a
+full mailbox. The audit record holds the character, item or mail IDs, quantity and reason, never a mail body.
+
+**Petition repairs.** The petitions panel lists the inspected character's open petitions (`GET repair/petitions`).
+Operators with `players.manage` can reply by mail (`POST repair/petitions/answer`, sent from `Support` with
+subject `Re: your petition`, leaving the petition open and omitting the reply body from the audit log) or close
+an open petition (`POST repair/petitions/close`, matched by petition ID, send time and character name, auditing
+the petition text in `before`). Closing refuses petitions checked out in game and asks world (`petitions.refresh`)
+to tell zones to re-read petitions; if world is unavailable, the close still commits and the reply notes that
+zones will show it until they next re-read.
+
 **Alternate currency** (`mode=currency`) lists saved currency IDs and amounts,
 including balances without a current definition. With `content.read`, follow
 an ID to check the [currency definition](#currency-lookup).
@@ -1873,8 +1941,14 @@ an ID to check the [currency definition](#currency-lookup).
 
 **Content → Achievements** shows the seven definition tables for categories,
 achievements, category membership, components, associations, event criteria
-and casting requirements. These tables are read-only. Changing a version
-can reset progress, and a reward may already have been delivered.
+and casting requirements. Edit them in a change set. Before publishing, HS
+Control runs the zone's own achievement loader over the whole graph, so a set
+that a zone would refuse is not published, with the loader's first problem as
+the reason. This also applies when `Achievements:EnableAchievements` is off,
+and a fault already in the tables blocks achievement changes until it is fixed.
+An achievement that characters hold progress or rewards for cannot be deleted;
+disable it instead. Changing a version can reset progress when
+`reset_on_version_change` is set, and a reward may already have been delivered.
 
 In **Player storage**, inspect completed achievements, component progress,
 automatic rewards, reward selections and pending updates. Names come from
@@ -1882,7 +1956,28 @@ the current definition. Check the recorded version separately. A missing
 definition leaves the stored ID visible. The dashboard keeps full decimal
 counts and IDs, even above the JavaScript integer precision limit. It omits
 free-form delivery errors. An ambiguous delivery requires reconciliation
-before any retry. The dashboard cannot grant credit or replay a reward.
+before any retry.
+
+**Achievement repairs.** The achievements repair panel (`GET repair/achievements`,
+`players.manage`) acts only on offline characters. Every write needs a reason
+and is audited.
+
+- **Grant credit** (`POST repair/achievements/grant`) queues a completion, or
+  progress on one component, in the game's own pending-update queue. The zone
+  applies it at the next login under its normal rules, rewards included. An
+  achievement already completed, disabled or already queued is refused.
+- A reward that **failed** is retried by the game at the next login, so there is
+  nothing to do for it.
+- A reward that is **unconfirmed** was claimed but its delivery was never
+  recorded. The game never retries it. Check the character first, then either
+  send it again or mark it delivered (`POST repair/achievements/reward`).
+  Sending again pays twice if the first delivery did arrive.
+- A reward choice the game set aside as ambiguous can be reopened
+  (`POST repair/achievements/selection`) once no unconfirmed reward remains.
+
+Before this release, every item reward that landed on the cursor was recorded as
+unconfirmed even though it arrived. Treat older unconfirmed item rows as
+delivered unless the character shows otherwise.
 
 ### Mercenaries
 
@@ -2139,8 +2234,12 @@ over progression requirements, then special conditions. Search includes
 referenced items. Set suggestions show the number of sibling definitions.
 Character names in results, character lookup and set membership lists
 require `players.read`. Granting
-or revoking a set requires `players.manage` as well as publish access.
-Revoke outstanding grants before deleting the last title in a set or moving it
+or revoking a set requires `players.manage` as well as publish access. It also
+requires the character to be offline: HS Control asks world whether it is in a
+zone and also reads the character's online lease. Either returns 409; a world
+that cannot answer, or an unreadable lease, returns 503. The refusal is audited. Log the character
+out before changing title sets. Revoke outstanding grants before deleting the
+last title in a set or moving it
 to another set. Reload titles and check availability with the affected character.
 The reload replaces both the title directory and online characters’ cached
 set grants. Revoking access leaves a previously worn title unchanged.
@@ -2392,7 +2491,7 @@ code change. A column that no row can be written to (generated, or unknown type)
 | Spawns | `spawngroup`, `spawnentry` | Invalidation of those spawn group ids: next respawn | yes |
 | Spawns | `spawn2` | Repop of the affected zones when the publish asks for it (`Zone::Repop`, `zone/zone.cpp:1954`, reloads spawn2 and groups); otherwise at the zone's next boot | yes |
 | Spawns | `grid`, `grid_entries` | Zones cache waypoint grids and entries at startup; restart affected zones to apply edits. Composite `(zoneid, gridid)` checks protect grid ownership and `spawn2.pathgrid` uses. | yes |
-| Zones | `graveyard` | Zone construction loads the configured graveyard once; restart affected zones to apply edits. The read-only zone descriptor protects configured graveyards from deletion. | yes |
+| Zones | `graveyard` | Zone construction loads the configured graveyard once; restart affected zones to apply edits. The zone descriptor protects configured graveyards from deletion. | yes |
 | Policy | `hs_client_policy` (hailstone-native.md section 1) | The content feed: domain 6 to clients (capability bit 1 clients get it live), domain 24 (server keys) to world and zones. Validated by `hs::policy::Validate` | yes (slice 6b) |
 
 Decision: items stay read-only until the registry is in (content-registry.md R3c). Publishing them before would
@@ -2971,6 +3070,13 @@ Abandon and Revert.
 Special editors (the loot tree, the spawn map, the task builder) are later. Step 4's forms edit every column of
 those tables.
 
+The forms for `items`, `spells_new`, `aa_ability`, `aa_ranks`, `aa_rank_effects` and `aa_rank_prereqs` have named
+sections, plain labels, value lists and flag checkboxes. Columns a layout does not name are listed under
+**Other columns**, and a value outside a list stays as stored. The item form previews the item, the spell form
+summarizes the used effect slots, and an ability shows its rank chain with each rank's effects and prerequisites.
+The layouts live in `hs-control/web/src/lib/layouts`; names that come from server enumerations must be kept in step
+with them.
+
 ### Client policy
 
 The plan puts the client policy in the content DB in step 4, edited through the API with roles and audit in place
@@ -3465,7 +3571,7 @@ content/published`) and `hsctl content published`; tests in `tests/hs_content_in
 check is `utils/control/smoke/published.sh` with `published.quest` and `published_restore.quest`. Where it differs
 from the text above:
 
-- **`reloads`** take only content reload types: `AlternateCurrencies`, `BlockedSpells`, `Doors`, `DzTemplates`,
+- **`reloads`** take only content reload types: `Achievements`, `AlternateCurrencies`, `BlockedSpells`, `Doors`, `DzTemplates`,
   `Factions`, `GroundSpawns`, `LevelEXPMods`, `Loot`, `Merchants`, `NPCEmotes`, `NPCSpells`, `Objects`,
   `StaticZoneData`, `Tasks`, `Titles`, `Traps`, `VeteranRewards`, `ZonePoints` (the enum name or the display
   name, any case). Anything else (rules, opcodes, quests, the feed's base data and zone data, repops) refuses the

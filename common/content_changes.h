@@ -358,6 +358,9 @@ RefResult CheckReferences(const std::vector<RowChange>& rows, const CountRows& c
 RefResult CheckEvolutionChains(DBcore& db, const std::vector<RowChange>& rows);
 // After all draft writes, refuse deleting a grid still used by spawn2.pathgrid in the same zone.
 RefResult CheckGridSpawns(DBcore& db, const std::vector<RowChange>& rows);
+// After all draft writes: a zone row keeps its number, name and version; versions are unique and need version 0;
+// version 0, and a version with spawn points, cannot be deleted.
+RefResult CheckZoneRows(DBcore& db, const std::vector<RowChange>& rows);
 // SQL predicate for a reference value, including a delimited list column or composite column tuple.
 std::string ReferencePredicateSql(const std::string& column, const std::string& value, const Escape& esc,
 	char list_separator = '\0');

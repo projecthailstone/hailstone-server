@@ -7,12 +7,16 @@
 	import { liveLootChargeEdit } from '../lib/liveLoot';
 	import { applyLiveFrame, npcActionRequest } from '../lib/liveMap';
 	import LiveTerrain from '../lib/LiveTerrain.svelte';
+	import PathEditor from '../components/PathEditor.svelte';
+	import ZoneCopy from '../components/ZoneCopy.svelte';
+	import { zoneRowLink } from '../lib/zoneCopy';
 	import {
 		pointKey, pointName, pointLink, pointKinds, pointProblem, safePoint, plot, centerView, zoom,
 		width, height, home, gridPoints, gridSegments, zoneMatches, zoneProblem, type MapPoint,
 	} from '../lib/zoneMap';
 
 	const read = $derived(can('content.read'));
+	const editable = $derived(can('changes.edit'));
 	let { query = {} }: { query?: Record<string, string> } = $props();
 	const empty = { q: '', expansion: '', bind: '', combat: '', min_level: '', zone_type: '', outdoor: '', hotzone: '' };
 	let filters = $state({ ...empty });
@@ -607,7 +611,13 @@
 		<button onclick={() => { disconnectLive(); liveError = ''; detail = null; hidePaths(); }}>Back to zones</button>
 		<h2>{detail.zone.long} · {detail.zone.short} #{detail.zone.number} · Version {detail.zone.version}</h2>
 		<a href={zoneNpcs(detail.zone.short, detail.zone.version)}>Zone NPCs</a>
+		<a href={zoneRowLink(detail.zone.id)}>{editable ? 'Edit zone row' : 'Zone row'}</a>
 	</div>
+	{#if editable}
+		{#key detail.zone.id}
+			<ZoneCopy {detail} />
+		{/key}
+	{/if}
 	{#if can('live.positions.read') && can('cluster.read')}
 		<div class="row panel" aria-label="Live zone view">
 			{#if liveUnsubscribe}
@@ -661,6 +671,11 @@
 	</div>
 	{#if pathError}<p class="error" role="alert">{pathError}</p>{/if}
 	{#if paths?.more}<p class="notice">{paths.paths.length} waypoints loaded. Some paths may be incomplete.</p>{/if}
+	{#if editable}
+		{#key detail.zone.id}
+			<PathEditor zone={detail.zone} {grids} selectedSpawnId={selected?.kind === 'spawn' ? selected.id : ''} />
+		{/key}
+	{/if}
 	<div class="row">
 		<label>Point kind <select bind:value={kind} onchange={resetView}>
 			<option value="">All points</option>

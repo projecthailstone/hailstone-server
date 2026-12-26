@@ -20,8 +20,10 @@ set(common_sources
 	hailstone/select_message.cpp
 	hailstone/quest_npcs.cpp
 	hailstone/zone_links.cpp
+	achievement_content.cpp
 	achievement_state_updates.cpp
 	achievements.cpp
+	reward_selection_catalog.cpp
 	base_packet.cpp
 	bazaar.cpp
 	bodytypes.cpp
@@ -705,6 +707,7 @@ set(common_headers
 	hailstone/quest_npcs.h
 	hailstone/zone_links.h
 	additive_lagged_fibonacci_engine.h
+	achievement_content.h
 	achievement_state_updates.h
 	achievements.h
 	base_packet.h
@@ -947,6 +950,7 @@ set(common_headers
 	rdtsc.h
 	retired_spells.h
 	reward_selection.h
+	reward_selection_catalog.h
 	rulesys.h
 	ruletypes.h
 	say_link.h

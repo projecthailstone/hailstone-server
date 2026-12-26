@@ -1,7 +1,9 @@
 #include "hs-control/api/transactional.h"
 #include "hs-control/api/definitions.h"
 #include "hs-control/api/flag_references.h"
+#include "hs-control/api/offline_character.h"
 #include "hs-control/world_link.h"
+#include "common/eqemu_config.h"
 #include "common/hs_live_ops.h"
 #include "common/hs_reload_choices.h"
 #include "fmt/format.h"
@@ -474,8 +476,9 @@ Response SpawnStatus(WorkerContext& ctx, const json& input, hs::audit::Entry ent
 	return Ok({{"message", "Spawn setting saved. Loaded zones have not been repopulated."}});
 }
 
-void RegisterDefinitions(http::Router& router, Services& s)
+void RegisterDefinitions(http::Router& router, Services& s, const EQEmuConfig* config)
 {
+	const uint32_t holder_dead_s = config ? config->ClusterLease.holder_dead_s : 15;
 	RegisterRuntime(router, s);
 	for (bool write : {false, true}) {
 		router.AddSession(write ? "POST" : "GET", "spawn-status", write ? auth::kChangesPublish : auth::kContentRead,
@@ -511,7 +514,7 @@ void RegisterDefinitions(http::Router& router, Services& s)
 	for (const std::string kind : {"titles", "flags"}) {
 		for (bool write : {false, true}) {
 			router.AddSession(write ? "POST" : "GET", kind, write ? auth::kChangesPublish : auth::kContentRead,
-				[&s, kind, write](Request& req, Reply reply) {
+				[&s, kind, write, holder_dead_s](Request& req, Reply reply) {
 					json input;
 					hs::audit::Entry entry;
 					const bool titles = kind == "titles";
@@ -556,10 +559,19 @@ void RegisterDefinitions(http::Router& router, Services& s)
 							}
 						}
 					}
-					s.workers.Then<Response>(s.loop, [titles, input, entry](WorkerContext& ctx) {
-						if (input.at("action") == "characters") return Characters(ctx, input);
-						return titles ? Titles(ctx, input, entry) : Flags(ctx, input, entry);
-					}, reply);
+					const auto run = [&s, titles, input, entry, holder_dead_s, reply](bool online) {
+						s.workers.Then<Response>(s.loop, [titles, input, entry, holder_dead_s, online](WorkerContext& ctx) {
+							if (input.at("action") == "characters") return Characters(ctx, input);
+							return titles ? Titles(ctx, input, entry, holder_dead_s, online) : Flags(ctx, input, entry);
+						}, reply);
+					};
+					const auto action = StringField(input, "action").value_or("");
+					if (!titles || (action != "grant" && action != "revoke")) return run(false);
+					const auto id = input.find("char_id");
+					if (id == input.end() || !id->is_number_unsigned() || !id->get<uint64_t>() ||
+					    id->get<uint64_t>() > UINT32_MAX) return run(false); // Titles refuses it
+					const auto character = id->get<uint64_t>();
+					AskWorldOnline(s, static_cast<uint32_t>(character), reply, run);
 				});
 		}
 	}

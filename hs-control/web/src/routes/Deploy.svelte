@@ -21,6 +21,8 @@
 	let sourceBranchChanging = $state(false);
 	let sourceBuildProblem = $state('');
 	let sourceBuildStarting = $state(false);
+	let sourceBuildJobs = $state(2);
+	let sourceBuildClean = $state(false);
 	let sourceBuildJobId = $state<number | null>(null);
 	let sourceBuildJob = $state<{
 		id: number; state: string; finished: boolean; output: string; truncated: boolean;
@@ -31,6 +33,7 @@
 	let generation = 0;
 	let sourceBuildGeneration = 0;
 	const sourceBuildActive = $derived(sourceBuildJob !== null && !sourceBuildJob.finished);
+	const sourceBuildJobsValid = $derived(Number.isInteger(sourceBuildJobs) && sourceBuildJobs >= 1 && sourceBuildJobs <= 64);
 	const active = $derived(run?.live?.active ?? run?.active ?? false);
 
 	async function refresh() {
@@ -115,12 +118,12 @@
 
 	async function startSourceBuild() {
 		if (sourceBuildStarting || sourceBuildActive || sourceBranchChanging || sourceBranches.busy ||
-			!can('deploy.run') || !source.available || source.dirty || !source.sha) return;
+			!can('deploy.run') || !source.available || source.dirty || !source.sha || !sourceBuildJobsValid) return;
 		sourceBuildStarting = true;
 		sourceBuildProblem = '';
 		sourceBuildJob = null;
 		try {
-			const body: SourceBuildRequest = { sha: source.sha };
+			const body: SourceBuildRequest = { sha: source.sha, jobs: sourceBuildJobs, clean: sourceBuildClean };
 			const started = await api.call<SourceBuildStarted>('POST source/build', { body });
 			sourceBuildJobId = started.job;
 			await pollSourceBuild(started.job);
@@ -188,7 +191,14 @@
 			{/if}
 			{#if sourceBranchProblem}<p class="error" role="alert">{sourceBranchProblem}</p>{/if}
 			{#if can('deploy.run')}
-				<button disabled={sourceBuildStarting || sourceBuildActive || sourceBranchChanging || sourceBranches.busy || source.dirty || !source.sha} onclick={startSourceBuild}>
+				<div class="row">
+					<label>Parallel jobs
+						<input type="number" min="1" max="64" step="1" bind:value={sourceBuildJobs} disabled={sourceBuildStarting || sourceBuildActive} />
+					</label>
+					<label><input type="checkbox" bind:checked={sourceBuildClean} disabled={sourceBuildStarting || sourceBuildActive} /> Clean build cache</label>
+				</div>
+				<p>Clean rebuilds without reusing the compiler or vcpkg cache; it never deletes an existing release.</p>
+				<button disabled={sourceBuildStarting || sourceBuildActive || sourceBranchChanging || sourceBranches.busy || source.dirty || !source.sha || !sourceBuildJobsValid} onclick={startSourceBuild}>
 					{sourceBuildStarting ? 'Starting build…' : 'Build current HEAD'}
 				</button>
 			{:else}
@@ -257,6 +267,7 @@
 <style>
 	fieldset { display:flex; flex-wrap:wrap; gap: .75rem; align-items:center; border:0; padding:1rem 0; }
 	select { max-width: 100%; }
+	input[type='number'] { max-width: 6rem; }
 	pre { overflow:auto; max-height:26rem; }
 	.mono { overflow-wrap:anywhere; }
 </style>

@@ -1,5 +1,6 @@
 #include "hs-control/api/transactional.h"
 #include "hs-control/api/common.h"
+#include "hs-control/api/offline_character.h"
 #include "common/hs_audit.h"
 #include "common/skills.h"
 #include "fmt/format.h"
@@ -191,7 +192,8 @@ std::string Validate(const json& row)
 	return {};
 }
 
-Response Membership(WorkerContext& ctx, const json& input, bool grant, hs::audit::Entry& entry)
+Response Membership(WorkerContext& ctx, const json& input, bool grant, hs::audit::Entry& entry, uint32_t holder_dead_s,
+	bool online_in_world)
 {
 	uint32_t set = 0, character = 0;
 	if (!Number(input, "set", set) || !set || set > INT32_MAX || !Number(input, "char_id", character) || !character)
@@ -204,6 +206,7 @@ Response Membership(WorkerContext& ctx, const json& input, bool grant, hs::audit
 		"SELECT id FROM character_data WHERE id={} AND deleted_at IS NULL FOR UPDATE", character));
 	if (!owner.Success()) return Unavailable();
 	if (!owner.RowCount()) return Conflict("Character is unavailable.");
+	if (auto refused = RefuseOnline(ctx, character, holder_dead_s, online_in_world, "changing title sets")) return *refused;
 	const auto where = fmt::format("char_id={} AND title_set={}", character, set);
 	auto found = ctx.db.QueryDatabase("SELECT id FROM player_titlesets WHERE " + where + " FOR UPDATE");
 	if (!found.Success()) return Unavailable();
@@ -292,7 +295,8 @@ Response Save(WorkerContext& ctx, const json& input, bool remove, hs::audit::Ent
 
 } // namespace
 
-http::Response Titles(WorkerContext& ctx, const json& input, hs::audit::Entry entry)
+http::Response Titles(WorkerContext& ctx, const json& input, hs::audit::Entry entry, uint32_t holder_dead_s,
+	bool online_in_world)
 {
 	if (!ctx.connected) return Unavailable();
 	const auto action = StringField(input, "action").value_or("");
@@ -301,10 +305,13 @@ http::Response Titles(WorkerContext& ctx, const json& input, hs::audit::Entry en
 	const auto reason = StringField(input, "reason").value_or("");
 	const auto change = [&]() -> Response {
 		if (!Transactional(ctx.db, action == "grant" || action == "revoke" ? "player_titlesets" : "titles")) return Unavailable();
+		if (action == "grant" || action == "revoke") {
+			if (!Transactional(ctx.db, "hs_character_online")) return Unavailable();
+		}
 		if (!Text(reason, 200) || reason.find_first_not_of(' ') == std::string::npos)
 			return Invalid("Provide a reason of up to 200 bytes.");
 		entry.message = reason;
-		if (action == "grant" || action == "revoke") return Membership(ctx, input, action == "grant", entry);
+		if (action == "grant" || action == "revoke") return Membership(ctx, input, action == "grant", entry, holder_dead_s, online_in_world);
 		if (action == "save" || action == "delete") return Save(ctx, input, action == "delete", entry);
 		return Invalid("Unknown title action.");
 	};
