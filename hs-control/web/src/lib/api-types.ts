@@ -64,6 +64,8 @@ export const ROUTES = [
 	'GET evolution-options',
 	'GET titles',
 	'POST titles',
+	'POST repair/parcel',
+	'POST repair/mail',
 	'GET flags',
 	'POST flags',
 	'GET content/{table}',

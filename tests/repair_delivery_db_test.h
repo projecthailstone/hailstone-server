@@ -107,14 +107,14 @@ inline void TestRepairDelivery(hs::control::WorkerContext& ctx)
 		const auto body = TestJson::parse(response.body);
 		Check(body.at("slot_id") == 1 && body.at("item_id") == 910001 && body.at("quantity") == 3 &&
 		      body.at("parcel_id").get<uint64_t>() > 0, "stackable parcel answer");
-		const auto row = ctx.db.QueryDatabase(
+		auto row = ctx.db.QueryDatabase(
 			"SELECT id,item_id,quantity,from_name,note,aug_slot_1,evolve_amount,sent_date IS NOT NULL "
 			"FROM character_parcels WHERE char_id=1 AND slot_id=1");
 		Check(row.Success() && row.RowCount() == 1 && std::string(row.begin()[1]) == "910001" &&
 		      std::string(row.begin()[2]) == "3" && std::string(row.begin()[3]) == "Support" &&
 		      std::string(row.begin()[4]) == "replacement" && std::string(row.begin()[5]) == "0" &&
 		      std::string(row.begin()[6]) == "0" && std::string(row.begin()[7]) == "1", "stackable parcel row");
-		const auto audit = ctx.db.QueryDatabase(
+		auto audit = ctx.db.QueryDatabase(
 			"SELECT message,`after` FROM hs_audit_log WHERE action='repair.parcel.send' AND result='ok' "
 			"AND target_key='1' ORDER BY id DESC LIMIT 1");
 		Check(audit.Success() && audit.RowCount() == 1 &&
@@ -283,7 +283,7 @@ inline void TestRepairDelivery(hs::control::WorkerContext& ctx)
 		      std::string(row.begin()[2]) == "First line\nSecond line 'quoted'" &&
 		      std::string(row.begin()[3]) == "SOE.EQ.fixture.Fixture" &&
 		      std::string(row.begin()[4]) == "1" && std::string(row.begin()[5]) == "1", "mail row as UCS writes it");
-		const auto audit = ctx.db.QueryDatabase(
+		auto audit = ctx.db.QueryDatabase(
 			"SELECT message,`after` FROM hs_audit_log WHERE action='repair.mail.send' AND result='ok' "
 			"AND target_key='1' ORDER BY id DESC LIMIT 1");
 		Check(audit.Success() && audit.RowCount() == 1 &&

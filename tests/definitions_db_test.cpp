@@ -212,7 +212,7 @@ void TestTitles(WorkerContext& ctx)
 	lease(1, true);
 	auto online_grant = Call(ctx, true, reason());
 	Check(online_grant.status == 409 &&
-	      json::parse(online_grant.body).at("message") == "The character is online. Log them out before changing title sets." &&
+	      json::parse(online_grant.body).at("error").at("message") == "The character is online. Log them out before changing title sets." &&
 	      Rows(ctx, true, {{"action","grants"},{"set",9},{"q","Fixt"}}).empty(), "refuse online title grant");
 	auto audit = ctx.db.QueryDatabase("SELECT COUNT(*) FROM hs_audit_log WHERE action='titles.grant' "
 	                                  "AND target_type='player_titlesets' AND target_key='9/1' AND result='denied' "
@@ -224,7 +224,7 @@ void TestTitles(WorkerContext& ctx)
 	lease(1, true);
 	auto online_revoke = Call(ctx, true, {{"action","revoke"},{"set",9},{"char_id",1}});
 	Check(online_revoke.status == 409 &&
-	      json::parse(online_revoke.body).at("message") == "The character is online. Log them out before changing title sets." &&
+	      json::parse(online_revoke.body).at("error").at("message") == "The character is online. Log them out before changing title sets." &&
 	      Rows(ctx, true, {{"action","grants"},{"set",9},{"q","Fixt"}}).size() == 1, "refuse online title revoke");
 	lease(0, false);
 	hs::audit::Entry world_entry;

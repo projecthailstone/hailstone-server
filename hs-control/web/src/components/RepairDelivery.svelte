@@ -3,7 +3,7 @@
 	import { errorText } from '../lib/format';
 	import { utf8Bytes } from '../lib/columns';
 	import { validReason } from '../lib/definitions';
-	import type { RepairMailAnswer, RepairParcelAnswer, RouteKey } from '../lib/api-types';
+	import type { RepairMailAnswer, RepairParcelAnswer } from '../lib/api-types';
 
 	let { character }: { character: number } = $props();
 	const manage = $derived(can('players.manage'));
@@ -47,7 +47,7 @@
 		busy = true;
 		error = message = '';
 		try {
-			const answer = await api.call<RepairParcelAnswer>('POST repair/parcel' as RouteKey, {
+			const answer = await api.call<RepairParcelAnswer>('POST repair/parcel', {
 				body: money
 					? { character, platinum, from: parcelFrom.trim(), note: parcelNote, reason: parcelReason.trim() }
 					: { character, item_id: itemId, quantity, from: parcelFrom.trim(), note: parcelNote, reason: parcelReason.trim() },
@@ -67,7 +67,7 @@
 		busy = true;
 		error = message = '';
 		try {
-			const answer = await api.call<RepairMailAnswer>('POST repair/mail' as RouteKey, {
+			const answer = await api.call<RepairMailAnswer>('POST repair/mail', {
 				body: { character, from: mailFrom.trim(), subject: subject.trim(), body, reason: mailReason.trim() },
 			});
 			message = answer.message;
