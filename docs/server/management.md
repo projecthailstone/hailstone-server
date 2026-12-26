@@ -1883,6 +1883,14 @@ charged items keep their stack and charge limits, and money is stored as the mon
 (a platinum amount is sent as platinum alone and converted). Unknown and retired items are refused, as is a
 full mailbox. The audit record holds the character, item or mail IDs, quantity and reason, never a mail body.
 
+**Petition repairs.** The petitions panel lists the inspected character's open petitions (`GET repair/petitions`).
+Operators with `players.manage` can reply by mail (`POST repair/petitions/answer`, sent from `Support` with
+subject `Re: your petition`, leaving the petition open and omitting the reply body from the audit log) or close
+an open petition (`POST repair/petitions/close`, matched by petition ID, send time and character name, auditing
+the petition text in `before`). Closing refuses petitions checked out in game and asks world (`petitions.refresh`)
+to tell zones to re-read petitions; if world is unavailable, the close still commits and the reply notes that
+zones will show it until they next re-read.
+
 **Alternate currency** (`mode=currency`) lists saved currency IDs and amounts,
 including balances without a current definition. With `content.read`, follow
 an ID to check the [currency definition](#currency-lookup).

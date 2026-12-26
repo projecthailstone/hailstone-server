@@ -15,5 +15,9 @@ void RegisterRepairPetitions(http::Router& router, Services& services, const EQE
 http::Response RepairParcel(WorkerContext& ctx, const json& input, hs::audit::Entry entry);
 http::Response RepairMail(WorkerContext& ctx, const json& input, hs::audit::Entry entry,
 	const std::string& world_short_name);
+http::Response RepairPetitionsList(WorkerContext& ctx, const json& input);
+http::Response RepairPetitionsAnswer(WorkerContext& ctx, const json& input, hs::audit::Entry entry,
+	const std::string& world_short_name = "");
+http::Response RepairPetitionsClose(WorkerContext& ctx, const json& input, hs::audit::Entry entry);
 
 } // namespace hs::control::api

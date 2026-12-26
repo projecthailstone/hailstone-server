@@ -66,6 +66,9 @@ export const ROUTES = [
 	'POST titles',
 	'POST repair/parcel',
 	'POST repair/mail',
+	'GET repair/petitions',
+	'POST repair/petitions/answer',
+	'POST repair/petitions/close',
 	'GET flags',
 	'POST flags',
 	'GET content/{table}',
@@ -1481,4 +1484,39 @@ export interface RepairMailAnswer {
 	character: number;
 	mail_id: number;
 	to: string;
+}
+
+// --- player support repairs: petitions (GET repair/petitions, POST repair/petitions/answer, POST repair/petitions/close) ---
+
+export interface RepairPetitionRow {
+	dib: string;
+	petid: string;
+	text: string;
+	zone: string;
+	senttime: string;
+	checkouts: string;
+}
+
+export interface RepairPetitionsListAnswer {
+	rows: RepairPetitionRow[];
+}
+
+export interface RepairPetitionAnswerRequest {
+	character: number;
+	petid: number;
+	senttime: number;
+	message: string;
+	reason: string;
+}
+
+export interface RepairPetitionCloseRequest {
+	character: number;
+	petid: number;
+	senttime: number;
+	reason: string;
+}
+
+export interface RepairPetitionActionAnswer {
+	message: string;
+	mail_id?: number;
 }
