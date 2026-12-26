@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import header from '../../../../../common/spdat.h?raw';
+import header from '@server/common/spdat.h?raw';
 import { BLANK_SPELL_EFFECT, SPELL_EFFECT_COUNT, usedSpellSlots } from './spellSlots';
 
 describe('spellSlots', () => {

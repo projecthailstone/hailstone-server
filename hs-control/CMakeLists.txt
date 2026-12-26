@@ -182,7 +182,18 @@ if(HAILSTORM_BUILD_ADMIN_GUI)
 			"${HS_WEB_SRC}/.npmrc" "${HS_WEB_SRC}/tools/*" "${HS_WEB_SRC}/vendor/*.tgz")
 		file(GLOB HS_LUA_BINDINGS CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/zone/*.cpp"
 			"${PROJECT_SOURCE_DIR}/zone/event_codes.h" "${PROJECT_SOURCE_DIR}/common/ruletypes.h")
-		set(HS_WEB_INPUTS ${HS_WEB_SOURCES} ${HS_WEB_TOP} ${HS_LUA_BINDINGS} "${PROJECT_SOURCE_DIR}/docs/server/management.md" "${PROJECT_SOURCE_DIR}/docs/server/control-reference.md")
+		# headers the GUI's tests compare its tables with
+		set(HS_WEB_HEADERS
+			"${PROJECT_SOURCE_DIR}/common/item_data.h"
+			"${PROJECT_SOURCE_DIR}/common/repositories/base/base_aa_ability_repository.h"
+			"${PROJECT_SOURCE_DIR}/common/repositories/base/base_aa_rank_effects_repository.h"
+			"${PROJECT_SOURCE_DIR}/common/repositories/base/base_aa_rank_prereqs_repository.h"
+			"${PROJECT_SOURCE_DIR}/common/repositories/base/base_aa_ranks_repository.h"
+			"${PROJECT_SOURCE_DIR}/common/repositories/base/base_items_repository.h"
+			"${PROJECT_SOURCE_DIR}/common/repositories/base/base_spells_new_repository.h"
+			"${PROJECT_SOURCE_DIR}/common/spdat.h"
+			"${PROJECT_SOURCE_DIR}/zone/aa.h")
+		set(HS_WEB_INPUTS ${HS_WEB_HEADERS} ${HS_WEB_SOURCES} ${HS_WEB_TOP} ${HS_LUA_BINDINGS} "${PROJECT_SOURCE_DIR}/docs/server/management.md" "${PROJECT_SOURCE_DIR}/docs/server/control-reference.md")
 		add_custom_command(
 			OUTPUT "${HS_WEB_WORK}/built.stamp"
 			COMMAND ${CMAKE_COMMAND} -DSRC=${HS_WEB_SRC} -DWORK=${HS_WEB_WORK} -DOUT=${HS_WEB_OUT} -DNPM=${HS_NPM}

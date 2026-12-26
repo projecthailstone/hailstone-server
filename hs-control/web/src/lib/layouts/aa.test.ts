@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import abilityHeader from '../../../../../common/repositories/base/base_aa_ability_repository.h?raw';
-import ranksHeader from '../../../../../common/repositories/base/base_aa_ranks_repository.h?raw';
-import effectsHeader from '../../../../../common/repositories/base/base_aa_rank_effects_repository.h?raw';
-import prereqsHeader from '../../../../../common/repositories/base/base_aa_rank_prereqs_repository.h?raw';
-import aaHeader from '../../../../../zone/aa.h?raw';
+import abilityHeader from '@server/common/repositories/base/base_aa_ability_repository.h?raw';
+import ranksHeader from '@server/common/repositories/base/base_aa_ranks_repository.h?raw';
+import effectsHeader from '@server/common/repositories/base/base_aa_rank_effects_repository.h?raw';
+import prereqsHeader from '@server/common/repositories/base/base_aa_rank_prereqs_repository.h?raw';
+import aaHeader from '@server/zone/aa.h?raw';
 import { aaAbilityLayout, aaCategories, aaLayouts } from './aa';
 import { layouts } from './index';
 import type { Layout } from './types';

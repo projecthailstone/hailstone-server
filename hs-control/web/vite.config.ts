@@ -1,5 +1,6 @@
 import operatorGuide from './tools/operator-guide.mjs';
 import questApi from './tools/quest-api.mjs';
+import serverDir from './tools/server-dir.mjs';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig } from 'vitest/config';
 
@@ -7,6 +8,7 @@ import { defineConfig } from 'vitest/config';
 // CMake build (tools/build.cmake). Everything is bundled: the GUI works through a tunnel with no internet.
 export default defineConfig({
 	plugins: [operatorGuide(), questApi(), svelte()],
+	resolve: { alias: { '@server': serverDir } },
 	base: '/',
 	build: {
 		assetsDir: 'assets',

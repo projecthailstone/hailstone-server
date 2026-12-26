@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import repoHeader from '../../../../../common/repositories/base/base_items_repository.h?raw';
-import itemDataHeader from '../../../../../common/item_data.h?raw';
+import repoHeader from '@server/common/repositories/base/base_items_repository.h?raw';
+import itemDataHeader from '@server/common/item_data.h?raw';
 import {
 	augRestrictions,
 	augSlotTypes,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import repoHeader from '../../../../../common/repositories/base/base_spells_new_repository.h?raw';
+import repoHeader from '@server/common/repositories/base/base_spells_new_repository.h?raw';
 import { layouts } from './index';
 import { spellEffects } from './spellEffects';
 import { spellsLayout } from './spells';

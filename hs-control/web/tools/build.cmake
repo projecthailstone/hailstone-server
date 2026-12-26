@@ -32,6 +32,8 @@ file(COPY "${SRC}/tools/quest-api.mjs" "${SRC}/tools/quest-api.d.mts" DESTINATIO
 set(ENV{HS_LUA_ZONE_DIR} "${SRC}/../../zone")
 file(COPY "${SRC}/tools/operator-guide.mjs" "${SRC}/tools/operator-guide.d.mts" DESTINATION "${WORK}/tools")
 set(ENV{HS_OPERATOR_MANUAL} "${SRC}/../../docs/server/management.md")
+file(COPY "${SRC}/tools/server-dir.mjs" "${SRC}/tools/server-dir.d.mts" DESTINATION "${WORK}/tools")
+set(ENV{HS_SERVER_DIR} "${SRC}/../..")
 file(COPY "${SRC}/src" DESTINATION "${WORK}")
 
 # npm ci only when the lock changed (or node_modules is missing)
