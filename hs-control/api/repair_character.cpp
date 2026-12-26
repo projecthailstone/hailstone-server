@@ -411,15 +411,14 @@ http::Response RepairCharacterRestore(WorkerContext& ctx, const json& input, hs:
 		if (!taken_char.Success()) return CharacterUnavailable();
 		if (taken_char.RowCount() > 0)
 			return Conflict("That name is already used by another character. Provide a different name.");
-		auto taken_bot = ctx.db.QueryDatabase(fmt::format(
-			"SELECT bot_id FROM bot_data WHERE LOWER(name)=LOWER({}) LIMIT 1 FOR UPDATE",
-			quoted_name), false);
-		if (!taken_bot.Success()) {
-			const bool missing_table = taken_bot.ErrorNumber() == 1146 ||
-				taken_bot.ErrorMessage().find("doesn't exist") != std::string::npos;
-			if (!missing_table) return CharacterUnavailable();
-		} else if (taken_bot.RowCount() > 0) {
-			return Conflict("That name is already used by a bot. Provide a different name.");
+		// Ask first: a failed statement would abort the strict transaction. No bot_data table means no bots.
+		auto bots = ctx.db.QueryDatabase("SHOW TABLES LIKE 'bot\\_data'", false);
+		if (!bots.Success()) return CharacterUnavailable();
+		if (bots.RowCount() > 0) {
+			auto taken_bot = ctx.db.QueryDatabase(fmt::format(
+				"SELECT bot_id FROM bot_data WHERE LOWER(name)=LOWER({}) LIMIT 1 FOR UPDATE", quoted_name), false);
+			if (!taken_bot.Success()) return CharacterUnavailable();
+			if (taken_bot.RowCount() > 0) return Conflict("That name is already used by a bot. Provide a different name.");
 		}
 		auto updated = ctx.db.QueryDatabase(fmt::format(
 			"UPDATE character_data SET name={},deleted_at=NULL WHERE id={} AND deleted_at IS NOT NULL",

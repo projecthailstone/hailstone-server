@@ -276,12 +276,12 @@ inline void TestRepairCharacter(hs::control::WorkerContext& ctx)
 		auto input = baseRestore(9103);
 		input["name"] = "bothero";
 		refuseRestore(input, 9103, 409, "refuse restore when name is held by a bot");
-		input["name"] = "FreshName";
+		input["name"] = "freshNAME";
 		const auto r = restore(input);
 		Check(r.status == 200, "restore deleted character with explicit name");
 		const auto body = TestJson::parse(r.body);
-		Check(body.at("name") == "FreshName" &&
-		      one("SELECT name FROM character_data WHERE id=9103") == "FreshName" &&
+		Check(body.at("name") == "Freshname" &&
+		      one("SELECT name FROM character_data WHERE id=9103") == "Freshname" &&
 		      one("SELECT deleted_at IS NULL FROM character_data WHERE id=9103") == "1",
 			"explicit restore name saved");
 	}

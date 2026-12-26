@@ -226,6 +226,8 @@ inline void TestRepairItems(hs::control::WorkerContext& ctx)
 		404, "refuse add for deleted character");
 
 	// Live lease refusal for both add and keys.
+	Check(sql("REPLACE INTO hs_holders(holder_id,kind,epoch,machine,pid,build,started_at,heartbeat_at) "
+	          "VALUES('repair-items-zone',2,1,'fixture',1,'fixture',NOW(3),NOW(3))"), "seed repair items holder");
 	Check(sql("INSERT INTO hs_character_online(character_id,account_id,state,holder_id,holder_epoch,lease_token,"
 	          "zone_id,instance_id,session_id,acquired_at,updated_at) "
 	          "VALUES(1,1,1,'repair-items-zone',1,1,1,0,1,NOW(3),NOW(3))"), "seed live lease for repair items");
@@ -234,6 +236,7 @@ inline void TestRepairItems(hs::control::WorkerContext& ctx)
 	refuseKeys({{"character", 1}, {"action", "add"}, {"item_id", 920001}, {"reason", "lease live"}},
 		409, "repair.keys.add", "refuse key add when online lease is live");
 	Check(sql("DELETE FROM hs_character_online WHERE character_id=1"), "clear live lease");
+	Check(sql("DELETE FROM hs_holders WHERE holder_id='repair-items-zone'"), "clear repair items holder");
 
 	// Fill remaining general slots (29..32) and verify 409 when full (never uses equipment/bank/cursor).
 	for (int i = 0; i < 4; ++i) {
