@@ -1,5 +1,14 @@
 # The management system, step 4: hs-control, Quests and Content
 
+**Keyring and offline inventory repairs.** With `players.read`, `GET repair/keys?character=<id>` lists a
+character's keyring entries with item names from content. With `players.manage` as well, `POST repair/keys`
+adds or removes keyring entries, `POST repair/item/remove` deletes a single inventory row only when it still
+holds the expected item ID (refusing non-empty bags and recording the full removed row in the audit log), and
+`POST repair/item/add` places an item into the first empty general inventory slot (23–32, refusing unknown,
+retired or conflicting lore items and validating stack or charge limits). Because zones hold inventory and
+keyring state in memory, every write requires a reason and is refused while world reports the character online
+or its online lease is live.
+
 **Character move and restore.** `GET repair/character?character=<id>` (`players.read`) inspects a character's
 saved zone, coordinates, deletion state and stripped original name. Moving an active character to a zone's
 version-0 safe point (`POST repair/character/move`) or restoring a soft-deleted character

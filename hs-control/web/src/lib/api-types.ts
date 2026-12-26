@@ -66,6 +66,10 @@ export const ROUTES = [
 	'POST titles',
 	'POST repair/parcel',
 	'POST repair/mail',
+	'GET repair/keys',
+	'POST repair/keys',
+	'POST repair/item/remove',
+	'POST repair/item/add',
 	'GET repair/character',
 	'POST repair/character/move',
 	'POST repair/character/restore',
@@ -1569,4 +1573,60 @@ export interface RepairCharacterRestoreAnswer {
 	character: number;
 	name: string;
 	previous_name: string;
+}
+
+// --- player support repairs: keyring and offline inventory (GET/POST repair/keys, POST repair/item/remove, POST repair/item/add) ---
+
+export interface RepairKeyRow {
+	id: number;
+	item_id: number;
+	name: string;
+}
+
+export interface RepairKeysList {
+	character: number;
+	keys: RepairKeyRow[];
+}
+
+export interface RepairKeysRequest {
+	character: number;
+	action: 'add' | 'remove';
+	item_id: number;
+	reason: string;
+}
+
+export interface RepairKeysAnswer {
+	message: string;
+	character: number;
+	action: 'add' | 'remove';
+	item_id: number;
+}
+
+export interface RepairItemRemoveRequest {
+	character: number;
+	slot: number;
+	expected_item_id: number;
+	reason: string;
+}
+
+export interface RepairItemRemoveAnswer {
+	message: string;
+	character: number;
+	slot: number;
+	item_id: number;
+}
+
+export interface RepairItemAddRequest {
+	character: number;
+	item_id: number;
+	charges: number;
+	reason: string;
+}
+
+export interface RepairItemAddAnswer {
+	message: string;
+	character: number;
+	slot: number;
+	item_id: number;
+	charges: number;
 }
