@@ -18,6 +18,7 @@
 // Every section's routes in one place (hs-control/main.cpp, `hs-control routes:dump`, and the GUI's route-coverage
 // test, tests/hs_control_routes_test.h).
 
+#include "hs-control/api/repair.h"
 #include "hs-control/api/common.h"
 #include "hs-control/api/definitions.h"
 #include "hs-control/api/live_inspect.h"
@@ -54,6 +55,10 @@ void RegisterAll(http::Router& router, Services& services, const EQEmuConfig* co
 	RegisterResume(router, services);
 	RegisterOperations(router, services);
 	RegisterDefinitions(router, services, config);
+	RegisterRepairCharacter(router, services, config);
+	RegisterRepairDelivery(router, services, config);
+	RegisterRepairItems(router, services, config);
+	RegisterRepairPetitions(router, services, config);
 	RegisterRuleWrites(router, services);
 	RegisterPlayerEvents(router, services);
 	RegisterSupport(router, services);

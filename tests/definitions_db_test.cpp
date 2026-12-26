@@ -4816,6 +4816,11 @@ void TestAudit(WorkerContext& ctx)
 }
 } // namespace
 
+#include "tests/repair_character_db_test.h"
+#include "tests/repair_delivery_db_test.h"
+#include "tests/repair_items_db_test.h"
+#include "tests/repair_petitions_db_test.h"
+
 int main(int argc, char** argv) try
 {
 	const bool split = argc == 2 && std::string_view(argv[1]) == "--disposable-split-fixture";
@@ -4835,6 +4840,10 @@ int main(int argc, char** argv) try
 		return 0;
 	}
 	TestTitles(ctx);
+	TestRepairCharacter(ctx);
+	TestRepairDelivery(ctx);
+	TestRepairItems(ctx);
+	TestRepairPetitions(ctx);
 	TestFlags(ctx);
 	TestNpcSpellValidation();
 	TestSpawnEntryValidation();

@@ -9,6 +9,10 @@
 	import type { StoragePage } from '../lib/api-types';
 
 	import MercenaryDirectory from '../components/MercenaryDirectory.svelte';
+	import RepairCharacter from '../components/RepairCharacter.svelte';
+	import RepairDelivery from '../components/RepairDelivery.svelte';
+	import RepairItems from '../components/RepairItems.svelte';
+	import RepairPetitions from '../components/RepairPetitions.svelte';
 
 	let directory = $state(false);
 	const read = $derived(can('players.read') && can('logs.read'));
@@ -146,6 +150,14 @@
 			Page {offset / 50 + 1}
 			<button disabled={!page.more} onclick={() => inspect(tab, offset + 50)}>Next</button>
 		</div>
+	{/if}
+	{#if page && can('players.manage')}
+		{#key page.id}
+			<RepairCharacter character={Number(page.id)} />
+			<RepairDelivery character={Number(page.id)} />
+			<RepairItems character={Number(page.id)} />
+			<RepairPetitions character={Number(page.id)} />
+		{/key}
 	{/if}
 {/if}
 
