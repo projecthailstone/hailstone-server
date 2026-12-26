@@ -1,6 +1,7 @@
 #include "hs-control/api/transactional.h"
 #include "hs-control/api/definitions.h"
 #include "hs-control/api/flag_references.h"
+#include "hs-control/api/offline_character.h"
 #include "hs-control/world_link.h"
 #include "common/eqemu_config.h"
 #include "common/hs_live_ops.h"
@@ -567,17 +568,10 @@ void RegisterDefinitions(http::Router& router, Services& s, const EQEmuConfig* c
 					const auto action = StringField(input, "action").value_or("");
 					if (!titles || (action != "grant" && action != "revoke")) return run(false);
 					const auto id = input.find("char_id");
-					if (id == input.end() || !id->is_number_unsigned() || !id->get<uint64_t>()) return run(false); // Titles refuses it
+					if (id == input.end() || !id->is_number_unsigned() || !id->get<uint64_t>() ||
+					    id->get<uint64_t>() > UINT32_MAX) return run(false); // Titles refuses it
 					const auto character = id->get<uint64_t>();
-					const auto unknown = Response::Error(503, "unavailable",
-						"World cannot say whether the character is online. Nothing was changed.");
-					if (!s.world || !s.world->Connected()) return reply(unknown);
-					s.world->Request("players.online", {{"id", character}},
-						[run, reply, unknown](WorldLink::Result r) {
-							if (!r.answered || r.status != protocol::Status::Ok || !r.body.is_object() ||
-							    !r.body.contains("online") || !r.body.at("online").is_boolean()) return reply(unknown);
-							run(r.body.at("online").get<bool>());
-						}, 5000);
+					AskWorldOnline(s, static_cast<uint32_t>(character), reply, run);
 				});
 		}
 	}

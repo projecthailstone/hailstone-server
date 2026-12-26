@@ -1,7 +1,7 @@
 #include "hs-control/api/transactional.h"
 #include "hs-control/api/common.h"
+#include "hs-control/api/offline_character.h"
 #include "common/hs_audit.h"
-#include "common/hs_world_warm.h"
 #include "common/skills.h"
 #include "fmt/format.h"
 
@@ -206,9 +206,7 @@ Response Membership(WorkerContext& ctx, const json& input, bool grant, hs::audit
 		"SELECT id FROM character_data WHERE id={} AND deleted_at IS NULL FOR UPDATE", character));
 	if (!owner.Success()) return Unavailable();
 	if (!owner.RowCount()) return Conflict("Character is unavailable.");
-	const auto lease = hs::warm::ReadLease(ctx.db, character, holder_dead_s, true);
-	if (lease.error) return Unavailable();
-	if (online_in_world || lease.Live()) return Conflict("The character is online. Log them out before changing title sets.");
+	if (auto refused = RefuseOnline(ctx, character, holder_dead_s, online_in_world, "changing title sets")) return *refused;
 	const auto where = fmt::format("char_id={} AND title_set={}", character, set);
 	auto found = ctx.db.QueryDatabase("SELECT id FROM player_titlesets WHERE " + where + " FOR UPDATE");
 	if (!found.Success()) return Unavailable();
