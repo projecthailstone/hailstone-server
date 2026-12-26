@@ -649,10 +649,20 @@ StepResult SendFinal(uint32 budget_ms, bool inject)
 	}
 	const uint64 used = NowMs() - frozen_at;
 	const uint64 left = used >= budget_ms ? 1 : budget_ms - used;
+	const uint32 retention_remaining_ms = zone ? zone->ControlRetentionRemainingMs() : 0;
 	r.bytes   = blob.size();
 	r.players = static_cast<uint32>(entity_list.GetClientList().size());
-	SendControl({{"op", zm::op::kState}, {"phase", "final"}, {"bytes", r.bytes}, {"deadline_left_ms", left},
-	             {"players", r.players}});
+	nlohmann::json final_msg = {
+		{"op", zm::op::kState},
+		{"phase", "final"},
+		{"bytes", r.bytes},
+		{"deadline_left_ms", left},
+		{"players", r.players},
+	};
+	if (retention_remaining_ms != 0) {
+		final_msg["retention_remaining_ms"] = retention_remaining_ms;
+	}
+	SendControl(final_msg);
 	SendState(std::move(blob));
 	r.ok = true;
 	return r;
@@ -804,6 +814,16 @@ CommitResult Commit(uint64 expected_epoch)
 	}
 	r.ok = true;
 	return r;
+}
+
+void ApplyRetention(uint32 remaining_ms)
+{
+	if (!zone || remaining_ms == 0) {
+		return;
+	}
+	if (zone->RestoreControlRetention(remaining_ms)) {
+		LogInfo("ZoneMove: restored control retention ([{}] ms remaining)", zone->ControlRetentionRemainingMs());
+	}
 }
 
 void TakenOver(uint64 epoch, const std::vector<std::pair<uint32, std::string>> &characters,

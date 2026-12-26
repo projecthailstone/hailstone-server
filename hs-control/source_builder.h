@@ -23,6 +23,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -38,6 +39,23 @@ struct SourceBuilderConfig {
 	std::string server_dir;
 	std::string release_script_for_tests; // absolute path override for testing
 };
+
+// Parallelism/clean options for one source build. jobs absent keeps the previous behaviour exactly
+// (BUILD_JOBS=2); present it must be within 1..64. clean asks hs-release not to reuse
+// the compiler (ccache) or this manifest's vcpkg cache; it never deletes an existing release.
+inline constexpr int kMinSourceBuildJobs = 1;
+inline constexpr int kMaxSourceBuildJobs = 64;
+inline constexpr int kDefaultSourceBuildJobs = 2;
+
+struct SourceBuildOptions {
+	std::optional<int> jobs;
+	bool clean = false;
+	int EffectiveJobs() const { return jobs.value_or(kDefaultSourceBuildJobs); }
+};
+
+// Parse the optional "jobs"/"clean" fields of a POST source/build body. Absent fields keep the defaults
+// above; any other type, or a jobs value outside 1..64, fails with error set (the route replies 400).
+bool ParseSourceBuildOptions(const nlohmann::json& body, SourceBuildOptions& out, std::string& error);
 
 struct SourceBranchStatus {
 	bool configured = false;
@@ -64,6 +82,8 @@ public:
 	// builder is shutting down, or already busy.
 	uint64_t Start(uint32_t owner_id, const std::string& owner_name,
 		const std::string& expected_sha, std::string& error);
+	uint64_t Start(uint32_t owner_id, const std::string& owner_name,
+		const std::string& expected_sha, const SourceBuildOptions& options, std::string& error);
 
 	// Cancel a running or queued job.  Returns true if the cancel request was
 	// accepted (the job existed and belonged to this owner).
@@ -83,7 +103,7 @@ private:
 	enum class WorkerState { Idle, Queued, Running, Inspecting, Switching };
 
 	void WorkerLoop();
-	bool ExecuteBuild(uint64_t job_id, const std::string& expected_sha);
+	bool ExecuteBuild(uint64_t job_id, const std::string& expected_sha, const SourceBuildOptions& options);
 	void CancelActiveChild();
 
 	Jobs& m_jobs;
@@ -96,6 +116,7 @@ private:
 	uint64_t m_active_job_id = 0;
 	uint32_t m_active_owner_id = 0;
 	std::string m_active_expected_sha;
+	SourceBuildOptions m_active_options;
 
 	bool m_stop_requested = false;
 	bool m_cancel_requested = false;

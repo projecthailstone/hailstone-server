@@ -5816,14 +5816,13 @@ A review of the parity work against Hailstone's own architecture led to these ch
 - Database export runs the `world` beside hs-control, which is the current release in a release layout.
 - A crash event without a local report names the node that recorded it.
 - Queued currency edits read the Content definition before locking the character.
+- Title set grants and revocations refuse a character that world holds in a zone, or whose online lease is live, with 409 and an audit row. They are refused with 503 when world cannot answer.
 - Live inventory and loot edits refuse to hand out a retired item or augment.
 - Rules reload receipts need servertalk 4 like Logs receipts, so a mixed-version cluster does not wait on zones that
   never send one. A refused opcodes or AA data reload no longer stays pending for good.
 
 Still open:
 
-- Title set grant and revoke write `player_titlesets` while the character may be online. world-ha.md 5.6 would refuse
-  that; the earlier live probe relied on it. Decide which behaviour to keep.
 - Offline maintenance cannot see running zones when `UnitMode` and `LeaseMode` are 0. Stopping every zone is still
   the operator's precondition.
 - Backup archives, crash reports, crash alerts and release builds work only on hs-control's own machine. Releases do

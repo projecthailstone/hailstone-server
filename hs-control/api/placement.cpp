@@ -531,7 +531,7 @@ void RegisterPlacement(http::Router& router, Services& s)
 				}
 				const auto players = WorldPlayerCount(world.body, zone);
 				if (!players) {
-					Finish(s, actor, reply)(Cluster::Answer{409, "zone_status_unavailable", "World has no unique, ready base-zone player count; no stop was sent"});
+					Finish(s, actor, reply)(Cluster::Answer{409, "zone_status_unavailable", "World cannot confirm the zone is empty yet, as happens for a few seconds after a start or move. Try again shortly; no stop was sent"});
 					return;
 				}
 				if (*players != 0) {

@@ -348,6 +348,7 @@ public:
 	virtual void StartShadow(const Prepare &p) = 0;                // the zone thread, frozen (OnShadowStarted)
 	virtual void Apply(std::string blob, bool final_state) = 0;    // Z: check and apply (OnApplied)
 	virtual void Commit(uint64_t expected_epoch) = 0;              // Z: E -> E+1, the owner claim (OnCommitted)
+	virtual void ApplyRetention(uint32_t remaining_ms) { (void) remaining_ms; } // Z: restore control retention after commit
 	virtual void Run() = 0;                                        // Z: Resume (step 7), world held until end_forward
 	virtual void Forward(uint16_t opcode, std::string message) = 0; // Z: a held world message, in order
 	virtual void EndForward() = 0;                                 // Z: world's own messages go
@@ -396,6 +397,7 @@ private:
 	Timings     m_times;
 	bool        m_final_announced = false; // move.state {final} came: the next blob is the final
 	uint64_t    m_deadline_left_ms = 0;
+	uint32_t    m_retention_remaining_ms = 0; // control retention carried from the source's final state
 	uint64_t    m_final_at_ms = 0;          // when the final arrived (its budget counts from here)
 	uint64_t    m_step_ms = 0;
 	uint64_t    m_start_ms = 0;

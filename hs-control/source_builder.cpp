@@ -82,6 +82,46 @@ static bool IsValidBranchName(const std::string& branch)
 	return true;
 }
 
+bool ParseSourceBuildOptions(const nlohmann::json& body, SourceBuildOptions& out, std::string& error)
+{
+	error.clear();
+	out = SourceBuildOptions{};
+	if (!body.is_object()) {
+		error = "source build request must be a JSON object";
+		return false;
+	}
+	if (body.contains("jobs")) {
+		const auto& value = body["jobs"];
+		int64_t jobs = 0;
+		if (value.is_number_unsigned()) {
+			const uint64_t wide = value.get<uint64_t>();
+			if (wide > static_cast<uint64_t>(kMaxSourceBuildJobs)) {
+				error = "jobs must be an integer between 1 and 64";
+				return false;
+			}
+			jobs = static_cast<int64_t>(wide);
+		} else if (value.is_number_integer()) {
+			jobs = value.get<int64_t>();
+		} else {
+			error = "jobs must be an integer between 1 and 64";
+			return false;
+		}
+		if (jobs < kMinSourceBuildJobs || jobs > kMaxSourceBuildJobs) {
+			error = "jobs must be an integer between 1 and 64";
+			return false;
+		}
+		out.jobs = static_cast<int>(jobs);
+	}
+	if (body.contains("clean")) {
+		if (!body["clean"].is_boolean()) {
+			error = "clean must be true or false";
+			return false;
+		}
+		out.clean = body["clean"].get<bool>();
+	}
+	return true;
+}
+
 static std::string ReleasesDir(const std::string& server_dir)
 {
 	return (std::filesystem::path(server_dir) / "releases").string();
@@ -132,8 +172,18 @@ SourceBuilder::~SourceBuilder()
 uint64_t SourceBuilder::Start(uint32_t owner_id, const std::string& owner_name,
 	const std::string& expected_sha, std::string& error)
 {
+	return Start(owner_id, owner_name, expected_sha, SourceBuildOptions{}, error);
+}
+
+uint64_t SourceBuilder::Start(uint32_t owner_id, const std::string& owner_name,
+	const std::string& expected_sha, const SourceBuildOptions& options, std::string& error)
+{
 	if (!IsLowerHex40(expected_sha)) {
 		error = "expected commit SHA must be 40 lowercase hex characters";
+		return 0;
+	}
+	if (options.jobs && (*options.jobs < kMinSourceBuildJobs || *options.jobs > kMaxSourceBuildJobs)) {
+		error = "jobs must be an integer between 1 and 64";
 		return 0;
 	}
 
@@ -148,12 +198,15 @@ uint64_t SourceBuilder::Start(uint32_t owner_id, const std::string& owner_name,
 	}
 
 	nlohmann::json request{{"sha", expected_sha}};
+	if (options.jobs) request["jobs"] = *options.jobs;
+	if (options.clean) request["clean"] = true;
 	uint64_t id = m_jobs.Create("source_build", owner_id, owner_name, std::move(request));
 
 	m_state = WorkerState::Queued;
 	m_active_job_id = id;
 	m_active_owner_id = owner_id;
 	m_active_expected_sha = expected_sha;
+	m_active_options = options;
 	m_cancel_requested = false;
 
 	m_cv.notify_one();
@@ -372,6 +425,7 @@ void SourceBuilder::WorkerLoop()
 	for (;;) {
 		uint64_t job_id = 0;
 		std::string expected_sha;
+		SourceBuildOptions options;
 
 		{
 			std::unique_lock<std::mutex> lk(m_mutex);
@@ -392,6 +446,7 @@ void SourceBuilder::WorkerLoop()
 			m_state = WorkerState::Running;
 			job_id = m_active_job_id;
 			expected_sha = m_active_expected_sha;
+			options = m_active_options;
 			// Do NOT reset m_cancel_requested here — a cancel that arrived
 			// while the job was still Queued must be honoured.
 		}
@@ -401,7 +456,7 @@ void SourceBuilder::WorkerLoop()
 
 		bool cancelled = false;
 		try {
-			cancelled = ExecuteBuild(job_id, expected_sha);
+			cancelled = ExecuteBuild(job_id, expected_sha, options);
 		} catch (...) {
 			// Safety net: ensure no child outlives us.
 #ifndef _WIN32
@@ -414,6 +469,7 @@ void SourceBuilder::WorkerLoop()
 			m_active_job_id = 0;
 			m_active_owner_id = 0;
 			m_active_expected_sha.clear();
+			m_active_options = SourceBuildOptions{};
 			continue;
 		}
 
@@ -429,6 +485,7 @@ void SourceBuilder::WorkerLoop()
 			m_active_job_id = 0;
 			m_active_owner_id = 0;
 			m_active_expected_sha.clear();
+			m_active_options = SourceBuildOptions{};
 			m_cancel_requested = false;
 		}
 	}
@@ -474,7 +531,8 @@ void SourceBuilder::CancelActiveChild()
 	m_child_pgid = -1;
 }
 
-bool SourceBuilder::ExecuteBuild(uint64_t job_id, const std::string& expected_sha)
+bool SourceBuilder::ExecuteBuild(uint64_t job_id, const std::string& expected_sha,
+	const SourceBuildOptions& options)
 {
 	namespace fs = std::filesystem;
 	auto cancellation_requested = [this]() {
@@ -545,12 +603,18 @@ bool SourceBuilder::ExecuteBuild(uint64_t job_id, const std::string& expected_sh
 	}
 
 	// --- Build environment (owned strings keep c_str() pointers alive) ---
+	// jobs/clean reach the script only as the validated BUILD_JOBS integer and the fixed clean flags/env
+	// below: nothing caller-supplied is interpolated, and no shell is involved (posix_spawn argv/envp).
 	std::string env_hs_src = "HS_SRC=" + m_config.source_dir;
 	std::string env_hs_server = "HS_SERVER=" + m_config.server_dir;
 	std::string env_hs_releases = "HS_RELEASES=" + ReleasesDir(m_config.server_dir);
 	std::string env_hs_build_cache = "HS_BUILD_CACHE=" + BuildCacheDir(m_config.server_dir);
+	const std::string jobs_string = std::to_string(options.EffectiveJobs());
+	std::string env_build_jobs = "BUILD_JOBS=" + jobs_string;
+	std::string env_clean_cache = "HS_RELEASE_CLEAN_CACHE=1";
+	std::string env_ccache_disable = "CCACHE_DISABLE=1";
 
-	char* envp[] = {
+	std::vector<char*> env_strings{
 		const_cast<char*>("PATH=/usr/local/bin:/usr/bin:/bin"),
 		const_cast<char*>("LANG=C.UTF-8"),
 		const_cast<char*>("HOME=/tmp"),
@@ -561,16 +625,25 @@ bool SourceBuilder::ExecuteBuild(uint64_t job_id, const std::string& expected_sh
 		const_cast<char*>(env_hs_server.c_str()),
 		const_cast<char*>(env_hs_releases.c_str()),
 		const_cast<char*>(env_hs_build_cache.c_str()),
-		const_cast<char*>("BUILD_JOBS=2"),
-		nullptr
+		const_cast<char*>(env_build_jobs.c_str()),
 	};
+	if (options.clean) {
+		env_strings.push_back(const_cast<char*>(env_clean_cache.c_str()));
+		env_strings.push_back(const_cast<char*>(env_ccache_disable.c_str()));
+	}
+	env_strings.push_back(nullptr);
+	char** envp = env_strings.data();
 
-	// --- Build argv ---
-	char* argv[] = {
+	// --- Build argv: the commit, then --clean-cache when asked. The job count goes by BUILD_JOBS only, which an
+	// older checkout's hs-release also reads; --clean-cache is an argument so that such a script refuses it
+	// instead of building from caches it was asked not to use.
+	std::vector<char*> argv_storage{
 		const_cast<char*>(script_path.c_str()),
 		const_cast<char*>(sha.c_str()),
-		nullptr
 	};
+	if (options.clean) argv_storage.push_back(const_cast<char*>("--clean-cache"));
+	argv_storage.push_back(nullptr);
+	char** argv = argv_storage.data();
 
 	// --- File actions: redirect stdout/stderr to /dev/null, new process group ---
 	posix_spawn_file_actions_t file_actions;
@@ -725,7 +798,7 @@ bool SourceBuilder::ExecuteBuild(uint64_t job_id, const std::string& expected_sh
 
 #else // _WIN32
 
-bool SourceBuilder::ExecuteBuild(uint64_t job_id, const std::string&)
+bool SourceBuilder::ExecuteBuild(uint64_t job_id, const std::string&, const SourceBuildOptions&)
 {
 	m_jobs.Finish(job_id, JobState::Error,
 		nlohmann::json{{"error", "source builder is not supported on this platform"}});

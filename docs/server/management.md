@@ -1142,7 +1142,17 @@ With `deploy.run`, choose **Build current HEAD** to run the configured clean
 checkout's current commit through `utils/release/hs-release`. `POST source/build`
 requires `{"sha": "<40 lowercase hex>"}` naming the commit shown by
 `GET source/status` (missing or malformed values return 400) and records that
-SHA in the audit log. HS Control checks the tree again before starting, fails
+SHA in the audit log. Two options are optional: `jobs` (an integer from 1 to
+64; any other type or range returns 400) sets the parallel build jobs passed
+to `hs-release` as `BUILD_JOBS`, never through a shell,
+and when absent the previous behaviour is unchanged (`BUILD_JOBS=2`, one
+build at a time); `clean` (a boolean, default false; any other type returns
+400) asks `hs-release` not to reuse caches for this build: it removes only
+the per-commit work directory and this manifest's vcpkg folder under the
+builder-owned `build-cache`, and disables ccache reuse (`CCACHE_DISABLE=1`).
+`clean` never touches the source checkout, mirrors, downloads or a caller
+named path, and never deletes an existing release or `.partial` output —
+those are still refused. HS Control checks the tree again before starting, fails
 the job without running `utils/release/hs-release` if HEAD differs from the
 requested SHA, never changes branches or fetches, and runs one build at a time.
 The job produces a complete unsigned release under `releases/<sha>.partial`; it
@@ -2139,8 +2149,12 @@ over progression requirements, then special conditions. Search includes
 referenced items. Set suggestions show the number of sibling definitions.
 Character names in results, character lookup and set membership lists
 require `players.read`. Granting
-or revoking a set requires `players.manage` as well as publish access.
-Revoke outstanding grants before deleting the last title in a set or moving it
+or revoking a set requires `players.manage` as well as publish access. It also
+requires the character to be offline: HS Control asks world whether it is in a
+zone and also reads the character's online lease. Either returns 409; a world
+that cannot answer, or an unreadable lease, returns 503. The refusal is audited. Log the character
+out before changing title sets. Revoke outstanding grants before deleting the
+last title in a set or moving it
 to another set. Reload titles and check availability with the affected character.
 The reload replaces both the title directory and online characters’ cached
 set grants. Revoking access leaves a previously worn title unchanged.

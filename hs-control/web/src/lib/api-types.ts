@@ -1429,9 +1429,13 @@ export interface SourceBranchResult {
 	selected: boolean;
 }
 
-/** POST source/build: 40-character lowercase hex commit SHA shown by GET source/status. */
+/** POST source/build: 40-character lowercase hex commit SHA shown by GET source/status.
+ *  jobs: optional integer 1..64 (parallel build jobs; server default when omitted).
+ *  clean: optional boolean (default false; do not reuse the compiler/vcpkg cache for this build). */
 export interface SourceBuildRequest {
 	sha: string;
+	jobs?: number;
+	clean?: boolean;
 }
 
 export interface SourceBuildStarted {

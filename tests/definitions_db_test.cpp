@@ -93,7 +93,18 @@ void Fixture(WorkerContext& ctx, bool split)
 		"hs_content_holds(name VARCHAR(32) PRIMARY KEY,reason VARCHAR(255) NOT NULL DEFAULT '',deploy_id BIGINT UNSIGNED NOT NULL DEFAULT 0,since DATETIME(3) NOT NULL)",
 		"player_event_log_settings(id BIGINT PRIMARY KEY,event_name VARCHAR(64),event_enabled TINYINT,retention_days INT,etl_enabled TINYINT,discord_webhook_id INT)",
 		"player_event_logs(id BIGINT PRIMARY KEY,account_id BIGINT,character_id BIGINT,zone_id INT,instance_id INT,event_type_id INT,event_type_name VARCHAR(64),created_at DATETIME,event_data TEXT)",
-		"fixture_refs(id INT PRIMARY KEY, content_flags VARCHAR(100), content_flags_disabled VARCHAR(100))"
+		"fixture_refs(id INT PRIMARY KEY, content_flags VARCHAR(100), content_flags_disabled VARCHAR(100))",
+		"hs_character_online(character_id INT UNSIGNED PRIMARY KEY, account_id INT UNSIGNED NOT NULL, "
+		"state TINYINT UNSIGNED NOT NULL, holder_id VARCHAR(64) NOT NULL, holder_epoch BIGINT UNSIGNED NOT NULL, "
+		"lease_token BIGINT UNSIGNED NOT NULL, zone_id INT UNSIGNED NOT NULL, instance_id INT UNSIGNED NOT NULL, "
+		"session_id BIGINT UNSIGNED NOT NULL, unit_seq BIGINT UNSIGNED NOT NULL DEFAULT 0, "
+		"save_seq BIGINT UNSIGNED NOT NULL DEFAULT 0, transit_until DATETIME(3) NULL, "
+		"acquired_at DATETIME(3) NOT NULL, updated_at DATETIME(3) NOT NULL)",
+		"hs_holders(holder_id VARCHAR(64) PRIMARY KEY, kind TINYINT UNSIGNED NOT NULL, "
+		"epoch BIGINT UNSIGNED NOT NULL, role TINYINT UNSIGNED NOT NULL DEFAULT 0, "
+		"lock_conn_id BIGINT UNSIGNED NOT NULL DEFAULT 0, main_conn_id BIGINT UNSIGNED NOT NULL DEFAULT 0, "
+		"machine VARCHAR(64) NOT NULL, pid INT UNSIGNED NOT NULL, proc_start BIGINT UNSIGNED NOT NULL DEFAULT 0, "
+		"build VARCHAR(64) NOT NULL, started_at DATETIME(3) NOT NULL, heartbeat_at DATETIME(3) NOT NULL)"
 	}) {
 		if (!ctx.db.QueryDatabase(std::string("CREATE TABLE ") + schema + " ENGINE=InnoDB").Success())
 			throw std::runtime_error("fixture schema");
@@ -180,12 +191,60 @@ void TestTitles(WorkerContext& ctx)
 	};
 	Check(assignment("grant", 10, 1) == 409 && assignment("grant", 9, 2) == 409,
 	      "reject absent title set and deleted character");
-	Check(assignment("grant", 9, 1) == 200 && assignment("grant", 9, 1) == 409, "grant once");
+	Check(ctx.db.QueryDatabase("INSERT INTO hs_holders (holder_id,kind,epoch,machine,pid,build,started_at,heartbeat_at) "
+	                           "VALUES('title-zone',2,1,'fixture',1,'fixture',NOW(3),NOW(3))").Success(),
+	      "online title fixture holder");
+	const auto lease = [&](int state, bool live) {
+		if (!ctx.db.QueryDatabase("DELETE FROM hs_character_online WHERE character_id=1").Success())
+			throw std::runtime_error("clear title lease");
+		if (!state) return;
+		Check(ctx.db.QueryDatabase(fmt::format(
+			"INSERT INTO hs_character_online (character_id,account_id,state,holder_id,holder_epoch,lease_token,"
+			"zone_id,instance_id,session_id,acquired_at,updated_at) "
+			"VALUES(1,1,{},'title-zone',1,1,1,0,1,NOW(3),NOW(3))", state)).Success(), "set title lease");
+		Check(ctx.db.QueryDatabase(fmt::format("UPDATE hs_holders SET heartbeat_at={} WHERE holder_id='title-zone'",
+		                                       live ? "NOW(3)" : "NOW(3)-INTERVAL 60 SECOND")).Success(),
+		      "set title holder heartbeat");
+	};
+	const auto reason = [] {
+		return json{{"action","grant"},{"set",9},{"char_id",1}};
+	};
+	lease(1, true);
+	auto online_grant = Call(ctx, true, reason());
+	Check(online_grant.status == 409 &&
+	      json::parse(online_grant.body).at("message") == "The character is online. Log them out before changing title sets." &&
+	      Rows(ctx, true, {{"action","grants"},{"set",9},{"q","Fixt"}}).empty(), "refuse online title grant");
+	auto audit = ctx.db.QueryDatabase("SELECT COUNT(*) FROM hs_audit_log WHERE action='titles.grant' "
+	                                  "AND target_type='player_titlesets' AND target_key='9/1' AND result='denied' "
+	                                  "AND message='fixture'");
+	Check(audit.Success() && audit.RowCount() == 1 && std::string(audit.begin()[0]) == "1",
+	      "audit online title refusal");
+	lease(1, false);
+	Check(assignment("grant", 9, 1) == 200, "allow grant with a stale held lease");
+	lease(1, true);
+	auto online_revoke = Call(ctx, true, {{"action","revoke"},{"set",9},{"char_id",1}});
+	Check(online_revoke.status == 409 &&
+	      json::parse(online_revoke.body).at("message") == "The character is online. Log them out before changing title sets." &&
+	      Rows(ctx, true, {{"action","grants"},{"set",9},{"q","Fixt"}}).size() == 1, "refuse online title revoke");
+	lease(0, false);
+	hs::audit::Entry world_entry;
+	world_entry.action      = "titles.revoke";
+	world_entry.target_type = "player_titlesets";
+	world_entry.message     = "fixture";
+	Check(api::Titles(ctx, {{"action","revoke"},{"set",9},{"char_id",1},{"reason","fixture"}}, world_entry, 15, true).status == 409,
+	      "refuse a title revoke for a character world holds, with no lease");
+	Check(assignment("grant", 9, 1) == 409, "grant once");
 	auto grants = Rows(ctx, true, {{"action","grants"},{"set",9},{"q","Fixt"}});
 	Check(grants.size() == 1 && grants[0]["title_set"] == "9" && grants[0]["char_id"] == "1", "list grants");
 	json remove = {{"action","delete"},{"before",updated},{"row",updated}};
 	Check(Call(ctx, true, remove).status == 409, "protect last assigned title");
 	Check(assignment("revoke", 9, 1) == 200 && assignment("revoke", 9, 1) == 409, "revoke once");
+	Check(ctx.db.QueryDatabase("RENAME TABLE hs_character_online TO hs_title_leases_saved").Success(),
+	      "hide title lease table");
+	auto unknown = Call(ctx, true, reason());
+	Check(unknown.status == 503, "refuse title grant when online state is unknown");
+	Check(ctx.db.QueryDatabase("RENAME TABLE hs_title_leases_saved TO hs_character_online").Success(),
+	      "restore title lease table");
 	Check(Call(ctx, true, remove).status == 200 && Rows(ctx, true, {{"action","list"}}).empty(), "delete unassigned title");
 }
 

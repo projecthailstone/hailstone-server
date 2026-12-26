@@ -930,9 +930,11 @@ void TargetMove::OnMessage(const std::string &o, const nlohmann::json &body, uin
 	if (o == op::kState) {
 		const std::string phase = JsonString(body, "phase");
 		if (phase == "final") {
-			m_final_announced  = true;
-			m_deadline_left_ms = JsonU64(body, "deadline_left_ms");
-			m_final_at_ms      = now_ms;
+			m_final_announced        = true;
+			m_deadline_left_ms       = JsonU64(body, "deadline_left_ms");
+			m_retention_remaining_ms = static_cast<uint32_t>(
+				std::min<uint64_t>(JsonU64(body, "retention_remaining_ms"), UINT32_MAX));
+			m_final_at_ms            = now_ms;
 		}
 		else {
 			m_final_announced = false;
@@ -1052,6 +1054,9 @@ void TargetMove::OnCommitted(bool ok, const std::string &why, uint64_t epoch, ui
 	m_io.Send({{"op", op::kCommitted}, {"epoch", epoch}});
 	m_stage   = TargetStage::Running;
 	m_run_ms  = now_ms;
+	if (m_retention_remaining_ms != 0) {
+		m_io.ApplyRetention(m_retention_remaining_ms);
+	}
 	m_io.Run();
 	while (!m_early_forwards.empty()) {
 		auto f = std::move(m_early_forwards.front());

@@ -904,8 +904,8 @@ writes would race with that session's final `Save`, which rewrites the whole `ch
 | `SetMailKey` | `world/client.cpp:1035` | kept in world (UCS needs it before the zone loads), but the zone's `Client::Save` stops writing `mailkey` (`zone/zonedb.cpp:1176`); the column is written only by world. Today an old session's final save can overwrite the new key and break chat login |
 | `UpdateLiveChar` | `world/client.cpp:1546` | account table only; unchanged |
 
-There is no rename handler in `world/client.cpp` today (searched for `rename`). The future character and inventory
-edits in hs-control (management step 6) follow the delete rule.
+There is no rename handler in `world/client.cpp` today (searched for `rename`). Title set grants and revocations
+in hs-control follow the delete rule; the other character and inventory edits (management step 6) will too.
 
 ### 5.7 Account-level checks
 

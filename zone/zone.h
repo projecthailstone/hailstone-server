@@ -168,6 +168,7 @@ public:
 	uint32 GetSecondsBeforeIdle() const;
 	void SetSecondsBeforeIdle(uint32 seconds_before_idle);
 	bool KeepActiveForControl(uint32 duration_ms = 20'000);
+	bool RestoreControlRetention(uint32 remaining_ms);
 	bool ControlRetentionActive();
 	uint32 ControlRetentionRemainingMs();
 	bool ConsumeControlRetentionExpiry();

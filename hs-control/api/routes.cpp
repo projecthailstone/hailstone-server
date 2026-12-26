@@ -53,7 +53,7 @@ void RegisterAll(http::Router& router, Services& services, const EQEmuConfig* co
 	RegisterContent(router, services);
 	RegisterResume(router, services);
 	RegisterOperations(router, services);
-	RegisterDefinitions(router, services);
+	RegisterDefinitions(router, services, config);
 	RegisterRuleWrites(router, services);
 	RegisterPlayerEvents(router, services);
 	RegisterSupport(router, services);

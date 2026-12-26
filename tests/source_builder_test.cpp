@@ -533,6 +533,159 @@ static bool TestInvalidBranchName()
 	return true;
 }
 
+static bool TestBuildOptions()
+{
+	// JSON validation (the POST source/build route replies 400 when this fails).
+	{
+		SourceBuildOptions parsed;
+		std::string error;
+		auto parse = [&parsed, &error](const char* text) {
+			return ParseSourceBuildOptions(nlohmann::json::parse(text), parsed, error);
+		};
+		if (!parse("{}") || parsed.jobs || parsed.clean ||
+			parsed.EffectiveJobs() != kDefaultSourceBuildJobs) {
+			std::cerr << "T10 empty options not defaulted\n"; return false;
+		}
+		if (!parse(R"({"jobs":1,"clean":true})") || parsed.jobs != 1 || !parsed.clean) {
+			std::cerr << "T10 jobs 1/clean true not accepted\n"; return false;
+		}
+		if (!parse(R"({"jobs":64})") || parsed.jobs != 64 || parsed.clean) {
+			std::cerr << "T10 jobs 64 not accepted\n"; return false;
+		}
+		const std::vector<const char*> invalid = {
+			R"({"jobs":0})", R"({"jobs":65})", R"({"jobs":-1})", R"({"jobs":"4"})",
+			R"({"jobs":4.5})", R"({"jobs":4.0})", R"({"jobs":true})", R"({"jobs":null})",
+			R"({"clean":"true"})", R"({"clean":1})", R"({"clean":null})",
+		};
+		for (const char* text : invalid) {
+			if (parse(text) || error.empty()) {
+				std::cerr << "T10 invalid options accepted: " << text << "\n"; return false;
+			}
+		}
+	}
+
+	const std::string record_stub =
+		"printf '%s\\n' \"$@\" > \"$(dirname \"$0\")/argv.txt\"\n"
+		"printf 'BUILD_JOBS=%s\\nHS_RELEASE_CLEAN_CACHE=%s\\nCCACHE_DISABLE=%s\\n' "
+		"\"${BUILD_JOBS:-}\" \"${HS_RELEASE_CLEAN_CACHE:-}\" \"${CCACHE_DISABLE:-}\" "
+		"> \"$(dirname \"$0\")/env.txt\"\n"
+		"mkdir -p \"$HS_RELEASES/$1.partial\"\n"
+		"printf '{\"sha\":\"%s\"}' \"$1\" > \"$HS_RELEASES/$1.partial/release.json\"\n"
+		"exit 3\n";
+	auto read_lines = [](const fs::path& p) {
+		std::vector<std::string> lines;
+		std::ifstream in(p);
+		for (std::string line; std::getline(in, line);) lines.push_back(line);
+		return lines;
+	};
+	auto read_all = [](const fs::path& p) {
+		std::ifstream in(p);
+		std::stringstream ss;
+		ss << in.rdbuf();
+		return ss.str();
+	};
+
+	// Default options: argv and environment are exactly as before (BUILD_JOBS=2).
+	{
+		Fixture fx;
+		fx.InitRepo();
+		const std::string sha = fx.HeadSha();
+		fx.WriteScript(record_stub);
+		Jobs jobs;
+		SourceBuilder builder(jobs, fx.Config());
+		std::string err;
+		uint64_t id = builder.Start(1, "t10-default", sha, err);
+		if (id == 0) { std::cerr << "T10 default start: " << err << "\n"; return false; }
+		auto dl = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+		if (!WaitForJob(jobs, id, dl)) { std::cerr << "T10 default timeout\n"; return false; }
+		auto view = jobs.Get(id);
+		if (!view || view->state != JobState::Passed) { std::cerr << "T10 default not Passed\n"; return false; }
+		if (read_lines(fx.root / "argv.txt") != std::vector<std::string>{sha}) {
+			std::cerr << "T10 default argv changed\n"; return false;
+		}
+		const std::string env = read_all(fx.root / "env.txt");
+		if (env.find("BUILD_JOBS=2\n") == std::string::npos ||
+			env.find("HS_RELEASE_CLEAN_CACHE=\n") == std::string::npos ||
+			env.find("CCACHE_DISABLE=\n") == std::string::npos) {
+			std::cerr << "T10 default env changed: " << env << "\n"; return false;
+		}
+		if (view->request.contains("jobs") || view->request.contains("clean")) {
+			std::cerr << "T10 default request recorded options\n"; return false;
+		}
+	}
+
+	// Explicit jobs/clean: jobs by env, clean by argument and env, both recorded in the job request.
+	{
+		Fixture fx;
+		fx.InitRepo();
+		const std::string sha = fx.HeadSha();
+		fx.WriteScript(record_stub);
+		Jobs jobs;
+		SourceBuilder builder(jobs, fx.Config());
+		SourceBuildOptions options;
+		options.jobs = 7;
+		options.clean = true;
+		std::string err;
+		uint64_t id = builder.Start(1, "t10-explicit", sha, options, err);
+		if (id == 0) { std::cerr << "T10 explicit start: " << err << "\n"; return false; }
+		auto dl = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+		if (!WaitForJob(jobs, id, dl)) { std::cerr << "T10 explicit timeout\n"; return false; }
+		auto view = jobs.Get(id);
+		if (!view || view->state != JobState::Passed) { std::cerr << "T10 explicit not Passed\n"; return false; }
+		if (read_lines(fx.root / "argv.txt") !=
+			std::vector<std::string>{sha, "--clean-cache"}) {
+			std::cerr << "T10 explicit argv wrong\n"; return false;
+		}
+		const std::string env = read_all(fx.root / "env.txt");
+		if (env.find("BUILD_JOBS=7\n") == std::string::npos ||
+			env.find("HS_RELEASE_CLEAN_CACHE=1\n") == std::string::npos ||
+			env.find("CCACHE_DISABLE=1\n") == std::string::npos) {
+			std::cerr << "T10 explicit env wrong: " << env << "\n"; return false;
+		}
+		if (view->request.value("jobs", 0) != 7 || !view->request.value("clean", false)) {
+			std::cerr << "T10 explicit request not recorded\n"; return false;
+		}
+	}
+
+	// Invalid jobs are refused before any job exists; clean never deletes an existing release.
+	{
+		Fixture fx;
+		fx.InitRepo();
+		const std::string sha = fx.HeadSha();
+		fx.WriteScript("touch \"$(dirname \"$0\")/should_not_exist\"\nexit 3\n");
+		Jobs jobs;
+		SourceBuilder builder(jobs, fx.Config());
+		for (int bad_jobs : {0, 65, -1}) {
+			SourceBuildOptions options;
+			options.jobs = bad_jobs;
+			std::string err;
+			if (builder.Start(1, "t10-invalid", sha, options, err) != 0 ||
+				err.find("jobs") == std::string::npos) {
+				std::cerr << "T10 invalid jobs " << bad_jobs << " not refused\n"; return false;
+			}
+		}
+		fs::create_directories(fx.server_dir / "releases" / sha);
+		SourceBuildOptions options;
+		options.jobs = 3;
+		options.clean = true;
+		std::string err;
+		uint64_t id = builder.Start(1, "t10-existing", sha, options, err);
+		if (id == 0) { std::cerr << "T10 existing-output start: " << err << "\n"; return false; }
+		auto dl = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+		if (!WaitForJob(jobs, id, dl)) { std::cerr << "T10 existing-output timeout\n"; return false; }
+		auto view = jobs.Get(id);
+		if (!view || view->state != JobState::Error) {
+			std::cerr << "T10 existing output not refused with clean\n"; return false;
+		}
+		if (!fs::exists(fx.server_dir / "releases" / sha) || fs::exists(fx.root / "should_not_exist")) {
+			std::cerr << "T10 clean mutated existing output or ran the script\n"; return false;
+		}
+	}
+
+	std::cout << "test 10 passed\n";
+	return true;
+}
+
 int main()
 {
 	if (!TestSuccess()) return 1;
@@ -544,6 +697,7 @@ int main()
 	if (!TestDetachedUnreferencedRefused()) return 1;
 	if (!TestInProgressMergeRefused()) return 1;
 	if (!TestInvalidBranchName()) return 1;
+	if (!TestBuildOptions()) return 1;
 	std::cout << "all source_builder tests passed\n";
 	return 0;
 }
