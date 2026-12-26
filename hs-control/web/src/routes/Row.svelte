@@ -58,6 +58,7 @@
 	} from '../lib/rowform';
 	import { layouts } from '../lib/layouts';
 	import { hasFlag, toggleFlag } from '../lib/layouts/widgets';
+	import SpellSlots from '../components/SpellSlots.svelte';
 	import type { ChangeSet, ChangeSetRow, ColumnDesc, ContentRow, Problem, RowRefs, RowValues, TableDesc } from '../lib/api-types';
 
 	let { table, query }: { table: string; query: Record<string, string> } = $props();
@@ -735,6 +736,7 @@
 			<pre>{stored?.row.document ?? ''}</pre>
 		</div>
 	{:else}
+		{#if table === 'spells_new'}<SpellSlots row={values} />{/if}
 		<form class="form" onsubmit={(e) => { e.preventDefault(); void save(); }}>
 			{#each groups as g (g.title)}
 				<fieldset class="panel">
