@@ -667,6 +667,25 @@ void SpawnEntryCheckRow(const RowValues& row, std::vector<std::string>& errors, 
 	}
 }
 
+void ZoneCheckRow(const RowValues& row, std::vector<std::string>& errors, std::vector<std::string>&)
+{
+	const auto number = [&](const char* key, int64_t low, int64_t high) {
+		return row.count(key) && row.at(key) ? CheckedInteger(row, errors, "zone", key, low, high) : int64_t{-1};
+	};
+	number("zoneidnumber", 1, INT32_MAX);
+	number("version", 0, UINT8_MAX);
+	const auto low  = number("min_level", 0, UINT8_MAX);
+	const auto high = number("max_level", 0, UINT8_MAX);
+	if (low >= 0 && high >= 0 && low > high) {
+		errors.emplace_back("zone.max_level: below minimum level");
+	}
+	const auto name = ValueOf(row, "short_name");
+	if (name.empty() || name.size() > 32 || name.find_first_not_of(
+		"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") != std::string::npos) {
+		errors.emplace_back("zone.short_name: use 1 to 32 letters, digits or underscores");
+	}
+}
+
 void GridCheckRow(const RowValues& row, std::vector<std::string>& errors, std::vector<std::string>&)
 {
 	// NPC::AssignWaypoints ignores grid_id == 0 and uses negative grid IDs for quest pauses.
@@ -1150,12 +1169,16 @@ std::deque<TableInfo> Build()
 	auto location = [&](TableInfo table) {
 		table.editable = false;
 		table.read_only_why = "Zone geometry and destination checks are required before editing.";
-		table.zone_column = table.name == "zone" ? "short_name" : "zone";
+		table.zone_column = "zone";
 		t.push_back(std::move(table));
 	};
-	auto zones = Reloads("zone", "zones", "long_name", {"short_name", "long_name", "zoneidnumber"}, 10,
-		ServerReload::ZoneData, {Ref("graveyard_id", "graveyard", "id")});
-	location(std::move(zones));
+	// A zone thread reads the zone list when it starts, so an edit applies at the zone's next boot. The live
+	// ZoneData reload is not used: it replaces the header a running zone's quests and GMs have changed.
+	auto zones = Content("zone", "zones", "long_name", {"short_name", "long_name", "zoneidnumber"}, 10,
+		Live::ZoneBoot, {Ref("graveyard_id", "graveyard", "id")});
+	zones.zone_column = "short_name";
+	zones.check_row   = &ZoneCheckRow;
+	t.push_back(std::move(zones));
 	location(Reloads("doors", "zones", "name", {"zone", "name", "id", "doorid"}, 20, ServerReload::Doors));
 	location(Reloads("traps", "zones", "effect", {"zone", "id", "effect"}, 20, ServerReload::Traps));
 	location(Reloads("zone_points", "zones", "target_zone_id", {"zone", "id", "number", "target_zone_id"}, 20, ServerReload::ZonePoints));

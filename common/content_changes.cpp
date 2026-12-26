@@ -911,6 +911,13 @@ RefResult CheckReferences(const std::vector<RowChange>& rows, const CountRows& c
 			}
 			continue;
 		}
+		// Zone versions share a zone number: nothing is orphaned while another row still holds it.
+		if (k.from_table == "zone" && count) {
+			const auto left = count(k.from_table, k.from_column, k.value, '\0');
+			if (left && *left > 0) {
+				continue;
+			}
+		}
 		const auto n = count ? count(k.table, k.column, k.value, k.list_separator) : std::nullopt;
 		if (!n) {
 			out.ok = false;
@@ -1035,6 +1042,82 @@ RefResult CheckGridSpawns(DBcore& db, const std::vector<RowChange>& rows)
 				"grid {} is deleted, but {}{} spawn2 row{} still use{} it (zoneid = {}, pathgrid = {}): delete or change them in this change set too",
 				c.key, n >= 1000 ? "at least " : "", n, n == 1 ? "" : "s", n == 1 ? "s" : "", *zoneid, *grid_id
 			));
+		}
+	}
+	return out;
+}
+
+RefResult CheckZoneRows(DBcore& db, const std::vector<RowChange>& rows)
+{
+	RefResult out;
+	for (const auto& c : rows) {
+		if (c.table != "zone") {
+			continue;
+		}
+		if (c.op == Op::Update) {
+			for (const char* column : {"zoneidnumber", "short_name", "version"}) {
+				if (ValueOf(c.base_row, column) != ValueOf(c.new_row, column)) {
+					out.errors.push_back(fmt::format(
+						"zone {}: {} cannot change; copy the row to a new version instead", c.key, column
+					));
+				}
+			}
+			continue;
+		}
+		if (c.op == Op::Delete) {
+			const auto name    = ValueOf(c.base_row, "short_name");
+			const auto version = ValueOf(c.base_row, "version");
+			if (!name || !version || *version == "0") {
+				out.errors.push_back(fmt::format("zone {}: version 0 is the zone itself and cannot be deleted", c.key));
+				continue;
+			}
+			auto r = db.QueryDatabase(fmt::format(
+				"SELECT COUNT(*) FROM `spawn2` WHERE LOWER(`zone`) = LOWER('{}') AND `version` = '{}'",
+				db.Escape(*name), db.Escape(*version)
+			), false);
+			if (!r.Success() || !r.RowCount() || !r.begin()[0]) {
+				out.ok = false;
+				out.errors.emplace_back("spawn2 could not be read");
+			}
+			else if (std::string(r.begin()[0]) != "0") {
+				out.errors.push_back(fmt::format(
+					"zone {} is deleted, but {} spawn points use {} version {}: delete or change them in this change set too",
+					c.key, r.begin()[0], *name, *version
+				));
+			}
+			continue;
+		}
+		// An insert is read back, so columns it left to their defaults count too.
+		RowValues key;
+		if (!ParseCanonical(c.key, key) || !key.count("id") || !key.at("id")) {
+			out.errors.push_back(fmt::format("zone {}: the key could not be read", c.key));
+			continue;
+		}
+		auto r = db.QueryDatabase(fmt::format(
+			"SELECT COALESCE(SUM(o.`zoneidnumber` = n.`zoneidnumber` AND o.`version` = n.`version`), 0), "
+			"COALESCE(SUM(o.`zoneidnumber` = n.`zoneidnumber` AND o.`version` = 0), 0), "
+			"COALESCE(SUM((o.`zoneidnumber` = n.`zoneidnumber`) <> (LOWER(o.`short_name`) = LOWER(n.`short_name`))), 0), "
+			"MAX(n.`version`) FROM `zone` n JOIN `zone` o ON o.`zoneidnumber` = n.`zoneidnumber` "
+			"OR o.`short_name` = n.`short_name` WHERE n.`id` = '{}'",
+			db.Escape(*key.at("id"))
+		), false);
+		if (!r.Success() || !r.RowCount() || !r.begin()[0] || !r.begin()[3]) {
+			out.ok = false;
+			out.errors.emplace_back("zone rows could not be read");
+			continue;
+		}
+		auto row = r.begin();
+		if (std::string(row[2]) != "0") {
+			out.errors.push_back(fmt::format("zone {}: its zone number and short name belong to different zones", c.key));
+		}
+		else if (std::string(row[0]) != "1") {
+			out.errors.push_back(fmt::format("zone {}: this zone already has that version", c.key));
+		}
+		else if (std::string(row[3]) == "0") {
+			out.warnings.push_back(fmt::format("zone {} is a new zone: clients need its zone files and a map", c.key));
+		}
+		else if (std::string(row[1]) == "0") {
+			out.errors.push_back(fmt::format("zone {}: add version 0 of this zone first", c.key));
 		}
 	}
 	return out;

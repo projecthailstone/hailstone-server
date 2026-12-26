@@ -1556,8 +1556,32 @@ expansion, zone type, minimum level, bind, combat, levitation, outdoor casting
 and hotzone. The list shows the same capability flags exposed by the beta.
 Select the zone version by its row ID
 (`zone.id`). Pan, zoom or tilt the map to inspect stored coordinates.
-Follow a point to its content row. Only existing spawn points support
-draft edits among these locations.
+Follow a point to its content row. Spawn points and the zone row itself
+support draft edits; doors, traps and zone lines are read-only.
+
+### Zone rows and versions
+
+**Edit zone row** opens the zone's `zone` row in the content editor. An edit
+applies when a zone next boots; restart a running zone to apply it sooner.
+World keeps its own copy until it restarts, or until a publish changes a
+zone's name or expansion. Validation refuses a changed zone number, short
+name or version, a second row for the same version, a version without
+version 0, and deletion of version 0 or of a version that has spawn points
+of its own. A row with a new zone number and short name is accepted with a
+warning, because clients need its files.
+
+**Copy zone to a new version** stages a copy of the row, and optionally of the
+spawn points stored for that version. Points with version −1 already apply to
+every version. Doors, traps and zone lines are not copied.
+
+### NPC paths
+
+**NPC waypoint path editor** creates, edits or deletes a `grid` and its
+`grid_entries`, or sets a spawn point's `pathgrid`. Waypoints are numbered in
+list order and can be pasted as `x y z [heading] [pause]` lines, up to 500.
+Each tool stages rows into a new draft, which is validated and published like
+any other. Paths apply when the zone next boots. A path that a spawn point
+still uses cannot be deleted.
 
 The map includes matching versions and version -1 for spawns, doors and
 exits. Traps require an exact match. The definitions include records that
@@ -2467,7 +2491,7 @@ code change. A column that no row can be written to (generated, or unknown type)
 | Spawns | `spawngroup`, `spawnentry` | Invalidation of those spawn group ids: next respawn | yes |
 | Spawns | `spawn2` | Repop of the affected zones when the publish asks for it (`Zone::Repop`, `zone/zone.cpp:1954`, reloads spawn2 and groups); otherwise at the zone's next boot | yes |
 | Spawns | `grid`, `grid_entries` | Zones cache waypoint grids and entries at startup; restart affected zones to apply edits. Composite `(zoneid, gridid)` checks protect grid ownership and `spawn2.pathgrid` uses. | yes |
-| Zones | `graveyard` | Zone construction loads the configured graveyard once; restart affected zones to apply edits. The read-only zone descriptor protects configured graveyards from deletion. | yes |
+| Zones | `graveyard` | Zone construction loads the configured graveyard once; restart affected zones to apply edits. The zone descriptor protects configured graveyards from deletion. | yes |
 | Policy | `hs_client_policy` (hailstone-native.md section 1) | The content feed: domain 6 to clients (capability bit 1 clients get it live), domain 24 (server keys) to world and zones. Validated by `hs::policy::Validate` | yes (slice 6b) |
 
 Decision: items stay read-only until the registry is in (content-registry.md R3c). Publishing them before would

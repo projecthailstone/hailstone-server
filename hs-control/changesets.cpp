@@ -1715,7 +1715,8 @@ Answer Publish(Database& db, uint64_t id, const Actor& a, const PublishOptions& 
 		};
 		const auto refs        = cc::CheckReferences(rows, count, count_composite);
 		const auto grid_spawns = cc::CheckGridSpawns(db, rows);
-		for (const auto* result : {&refs, &grid_spawns}) {
+		const auto zone_rows   = cc::CheckZoneRows(db, rows);
+		for (const auto* result : {&refs, &grid_spawns, &zone_rows}) {
 			for (const auto& w : result->warnings) {
 				validation["warnings"].push_back(json{{"path", ""}, {"line", 0}, {"kind", "reference"}, {"message", w}, {"error", false}});
 			}
@@ -1723,7 +1724,7 @@ Answer Publish(Database& db, uint64_t id, const Actor& a, const PublishOptions& 
 				validation["problems"].push_back(json{{"path", ""}, {"line", 0}, {"kind", "reference"}, {"message", e}, {"error", true}});
 			}
 		}
-		if (!refs.errors.empty() || !grid_spawns.errors.empty()) {
+		if (!refs.errors.empty() || !grid_spawns.errors.empty() || !zone_rows.errors.empty()) {
 			rollback();
 			return refuse(422, "validation_failed", "references do not hold");
 		}

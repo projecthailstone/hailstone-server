@@ -2540,7 +2540,8 @@ void TestZoneMap(WorkerContext& ctx, bool split)
 	Check(cc::LoadColumns(ctx.Content(),error), "load zone catalog");
 	for (const char* name : {"zone","doors","traps","zone_points","spawn2"}) {
 		const auto* t = cc::FindTable(name);
-		Check(t && t->loaded && t->editable == (std::string_view(name) == "spawn2"), "zone editor write boundary");
+		const bool writable = std::string_view(name) == "zone" || std::string_view(name) == "spawn2";
+		Check(t && t->loaded && t->editable == writable, "zone editor write boundary");
 	}
 }
 
@@ -4838,6 +4839,7 @@ void TestAudit(WorkerContext& ctx)
 } // namespace
 
 #include "tests/repair_achievements_db_test.h"
+#include "tests/zone_rows_db_test.h"
 #include "tests/repair_character_db_test.h"
 #include "tests/repair_delivery_db_test.h"
 #include "tests/repair_items_db_test.h"
@@ -4863,6 +4865,7 @@ int main(int argc, char** argv) try
 	}
 	TestTitles(ctx);
 	TestRepairAchievements(ctx);
+	TestZoneRows(ctx.db);
 	TestRepairCharacter(ctx);
 	TestRepairDelivery(ctx);
 	TestRepairItems(ctx);
