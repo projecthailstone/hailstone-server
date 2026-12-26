@@ -3519,7 +3519,7 @@ content/published`) and `hsctl content published`; tests in `tests/hs_content_in
 check is `utils/control/smoke/published.sh` with `published.quest` and `published_restore.quest`. Where it differs
 from the text above:
 
-- **`reloads`** take only content reload types: `AlternateCurrencies`, `BlockedSpells`, `Doors`, `DzTemplates`,
+- **`reloads`** take only content reload types: `Achievements`, `AlternateCurrencies`, `BlockedSpells`, `Doors`, `DzTemplates`,
   `Factions`, `GroundSpawns`, `LevelEXPMods`, `Loot`, `Merchants`, `NPCEmotes`, `NPCSpells`, `Objects`,
   `StaticZoneData`, `Tasks`, `Titles`, `Traps`, `VeteranRewards`, `ZonePoints` (the enum name or the display
   name, any case). Anything else (rules, opcodes, quests, the feed's base data and zone data, repops) refuses the

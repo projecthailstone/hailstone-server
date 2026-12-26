@@ -37,6 +37,7 @@ struct Allowed {
 };
 
 constexpr Allowed kAllowed[] = {
+	{ServerReload::Type::Achievements, "Achievements"},
 	{ServerReload::Type::AlternateCurrencies, "AlternateCurrencies"},
 	{ServerReload::Type::BlockedSpells, "BlockedSpells"},
 	{ServerReload::Type::Doors, "Doors"},

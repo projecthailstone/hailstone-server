@@ -26,6 +26,7 @@
 #include "cppunit/cpptest.h"
 #include "common/content_changes.h"
 #include "common/content_feed.h"
+#include "common/hs_content_invalidate.h"
 #include "common/dbcore.h"
 #include "common/server_reload_types.h"
 
@@ -42,6 +43,7 @@ public:
 		TEST_ADD(ContentChangesTest::CanonicalFormTest);
 		TEST_ADD(ContentChangesTest::CanonicalRoundTripTest);
 		TEST_ADD(ContentChangesTest::HashTest);
+		TEST_ADD(ContentChangesTest::ReloadTablesArePublishableTest);
 		TEST_ADD(ContentChangesTest::ScriptsHashedOverPathAndBodyTest);
 		TEST_ADD(ContentChangesTest::KeyAndRowFromRequestTest);
 		TEST_ADD(ContentChangesTest::SqlFromDescriptorTest);
@@ -139,6 +141,16 @@ private:
 		TEST_ASSERT(!ParseCanonical("{\"a\":\"x\"", back));
 		TEST_ASSERT(!ParseCanonical("[\"a\"]", back));
 		TEST_ASSERT(!ParseCanonical("{\"a\":\"\\u0100\"}", back));
+	}
+
+	// a publish refuses a reload type it does not know, so an editable table with one cannot be published
+	void ReloadTablesArePublishableTest()
+	{
+		for (const auto* table : hs::content::changes::Tables()) {
+			if (table->editable && table->live == hs::content::changes::Live::Reload) {
+				TEST_ASSERT_MSG(hs::content::invalidate::ReloadAllowed(table->reload_type), table->name.c_str());
+			}
+		}
 	}
 
 	void HashTest()

@@ -97,7 +97,7 @@ bool Decode(const void* data, size_t size, Invalidate& out, std::string& error);
 
 // --- The reload types a publish may ask for ---
 //
-// Only the ServerReload::Types that re-read content tables in a zone and nothing else: AlternateCurrencies,
+// Only the ServerReload::Types that re-read content tables in a zone and nothing else: Achievements, AlternateCurrencies,
 // BlockedSpells, Doors, DzTemplates, Factions, GroundSpawns, LevelEXPMods, Loot, Merchants, NPCEmotes, NPCSpells,
 // Objects, StaticZoneData, Tasks, Titles, Traps, VeteranRewards, ZonePoints. Not quests (the flags), not the types
 // the content feed carries (base data, skill caps, zone data), and nothing operational (rules, opcodes, logs,
