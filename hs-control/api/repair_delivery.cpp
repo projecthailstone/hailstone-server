@@ -234,7 +234,7 @@ ParcelLimit ReadParcelLimit(WorkerContext& ctx)
 {
 	ParcelLimit limit;
 	auto rows = ctx.db.QueryDatabase(
-		"SELECT rule_value FROM rule_values WHERE rule_name='Parcel:ParcelMaxItems'", false);
+		std::string("SELECT rule_value FROM rule_values WHERE rule_name='Parcel:ParcelMaxItems'"), false);
 	if (!rows.Success()) return limit;
 	if (!rows.RowCount()) {
 		limit.readable = true;

@@ -412,7 +412,7 @@ http::Response RepairCharacterRestore(WorkerContext& ctx, const json& input, hs:
 		if (taken_char.RowCount() > 0)
 			return Conflict("That name is already used by another character. Provide a different name.");
 		// Ask first: a failed statement would abort the strict transaction. No bot_data table means no bots.
-		auto bots = ctx.db.QueryDatabase("SHOW TABLES LIKE 'bot\\_data'", false);
+		auto bots = ctx.db.QueryDatabase(std::string("SHOW TABLES LIKE 'bot\\_data'"), false);
 		if (!bots.Success()) return CharacterUnavailable();
 		if (bots.RowCount() > 0) {
 			auto taken_bot = ctx.db.QueryDatabase(fmt::format(
