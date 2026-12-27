@@ -27,7 +27,7 @@
 // out at every level. Add a packet here when it starts to carry one.
 namespace EQ {
 
-inline const std::string kSecretContents = "[contents left out: they hold a password or key]";
+inline constexpr char kSecretContents[] = "[contents left out: they hold a password or key]";
 
 inline bool PacketHoldsSecret(EmuOpcode opcode)
 {
