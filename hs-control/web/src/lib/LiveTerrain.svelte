@@ -236,8 +236,8 @@
 </section>
 
 <style>
-	.terrain { margin: 1rem 0; border: 1px solid #46515b; border-radius: 0.5rem; overflow: hidden; }
+	.terrain { margin: 1rem 0; border: 1px solid var(--line); border-radius: 0.5rem; overflow: hidden; }
 	.tools { display: flex; align-items: center; gap: 0.8rem; padding: 0.6rem; flex-wrap: wrap; }
-	.tools span { color: #b6c1ca; }
-	canvas { display: block; width: 100%; height: min(65vh, 620px); touch-action: none; background: #13171c; }
+	.tools span { color: var(--muted); }
+	canvas { display: block; width: 100%; height: min(65vh, 620px); touch-action: none; background: var(--map); }
 </style>

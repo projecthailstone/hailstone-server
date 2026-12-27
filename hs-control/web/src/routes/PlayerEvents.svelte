@@ -336,7 +336,7 @@
 									{/each}
 								</dl>
 								<button aria-expanded={raw} onclick={() => raw = !raw}>{raw ? 'Hide' : 'Show'} raw JSON</button>
-								{#if raw}<pre style="white-space: pre-wrap; overflow-wrap: anywhere">{JSON.stringify(detail.payload, null, 2)}</pre>{/if}
+								{#if raw}<pre>{JSON.stringify(detail.payload, null, 2)}</pre>{/if}
 							{/if}
 						{:else}<p role="status">Loading details…</p>{/if}
 					</td></tr>

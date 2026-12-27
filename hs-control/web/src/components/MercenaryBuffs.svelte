@@ -245,10 +245,10 @@
 
 <style>
 	.error {
-		color: var(--color-error, crimson);
+		color: var(--bad);
 	}
 	.warning {
-		color: var(--color-warning, darkorange);
+		color: var(--warn);
 	}
 	label,
 	small {

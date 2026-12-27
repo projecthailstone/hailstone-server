@@ -250,6 +250,16 @@
 {/if}
 {#if error}<p class="error">{error} {#if !status}<button onclick={() => load()}>Refresh</button>{/if}</p>{/if}
 {#if status}
+	<div class="tiles">
+		<div class="tile" role="group" aria-label="World"><span>World</span>
+			{#if error}<strong class="warn">Unknown</strong>
+			{:else if summary.connected}<strong class="ok">Up</strong>
+			{:else}<strong class="bad">Down</strong>{/if}</div>
+		<div class="tile" role="group" aria-label="World uptime"><span>World uptime</span><strong>{summary.uptime}</strong></div>
+		<div class="tile" role="group" aria-label="Online clients"><span>Online clients</span><strong>{summary.online ?? '—'}</strong></div>
+		<div class="tile" role="group" aria-label="Players in zones"><span>Players in zones</span><strong>{summary.zones ? (summary.players ?? '—') : '—'}</strong></div>
+		<div class="tile" role="group" aria-label="Zone servers"><span>Zone servers</span><strong>{summary.zones?.length ?? '—'}</strong></div>
+	</div>
 	<div class="panel">
 		<table>
 			<tbody>
@@ -268,8 +278,6 @@
 						{/if}
 					</td>
 				</tr>
-				<tr><th>World uptime</th><td>{summary.uptime}</td></tr>
-				<tr><th>Online clients</th><td>{summary.online ?? '—'}</td></tr>
 				{#if status.feed}
 					<tr>
 						<th>Content</th>
@@ -284,7 +292,6 @@
 					</tr>
 				{/if}
 				<tr><th>Spire</th><td>{status.spire_running ? 'running' : 'not running'}</td></tr>
-				<tr><th>Zones</th><td>{#if summary.zones}{summary.zones.length} zone servers, {summary.players ?? '—'} players in zones{:else}—{/if}</td></tr>
 			</tbody>
 		</table>
 		<p class="muted">World status refreshes every 10 seconds while visible. Online clients include character selection and zoning. A dash means unavailable.</p>

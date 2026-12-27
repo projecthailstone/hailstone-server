@@ -46,6 +46,9 @@
 	import Operations from './routes/Operations.svelte';
 	import LiveOps from './routes/LiveOps.svelte';
 	import Cluster from './routes/Cluster.svelte';
+	import Crest from './components/Crest.svelte';
+	import { navIcons } from './lib/navIcons';
+	import { pickTheme, readTheme, themes } from './lib/theme';
 	import NavSearch from './components/NavSearch.svelte';
 	import Deploy from './routes/Deploy.svelte';
 	import DraftPicker from './components/DraftPicker.svelte';
@@ -126,61 +129,103 @@
 		go('/login');
 	}
 
-	const nav = $derived(
+	const groups = $derived(
 		[
-			{ path: '/status', label: 'Status', show: can('status.read'), names: ['status'] },
-			{ path: '/live', label: 'Live ops', show: can('cluster.read'), names: ['live'] },
-			{ path: '/chat', label: 'Chat', show: can('players.read') && can('logs.read'), names: ['chat'] },
-			{ path: '/storage', label: 'Player storage', show: can('players.read') && can('logs.read'), names: ['storage'] },
-			{ path: '/quest-state', label: 'Quest state', show: can('players.read') && can('logs.read') && can('quests.edit'), names: ['quest-state'] },
-			{ path: '/support', label: 'Support', show: can('players.read') && can('logs.read'), names: ['support'] },
-			{ path: '/players', label: 'Players', show: can('players.read'), names: ['players'] },
-			{ path: '/guilds', label: 'Guilds', show: can('players.read'), names: ['guilds'] },
-			{ path: '/rules', label: 'Rules', show: can('rules.read'), names: ['rules'] },
-			{ path: '/crashes', label: 'Crashes', show: can('logs.read') && can('cluster.read'), names: ['crashes'] },
-			{ path: '/logs', label: 'Logs', show: can('logs.read'), names: ['logs', 'local-logs', 'server-logs', 'player-events'] },
-			{ path: '/accounts', label: 'Game accounts', show: can('accounts.read'), names: ['accounts'] },
-			{ path: '/cluster', label: 'Cluster', show: can('cluster.read'), names: ['cluster'] },
-			{ path: '/deploy', label: 'Deploy', show: can('deploy.read'), names: ['deploy'] },
-			{ path: '/quests', label: 'Quests', show: can('quests.read'), names: ['quests', 'quest', 'quest-api'] },
-			{ path: '/questdata', label: 'Quest data', show: can('content.read'), names: ['questdata', 'questdataedit'] },
-			{ path: '/content', label: 'Content', show: can('content.read'), names: ['content', 'table', 'row', 'titles', 'flags', 'npc-search', 'npc-spell-lists', 'bot-spell-lists', 'evolving-items', 'spawn-editor', 'merchants', 'loot', 'factions', 'tasks', 'tradeskills'] },
-			{ path: '/tools', label: 'Tools', show: can('content.read'), names: ['tools'] },
-			{ path: '/policy', label: 'Policy', show: can('content.read'), names: ['policy'] },
-			{ path: '/changesets', label: 'Change sets', show: can('changes.read'), names: ['changesets', 'changeset'] },
-			{ path: '/audit', label: 'Audit', show: can('audit.read'), names: ['audit'] },
-			{ path: '/zone-map', label: 'Zone map', show: can('content.read'), names: ['zone-map'] },
-			{ path: '/asset-viewer', label: 'Asset viewer', show: can('content.read'), names: ['asset-viewer'] },
-			{ path: '/item-icons', label: 'Item icons', show: can('content.read'), names: ['item-icons'] },
-			{ path: '/client-files', label: 'Client files', show: can('content.read') && can('changes.publish'), names: ['client-files'] },
-			{ path: '/configuration', label: 'Configuration', show: can('admins.manage') && can('logs.read'), names: ['configuration'] },
-			{ path: '/admins', label: 'Admins', show: can('admins.manage'), names: ['admins'] },
-			{ path: '/tokens', label: 'Tokens', show: true, names: ['tokens'] },
-			{ path: '/guide', label: 'Guide', show: true, names: ['guide'] },
-			{ path: '/account', label: 'Account', show: true, names: ['account'] },
-		].filter((n) => n.show),
+			{ title: 'Server', items: [
+				{ path: '/status', label: 'Status', show: can('status.read'), names: ['status'] },
+				{ path: '/live', label: 'Live ops', show: can('cluster.read'), names: ['live'] },
+				{ path: '/cluster', label: 'Cluster', show: can('cluster.read'), names: ['cluster'] },
+				{ path: '/deploy', label: 'Deploy', show: can('deploy.read'), names: ['deploy'] },
+			] },
+			{ title: 'Players', items: [
+				{ path: '/players', label: 'Players', show: can('players.read'), names: ['players'] },
+				{ path: '/accounts', label: 'Game accounts', show: can('accounts.read'), names: ['accounts'] },
+				{ path: '/guilds', label: 'Guilds', show: can('players.read'), names: ['guilds'] },
+				{ path: '/storage', label: 'Player storage', show: can('players.read') && can('logs.read'), names: ['storage'] },
+				{ path: '/quest-state', label: 'Quest state', show: can('players.read') && can('logs.read') && can('quests.edit'), names: ['quest-state'] },
+				{ path: '/support', label: 'Support', show: can('players.read') && can('logs.read'), names: ['support'] },
+				{ path: '/chat', label: 'Chat', show: can('players.read') && can('logs.read'), names: ['chat'] },
+			] },
+			{ title: 'World', items: [
+				{ path: '/content', label: 'Content', show: can('content.read'), names: ['content', 'table', 'row', 'titles', 'flags', 'npc-search', 'npc-spell-lists', 'bot-spell-lists', 'evolving-items', 'spawn-editor', 'merchants', 'loot', 'factions', 'tasks', 'tradeskills'] },
+				{ path: '/zone-map', label: 'Zone map', show: can('content.read'), names: ['zone-map'] },
+				{ path: '/quests', label: 'Quests', show: can('quests.read'), names: ['quests', 'quest', 'quest-api'] },
+				{ path: '/questdata', label: 'Quest data', show: can('content.read'), names: ['questdata', 'questdataedit'] },
+				{ path: '/rules', label: 'Rules', show: can('rules.read'), names: ['rules'] },
+				{ path: '/policy', label: 'Policy', show: can('content.read'), names: ['policy'] },
+				{ path: '/tools', label: 'Tools', show: can('content.read'), names: ['tools'] },
+			] },
+			{ title: 'Changes', items: [
+				{ path: '/changesets', label: 'Change sets', show: can('changes.read'), names: ['changesets', 'changeset'] },
+				{ path: '/audit', label: 'Audit', show: can('audit.read'), names: ['audit'] },
+			] },
+			{ title: 'Client', items: [
+				{ path: '/asset-viewer', label: 'Asset viewer', show: can('content.read'), names: ['asset-viewer'] },
+				{ path: '/item-icons', label: 'Item icons', show: can('content.read'), names: ['item-icons'] },
+				{ path: '/client-files', label: 'Client files', show: can('content.read') && can('changes.publish'), names: ['client-files'] },
+			] },
+			{ title: 'System', items: [
+				{ path: '/logs', label: 'Logs', show: can('logs.read'), names: ['logs', 'local-logs', 'server-logs', 'player-events'] },
+				{ path: '/crashes', label: 'Crashes', show: can('logs.read') && can('cluster.read'), names: ['crashes'] },
+				{ path: '/configuration', label: 'Configuration', show: can('admins.manage') && can('logs.read'), names: ['configuration'] },
+				{ path: '/admins', label: 'Admins', show: can('admins.manage'), names: ['admins'] },
+			] },
+			{ title: 'You', items: [
+				{ path: '/account', label: 'Account', show: true, names: ['account'] },
+				{ path: '/tokens', label: 'Tokens', show: true, names: ['tokens'] },
+				{ path: '/guide', label: 'Guide', show: true, names: ['guide'] },
+			] },
+		]
+			.map((g) => ({ ...g, items: g.items.filter((n) => n.show) }))
+			.filter((g) => g.items.length),
 	);
+	const nav = $derived(groups.flatMap((g) => g.items));
+	const current = $derived(nav.find((n) => n.names.includes(app.route.name)));
+
+	let theme = $state(readTheme());
+	let menu = $state(false); // the sidebar on a narrow screen
+	$effect(() => {
+		app.route; // a page was opened: the sidebar makes way
+		menu = false;
+	});
+	$effect(() => {
+		document.title = current ? `${current.label} · HS Control` : 'HS Control';
+	});
 </script>
 
 {#if app.session && !app.session.must_change_password}
-	<header class="top">
-		<span class="brand">hs-control</span>
-		<NavSearch items={nav} />
-		<nav>
-			{#each nav as n (n.path)}
-				<a href={'#' + n.path} class:active={n.names.includes(app.route.name)}>{n.label}</a>
+	<aside class="side" class:open={menu} id="side">
+		<a class="brand" href="#/status"><Crest /> HS Control</a>
+		<nav aria-label="Pages">
+			{#each groups as g (g.title)}
+				<h2>{g.title}</h2>
+				{#each g.items as n (n.path)}
+					<a href={'#' + n.path} class:active={n === current} aria-current={n === current ? 'page' : undefined}>
+						<svg viewBox="0 0 24 24" aria-hidden="true"><path d={navIcons[n.path]} /></svg>{n.label}</a>
+				{/each}
 			{/each}
 		</nav>
+	</aside>
+	{#if menu}<button class="side-shade" aria-label="Close the menu" onclick={() => (menu = false)}></button>{/if}
+	<header class="top">
+		<button class="menu" aria-expanded={menu} aria-controls="side" onclick={() => (menu = !menu)}>Menu</button>
+		<NavSearch items={nav} />
 		{#if can('changes.edit')}<DraftPicker />{/if}
 		<span class="who">
+			<label class="theme">
+				<span>Theme</span>
+				<select bind:value={theme} onchange={() => pickTheme(theme)}>
+					{#each themes as t (t.id)}<option value={t.id}>{t.label}</option>{/each}
+				</select>
+			</label>
 			<span class="live" class:on={app.socket === 'open'} title={'live updates: ' + app.socket}></span>
-			{app.session.admin.name} ({app.session.role})
-			<button class="link" onclick={logout}>Log out</button>
+			<span>{app.session.admin.name} <span class="muted">({app.session.role})</span></span>
+			<button onclick={logout}>Log out</button>
 		</span>
 	</header>
 {/if}
 
-<main>
+<main class:framed={app.session && !app.session.must_change_password}>
 	{#if app.notice}
 		<p class="notice">{app.notice} <button class="link" onclick={() => (app.notice = '')}>dismiss</button></p>
 	{/if}

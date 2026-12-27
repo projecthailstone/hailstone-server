@@ -1,0 +1,164 @@
+/* Hailstone client's modern UI palettes (ui/modern/lib/palettes.lua), so the dashboard and the game match.
+   --bg mapBg (Daylight: window), --panel popup, --title titleActive, --ok pet, --warn gold; the rest keep the client's names.
+   theme.test.ts checks their contrast. */
+:root,
+:root[data-theme='midnight'] {
+	color-scheme: dark;
+	--bg: #090b11;
+	--panel: #12151c;
+	--title: #161b25;
+	--frame: #1b202a;
+	--frame-hover: #262e3c;
+	--frame-border: #6b7a94;
+	--ink: #ffffff;
+	--text: #edf2fa;
+	--muted: #a8b8cc;
+	--faint: #808ca1;
+	--heading: #9ed6ff;
+	--accent: #7ac7ff;
+	--on-accent: #050f1a;
+	--link: #73bfff;
+	--ok: #5cd68a;
+	--bad: #ff5c5c;
+	--warn: #ffcc5c;
+}
+:root[data-theme='charcoal'] {
+	color-scheme: dark;
+	--bg: #0b0b0c;
+	--panel: #18181a;
+	--title: #202022;
+	--frame: #242426;
+	--frame-hover: #303033;
+	--frame-border: #808085;
+	--ink: #ffffff;
+	--text: #f0f0f0;
+	--muted: #b8b8bd;
+	--faint: #8a8a8f;
+	--heading: #dbdbe6;
+	--accent: #ccd1e0;
+	--on-accent: #0f0f12;
+	--link: #73bfff;
+	--ok: #5cd68a;
+	--bad: #ff5c5c;
+	--warn: #ffcc5c;
+}
+:root[data-theme='daylight'] {
+	color-scheme: light;
+	--bg: #f4f5f9;
+	--panel: #fbfcfe;
+	--title: #d1dbeb;
+	--frame: #ffffff;
+	--frame-hover: #e8eef7;
+	--frame-border: #6e788a;
+	--ink: #000000;
+	--text: #12161f;
+	--muted: #454f61;
+	--faint: #6b7485;
+	--heading: #0a4d99;
+	--accent: #0a61bd;
+	--on-accent: #ffffff;
+	--link: #1a6bd1;
+	--ok: #1a8a42;
+	--bad: #d92626;
+	--warn: #8f6100;
+}
+:root[data-theme='contrast'] {
+	color-scheme: dark;
+	--bg: #000000;
+	--panel: #000000;
+	--title: #292929;
+	--frame: #000000;
+	--frame-hover: #242424;
+	--frame-border: #e6e6e6;
+	--ink: #ffffff;
+	--text: #ffffff;
+	--muted: #dbdbdb;
+	--faint: #b8b8b8;
+	--heading: #ffe61a;
+	--accent: #ffe61a;
+	--on-accent: #000000;
+	--link: #73bfff;
+	--ok: #5cd68a;
+	--bad: #ff4d4d;
+	--warn: #ffcc5c;
+}
+:root[data-theme='ember'] {
+	color-scheme: dark;
+	--bg: #090b11;
+	--panel: #12151c;
+	--title: #161b25;
+	--frame: #1b202a;
+	--frame-hover: #262e3c;
+	--frame-border: #6b7a94;
+	--ink: #ffffff;
+	--text: #edf2fa;
+	--muted: #a8b8cc;
+	--faint: #808ca1;
+	--heading: #ffb873;
+	--accent: #ff9e47;
+	--on-accent: #1a0a00;
+	--link: #73bfff;
+	--ok: #5cd68a;
+	--bad: #ff5c5c;
+	--warn: #ffcc5c;
+}
+:root[data-theme='verdant'] {
+	color-scheme: dark;
+	--bg: #090b11;
+	--panel: #12151c;
+	--title: #161b25;
+	--frame: #1b202a;
+	--frame-hover: #262e3c;
+	--frame-border: #6b7a94;
+	--ink: #ffffff;
+	--text: #edf2fa;
+	--muted: #a8b8cc;
+	--faint: #808ca1;
+	--heading: #8febad;
+	--accent: #66db8f;
+	--on-accent: #001408;
+	--link: #73bfff;
+	--ok: #5cd68a;
+	--bad: #ff5c5c;
+	--warn: #ffcc5c;
+}
+:root[data-theme='amethyst'] {
+	color-scheme: dark;
+	--bg: #090b11;
+	--panel: #12151c;
+	--title: #161b25;
+	--frame: #1b202a;
+	--frame-hover: #262e3c;
+	--frame-border: #6b7a94;
+	--ink: #ffffff;
+	--text: #edf2fa;
+	--muted: #a8b8cc;
+	--faint: #808ca1;
+	--heading: #d1b8ff;
+	--accent: #c29eff;
+	--on-accent: #0f051f;
+	--link: #73bfff;
+	--ok: #5cd68a;
+	--bad: #ff5c5c;
+	--warn: #ffcc5c;
+}
+:root[data-theme='rose'] {
+	color-scheme: dark;
+	--bg: #090b11;
+	--panel: #12151c;
+	--title: #161b25;
+	--frame: #1b202a;
+	--frame-hover: #262e3c;
+	--frame-border: #6b7a94;
+	--ink: #ffffff;
+	--text: #edf2fa;
+	--muted: #a8b8cc;
+	--faint: #808ca1;
+	--heading: #ffadc9;
+	--accent: #ff8cb3;
+	--on-accent: #1f050d;
+	--link: #73bfff;
+	--ok: #5cd68a;
+	--bad: #ff5c5c;
+	--warn: #ffcc5c;
+}

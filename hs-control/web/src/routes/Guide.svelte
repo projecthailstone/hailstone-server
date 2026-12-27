@@ -60,7 +60,7 @@
 	.guide { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, 3fr); gap: 1rem; margin-top: 1rem; }
 	aside { display: grid; align-content: start; overflow: auto; max-height: 68vh; }
 	aside a { padding: .4rem .6rem; }
-	aside a[aria-current] { font-weight: bold; background: #254662; color: white; }
+	aside a[aria-current] { font-weight: bold; background: var(--selected); color: var(--heading); }
 	article { line-height: 1.55; overflow-wrap: anywhere; max-width: 80ch; overflow-x: auto; }
 	pre { overflow-x: auto; }
 	@media (max-width: 760px) { .guide { grid-template-columns: 100%; } aside { max-height: 25vh; } }

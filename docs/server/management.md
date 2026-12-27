@@ -3357,6 +3357,14 @@ separate operations.
 
 ## Web GUI
 
+### Appearance
+
+The dashboard uses the palettes of Hailstone client's modern UI (`src/palettes.css`, copied from the client's
+`ui/modern/lib/palettes.lua`). **Theme** in the header picks one: Midnight (the default), Charcoal, Daylight, High
+contrast, Ember, Verdant, Amethyst or Rose. The choice is kept in the browser's `localStorage`
+(`hs-control.theme`). `theme.test.ts` checks each palette's contrast. Page styles take their
+colours from these variables, never fixed ones, and use no `style` attribute in markup: the CSP blocks it.
+
 ### Start an offline base zone
 
 In **Cluster**, operators with `cluster.manage` can enter a zone short name and

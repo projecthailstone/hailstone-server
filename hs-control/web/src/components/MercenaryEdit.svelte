@@ -236,13 +236,13 @@
 	}
 
 	.error {
-		color: red;
+		color: var(--bad);
 		white-space: pre-wrap;
 	}
 
 	.meta {
 		font-size: 0.85em;
-		color: #666;
+		color: var(--muted);
 	}
 
 	.fields {
@@ -276,24 +276,24 @@
 
 	.diff {
 		margin-top: 0.5rem;
-		background: #f8f8f8;
+		background: var(--inset);
 		padding: 0.5rem;
 		border-radius: 4px;
 	}
 
 	.diff del {
-		color: #c00;
+		color: var(--bad);
 	}
 
 	.diff ins {
-		color: #080;
+		color: var(--ok);
 		text-decoration: none;
 		font-weight: 600;
 	}
 
 	.offline-notice {
 		font-size: 0.85em;
-		color: #a60;
+		color: var(--warn);
 	}
 
 	.reason-row {

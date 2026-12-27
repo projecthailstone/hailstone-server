@@ -283,7 +283,7 @@
 </details>
 
 <style>
-	svg { display: block; width: 100%; background: #152e43; cursor: crosshair; }
+	svg { display: block; width: 100%; background: var(--map); cursor: crosshair; }
 	circle { cursor: pointer; }
 	fieldset { display: flex; flex-wrap: wrap; gap: .5rem; border: 0; padding: .5rem 0; }
 	fieldset fieldset { width: 100%; }

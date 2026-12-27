@@ -21,5 +21,6 @@ export default defineConfig({
 	test: {
 		environment: 'node',
 		include: ['src/**/*.test.ts'],
+		css: { include: /palettes\.css/ }, // theme.test.ts reads it
 	},
 });

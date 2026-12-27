@@ -464,7 +464,6 @@
 
 <style>
 	.placeholder { display: block; height: 10rem; }
-	button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: bold; }
 	.race { display: block; }
 	.race, .inventory { overflow-wrap: anywhere; }
 	.inventory { max-width: min(54rem, 80vw); }
@@ -472,6 +471,6 @@
 	canvas:global([data-failed]) + .decode-error { display: block; }
 	.previews { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(14rem,100%), 1fr)); gap: .6rem; margin-top: 1rem; }
 	canvas, video { display: block; margin: auto; max-width: 100%; max-height: 75vh; object-fit: contain; }
-	dialog { color: inherit; background: #172332; max-width: 94vw; }
+	dialog { max-width: 94vw; }
 	dialog::backdrop { background: #000a; }
 </style>

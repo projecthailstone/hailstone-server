@@ -508,8 +508,8 @@
 	<table><thead><tr><th>Rule</th><th>Type</th><th>World now</th><th>Stored override</th><th>Compiled description</th><th>Actions</th></tr></thead>
 	<tbody>{#each names as name}
 		<tr><td>{name}</td><td>{editableType(rules, name) ?? 'Unknown'}</td>
-			<td>{editableType(rules, name) === 'string' ? 'String value is not returned by World' : rules.values[name]}</td>
-			<td class:warn={rules.stored[name] !== undefined && rules.stored[name] !== rules.values[name]}>{rules.stored[name] ?? 'Inherited or default'}</td>
+			<td class="any">{editableType(rules, name) === 'string' ? 'String value is not returned by World' : rules.values[name]}</td>
+			<td class="any" class:warn={rules.stored[name] !== undefined && rules.stored[name] !== rules.values[name]}>{rules.stored[name] ?? 'Inherited or default'}</td>
 			<td>{rules.notes?.[name] || '—'}</td>
 			<td>{#if manageRules && editableType(rules, name)}
 				<button aria-label={'Edit ' + name} disabled={busy || !!editing} onclick={() => editRule(name)}>Edit</button>

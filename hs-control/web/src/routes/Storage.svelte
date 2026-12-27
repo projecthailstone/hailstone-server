@@ -180,5 +180,4 @@
 	@media (max-width: 42rem) {
 		.groups section { grid-template-columns: 1fr; gap: .35rem; }
 	}
-	button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: bold; }
 </style>

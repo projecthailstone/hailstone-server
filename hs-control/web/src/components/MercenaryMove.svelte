@@ -173,7 +173,7 @@
 
 <style>
 	.error {
-		color: var(--color-error, crimson);
+		color: var(--bad);
 	}
 	label,
 	small {

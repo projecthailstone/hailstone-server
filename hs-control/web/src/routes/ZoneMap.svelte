@@ -725,7 +725,7 @@
 				{#each markers as marker (pointKey(marker.point))}
 					{@const p = marker.point}
 					<circle data-key={pointKey(p)} data-kind={p.kind} data-id={p.id} cx={marker.x} cy={marker.y}
-						r={(p.kind === 'safe' ? 8 : 5) / view.scale} fill={pointKinds[p.kind].color} stroke="#112536" stroke-width={1 / view.scale}>
+						r={(p.kind === 'safe' ? 8 : 5) / view.scale} fill={pointKinds[p.kind].color} stroke="#080b11" stroke-width={1 / view.scale}>
 						<title>{pointName(p)} · {p.x}, {p.y}, {p.z}</title>
 					</circle>
 				{/each}
@@ -875,12 +875,11 @@
 	.actor-details dt { font-weight: 600; }
 	.actor-details dd { margin: 0; }
 	input[type="number"] { width: 7rem; }
-	.board { background: #112536; color: #e4edf6; border-radius: .5rem; margin-bottom: 1rem; }
+	.board { background: var(--map); color: var(--map-text); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin-bottom: 1rem; }
 	.legend { padding: .7rem 1rem; display: flex; gap: 1rem; flex-wrap: wrap; }
-	svg { width: 100%; display: block; cursor: grab; touch-action: none; background: #152e43; }
+	svg { width: 100%; display: block; cursor: grab; touch-action: none; background: var(--map); }
 	svg:active { cursor: grabbing; }
 	circle { cursor: pointer; }
-	.chosen { background: #e1eeff; }
-	button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+	.chosen { background: var(--selected); }
 	h2, h3 { margin: 0; }
 </style>

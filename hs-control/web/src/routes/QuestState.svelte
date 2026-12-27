@@ -357,5 +357,4 @@
 	pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 20rem; overflow: auto; }
 	.results { overflow-x: auto; }
 	.mono { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 9rem; }
-	button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: bold; }
 </style>

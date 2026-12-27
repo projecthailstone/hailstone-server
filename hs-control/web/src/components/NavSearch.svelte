@@ -90,7 +90,7 @@
 	<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
 		<path d="M11.5 7a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0Zm-.75 5.31a5.5 5.5 0 1 1 1.06-1.06l2.72 2.72-1.06 1.06-2.72-2.72Z" fill="currentColor" />
 	</svg>
-	<span>Nav Search</span>
+	<span>Find a page</span>
 	<kbd>Ctrl/⌘K</kbd>
 </button>
 
@@ -102,7 +102,7 @@
 				bind:value={query}
 				type="text"
 				class="nav-search-input"
-				placeholder="Search pages…"
+				placeholder="Find a page…"
 				aria-label="Search navigation"
 				role="combobox"
 				aria-expanded="true"
@@ -135,7 +135,7 @@
 {/if}
 
 <style>
-	.nav-search-trigger { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.25rem 0.5rem; border: 1px solid var(--line); border-radius: 4px; background: transparent; color: inherit; cursor: pointer; font-size: 0.85rem; line-height: 1; }
+	.nav-search-trigger { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.5rem 0.7rem; border: 1px solid var(--line); border-radius: 5px; background: var(--inset); color: var(--muted); cursor: pointer; line-height: 1; white-space: nowrap; }
 	.nav-search-trigger:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 	.nav-search-trigger kbd { font-size: 0.7rem; padding: 0.1rem 0.3rem; border: 1px solid var(--line); border-radius: 3px; }
 	.nav-search-backdrop { position: fixed; inset: 0; z-index: 9999; display: flex; justify-content: center; padding: 15vh 1rem 0; background: rgba(0, 0, 0, 0.4); }

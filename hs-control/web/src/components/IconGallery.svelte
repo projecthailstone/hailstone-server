@@ -178,5 +178,4 @@
 	.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr)); gap: .5rem; margin-block: 1rem; }
 	.grid button { padding: .35rem; }
 	canvas { display: block; margin: 0 auto .25rem; }
-	button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: bold; }
 </style>

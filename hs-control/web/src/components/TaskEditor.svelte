@@ -310,7 +310,7 @@
 </section>
 
 <style>
-	fieldset { margin-block: .8rem; min-width: 0; border: 1px solid var(--border, #737b86); }
+	fieldset { margin-block: .8rem; min-width: 0; border: 1px solid var(--line); }
 	textarea { width: 100%; }
 	select { max-width: 100%; }
 	li { overflow-wrap: anywhere; }

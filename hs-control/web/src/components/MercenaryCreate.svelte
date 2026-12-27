@@ -202,10 +202,10 @@
 
 <style>
 	.error {
-		color: var(--color-error, crimson);
+		color: var(--bad);
 	}
 	.success {
-		color: var(--color-success, green);
+		color: var(--ok);
 	}
 	label,
 	small {

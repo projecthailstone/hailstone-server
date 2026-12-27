@@ -207,5 +207,4 @@
 	dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr) minmax(5rem, 1fr)); gap: .5rem; }
 	dt { color: var(--muted); }
 	dd { margin: 0; overflow-wrap: anywhere; }
-	button[aria-pressed="true"] { font-weight: bold; }
 </style>

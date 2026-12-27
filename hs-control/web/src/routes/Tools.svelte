@@ -116,6 +116,6 @@
 <style>
 	section { margin-bottom: 1.5rem; }
 	.scroll { overflow: auto; margin-top: .75rem; }
-	th[scope="row"], thead th:first-child { position: sticky; left: 0; background: var(--panel, #202830); }
+	th[scope="row"], thead th:first-child { position: sticky; left: 0; background: var(--panel); }
 	th { min-width: 7rem; }
 </style>

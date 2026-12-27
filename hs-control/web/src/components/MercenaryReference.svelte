@@ -139,13 +139,13 @@ function select(row: Record<string, string>) {
 .merc-ref__note {
   margin: 0;
   font-size: 0.875rem;
-  color: #555;
+  color: var(--muted);
 }
 
 .merc-ref__error {
   margin: 0;
   font-size: 0.875rem;
-  color: #c00;
+  color: var(--bad);
 }
 
 .merc-ref__list {
@@ -162,7 +162,7 @@ function select(row: Record<string, string>) {
   text-align: left;
   padding: 0.4rem 0.6rem;
   background: none;
-  border: 1px solid #ccc;
+  border: 1px solid var(--line);
   border-radius: 4px;
   cursor: pointer;
   display: flex;
@@ -171,7 +171,7 @@ function select(row: Record<string, string>) {
 }
 
 .merc-ref__list button:hover:enabled {
-  background: #f0f0f0;
+  background: var(--hover);
 }
 
 .merc-ref__list button:disabled {

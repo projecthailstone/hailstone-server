@@ -129,9 +129,9 @@ function onInput() {
 </details>
 
 <style>
-  .error { color: red; }
+  .error { color: var(--bad); }
   pre { white-space: pre-wrap; word-break: break-all;  padding: 0.5em; overflow-x: auto; }
-  article { border-bottom: 1px solid #ccc; margin-bottom: 0.5em; padding-bottom: 0.5em; }
+  article { border-bottom: 1px solid var(--line); margin-bottom: 0.5em; padding-bottom: 0.5em; }
   dl { display: grid; grid-template-columns: max-content 1fr; gap: 0 0.5em; }
   dt { font-weight: bold; }
   .note { font-size: 0.85em; opacity: 0.85; }

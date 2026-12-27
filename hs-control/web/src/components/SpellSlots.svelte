@@ -23,7 +23,7 @@
 		{#if summary.minLevel !== null}
 			<span class="muted">Min class level: {summary.minLevel}</span>
 		{/if}
-		<label class="grow" for="spell-preview-level" style="text-align: right;">
+		<label class="level" for="spell-preview-level">
 			Caster level
 			<input
 				id="spell-preview-level"
@@ -32,7 +32,6 @@
 				max={MAX_PREVIEW_LEVEL}
 				bind:value={previewLevel}
 				aria-label="Caster level for spell effect preview"
-				style="width: 5rem; margin-left: 0.3rem;"
 			/>
 		</label>
 	</div>
@@ -81,3 +80,8 @@
 		<p class="muted">No active effect slots.</p>
 	{/if}
 </section>
+
+<style>
+	.level { margin-left: auto; }
+	.level input { width: 5rem; }
+</style>

@@ -5626,7 +5626,7 @@ async function checkStorage(page) {
 	await character.fill('Finch');
 	await button('Inspect').click();
 	await row('Winter cap').waitFor();
-	ok('storage preserves augment positions and missing item IDs', await main.locator('tbody tr').count() === 50 &&
+	ok('storage preserves augment positions and missing item IDs', await main.locator('table').first().locator('tbody tr').count() === 50 &&
 		(await row('Winter cap').innerText()).includes('301,0,302,0,0,0') && await row('Missing item #9101').count() === 1 &&
 		requests[0].query.get('character') === 'Finch');
 	await button('Next').click();
@@ -5676,7 +5676,7 @@ async function checkStorage(page) {
 	await button('Alternate currency').click();
 	await main.getByRole('heading', { name: /Finch \(#41\).*Alternate currency/ }).waitFor();
 	ok('player and log readers can inspect amounts without content links', requests.at(-1).query.get('mode') === 'currency' &&
-		(await main.locator('tbody').innerText()).replaceAll(',', '').includes('10000') && !await main.locator('tbody a').count());
+		(await main.locator('tbody').first().innerText()).replaceAll(',', '').includes('10000') && !await main.locator('tbody a').count());
 	for (const [label, mode, value] of [
 		['Snapshots', 'snapshots', 'Copper mask'], ['Keyring', 'keyring', 'Garden key'],
 		['Parcels', 'parcels', 'Canvas bag'], ['Parcel contents', 'contents', 'Amber bead'], ['Mail', 'mail', '9601'],
@@ -5685,7 +5685,7 @@ async function checkStorage(page) {
 		await row(value).waitFor();
 		const query = requests.at(-1).query;
 		ok('storage reads ' + mode + ' for the selected character', query.get('mode') === mode &&
-			query.get('character') === '41' && Number(query.get('offset')) === 0 && await main.locator('tbody tr').count() === 1);
+			query.get('character') === '41' && Number(query.get('offset')) === 0 && await main.locator('table').first().locator('tbody tr').count() === 1);
 	}
 	await page.screenshot({ path: SHOTS + '/storage.png', fullPage: true });
 	ok('mail displays only ID, time and status', await row('9601').locator('td').count() === 3 &&
@@ -7166,7 +7166,8 @@ async function checkTools(page) {
 		const live = await page.textContent('body');
 		ok('Status shows the live world event', /world connected, 1 zone servers/.test(live), '');
 		ok('Status distinguishes online clients from players in zones',
-			await page.getByRole('row', {name:'Online clients 3', exact:true}).isVisible() && live.includes('2 players in zones'));
+			await page.getByRole('group', {name:'Online clients', exact:true}).innerText() === 'Online clients\n3' &&
+			await page.getByRole('group', {name:'Players in zones', exact:true}).innerText() === 'Players in zones\n2');
 		ok('Status reports world uptime independently of connection time', live.includes('1d 01:01:01'));
 		const zonesPanel = page.getByRole('region', {name: 'Zone servers', exact: true});
 		await zonesPanel.getByLabel('Zone search').fill('South');
@@ -8232,6 +8233,7 @@ async function checkTools(page) {
 		const stages = await chain.innerText();
 		ok('item preview orders the selected chain by level, excluding unrelated stages',
 			stages.includes('Ash Ring') && stages.indexOf('Ash Ring') < stages.indexOf('Ember Ring') && !stages.includes('Ice Band'));
+		await page.locator('details:has(#f-evomax) > summary').click();
 		await page.fill('#f-evomax', '3');
 		const mismatch = chain.getByText(/Maximum level 3 differs from the (draft|published) chain \(2\)/);
 		await mismatch.waitFor();

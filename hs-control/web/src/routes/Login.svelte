@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Crest from '../components/Crest.svelte';
 	import { api, app, sessions } from '../lib/state.svelte';
 	import { go } from '../lib/router';
 	import { errorText } from '../lib/format';
@@ -68,7 +69,7 @@
 </script>
 
 <div class="login panel">
-	<h1>hs-control</h1>
+	<h1 class="brand"><Crest /> HS Control</h1>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 
 	{#if recovery}
