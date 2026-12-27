@@ -22,6 +22,7 @@
 #include "tests/achievements_test.h"
 #include "tests/addon_test.h"
 #include "tests/atobool_test.h"
+#include "tests/secret_packets_test.h"
 #include "tests/boot_phase_timer_test.h"
 #include "tests/boot_settings_test.h"
 #include "tests/buffered_stream_test.h"
@@ -187,6 +188,7 @@ int main(int argc, char** argv)
 		tests.add(new FixedMemoryHashTest());
 		tests.add(new FixedMemoryVariableHashTest());
 		tests.add(new atoboolTest());
+		tests.add(new SecretPacketsTest());
 		tests.add(new hextoi_32_64_Test());
 		tests.add(new StringUtilTest());
 		tests.add(new DataVerificationTest());

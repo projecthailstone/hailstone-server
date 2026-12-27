@@ -88,8 +88,8 @@ void WorldServer::Reset()
 void WorldServer::ProcessNewLSInfo(uint16_t opcode, const EQ::Net::Packet &packet)
 {
 	LogNetcode(
-		"Application packet received from server [{:#04x}] [Size: {}]\n{}",
-		opcode, packet.Length(), packet.ToString()
+		"Application packet received from server [{:#04x}] [Size: {}]",
+		opcode, packet.Length()
 	);
 
 	if (packet.Length() < sizeof(LoginserverNewWorldRequest)) {
@@ -109,13 +109,12 @@ void WorldServer::ProcessNewLSInfo(uint16_t opcode, const EQ::Net::Packet &packe
 	}
 
 	LogInfo(
-		"New World Server Info | name [{}] shortname [{}] remote_address [{}] local_address [{}] account [{}] password [{}] server_type [{}]",
+		"New World Server Info | name [{}] shortname [{}] remote_address [{}] local_address [{}] account [{}] server_type [{}]",
 		r->server_long_name,
 		r->server_short_name,
 		r->remote_ip_address,
 		r->local_ip_address,
 		r->account_name,
-		r->account_password,
 		r->server_process_type
 	);
 
@@ -343,10 +342,9 @@ void WorldServer::ProcessUserToWorldResponse(uint16_t opcode, const EQ::Net::Pac
 void WorldServer::ProcessLSAccountUpdate(uint16_t opcode, const EQ::Net::Packet &packet)
 {
 	LogNetcode(
-		"Application packet received from server [{:#04x}] [Size: {}]\n{}",
+		"Application packet received from server [{:#04x}] [Size: {}]",
 		opcode,
-		packet.Length(),
-		packet.ToString()
+		packet.Length()
 	);
 
 	if (packet.Length() < sizeof(LoginserverAccountUpdate)) {
@@ -550,12 +548,11 @@ void WorldServer::SendClientAuthToWorld(Client *c)
 	);
 
 	LogInfo(
-		"Sending Client Authentication Response ls_account_id [{}] ls_name [{}] name [{}] key [{}] ls_admin [{}] "
+		"Sending Client Authentication Response ls_account_id [{}] ls_name [{}] name [{}] ls_admin [{}] "
 		"world_admin [{}] ip [{}] local [{}]",
 		a.loginserver_account_id,
 		a.loginserver_name,
 		a.account_name,
-		a.key,
 		a.lsadmin,
 		a.is_world_admin,
 		inet_ntoa(ip_addr),
@@ -566,10 +563,9 @@ void WorldServer::SendClientAuthToWorld(Client *c)
 	m_connection->Send(ServerOP_LSClientAuth, outapp);
 
 	LogNetcode(
-		"Sending [{:#04x}] [Size: {}]\n{}",
+		"Sending [{:#04x}] [Size: {}]",
 		ServerOP_LSClientAuth,
-		outapp.Length(),
-		outapp.ToString()
+		outapp.Length()
 	);
 }
 

@@ -478,7 +478,6 @@ void ClientList::ClientUpdate(ZoneServer *zoneserver, ServerClientList_Struct *s
 		" AccountID [{}]"
 		" AccountName [{}]"
 		" LSAccountID [{}]"
-		" lskey [{}]"
 		" race [{}]"
 		" class_ [{}]"
 		" level [{}]"
@@ -505,7 +504,6 @@ void ClientList::ClientUpdate(ZoneServer *zoneserver, ServerClientList_Struct *s
 		scl->AccountID,
 		scl->AccountName,
 		scl->LSAccountID,
-		scl->lskey,
 		scl->race,
 		scl->class_,
 		scl->level,

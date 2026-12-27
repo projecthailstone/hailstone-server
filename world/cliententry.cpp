@@ -321,18 +321,14 @@ bool ClientListEntry::CheckStale()
 bool ClientListEntry::CheckAuth(uint32 loginserver_account_id, const char *key_password)
 {
 	LogDebug(
-		"ls_account_id [{}] key_password [{}] key [{}]",
-		loginserver_account_id,
-		key_password,
-		m_key
+		"ls_account_id [{}]",
+		loginserver_account_id
 	);
 
 	if (m_login_server_id == loginserver_account_id && strncmp(m_key, key_password, 10) == 0) {
 		LogDebug(
-			"ls_account_id [{}] key_password [{}] m_key [{}] lsid [{}] m_account_id [{}]",
+			"ls_account_id [{}] lsid [{}] m_account_id [{}]",
 			loginserver_account_id,
-			key_password,
-			m_key,
 			LSID(),
 			m_account_id
 		);

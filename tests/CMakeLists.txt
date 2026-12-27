@@ -55,6 +55,7 @@ set(tests_headers
 	save_policy_test.h
 	world_container_test.h
 	script_store_test.h
+	secret_packets_test.h
 	server_management_test.h
 	barter_protocol_test.h
 	quest_data_store_test.h

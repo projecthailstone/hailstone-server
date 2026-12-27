@@ -20,6 +20,7 @@
 #include "common/eqemu_logsys.h"
 #include "common/hs_peer_hello.h"
 #include "common/net/servertalk_server.h"
+#include "common/secret_packets.h"
 #include "common/util/uuid.h"
 
 EQ::Net::ServertalkServerConnection::ServertalkServerConnection(std::shared_ptr<EQ::Net::TCPConnection> c, EQ::Net::ServertalkServer *parent)
@@ -369,7 +370,7 @@ void EQ::Net::ServertalkServerConnection::ProcessMessage(EQ::Net::Packet &p)
 					"[{:#06x}] Size [{}] {}",
 					opcode,
 					packet.Length(),
-					(is_detail_enabled ? "\n" + packet.ToString() : "")
+					(is_detail_enabled ? "\n" + (EQ::ServerPacketHoldsSecret(opcode) ? EQ::kSecretContents : packet.ToString()) : "")
 				);
 			}
 

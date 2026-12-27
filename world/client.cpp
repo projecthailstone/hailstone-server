@@ -466,7 +466,7 @@ bool Client::HandleSendLoginInfoPacket(const EQApplicationPacket *app)
 	strn0cpy(name, (char *) r->login_info, 18);
 	strn0cpy(password, (char *) &(r->login_info[strlen(name) + 1]), 15);
 
-	LogDebug("Receiving login info packet from client | name [{}] password [{}]", name, password);
+	LogDebug("Receiving login info packet from client | name [{}]", name);
 
 	if (strlen(password) <= 1) {
 		LogInfo("Login without a password");

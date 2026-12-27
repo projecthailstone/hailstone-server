@@ -26,6 +26,7 @@
 #include "common/packet_dump.h"
 #include "common/packet_functions.h"
 #include "common/platform.h"
+#include "common/secret_packets.h"
 
 #include <cstdio>
 #include <iomanip>
@@ -381,5 +382,9 @@ void DumpPacket(const EQApplicationPacket* app, bool iShowInfo)
 
 std::string DumpPacketToString(const EQApplicationPacket* app)
 {
+	if (EQ::PacketHoldsSecret(app->GetOpcode())) {
+		return EQ::kSecretContents;
+	}
+
 	return DumpPacketHexToString(app->pBuffer, app->size);
 }

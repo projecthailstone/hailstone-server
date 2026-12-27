@@ -451,10 +451,10 @@ namespace LoginserverWebserver {
 		}
 
 		LogDebug(
-			"Authentication Request | remote_address [{}] user_agent [{}] authorization_key [{}] request_path [{}]",
+			"Authentication Request | remote_address [{}] user_agent [{}] token_id [{}] request_path [{}]",
 			user_token.remote_address,
 			user_token.user_agent,
-			authorization_key,
+			user_token.id,
 			request.path
 		);
 

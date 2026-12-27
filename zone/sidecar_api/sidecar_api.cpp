@@ -96,7 +96,7 @@ void SidecarApi::BootWebserver(int port, const std::string &key)
 
 	if (!key.empty()) {
 		authorization_key = key;
-		LogInfo("Booting with authorization key [{}]", authorization_key);
+		LogInfo("Booting with an authorization key");
 	}
 
 	int         web_api_port = port > 0 ? port : 9099;
@@ -122,7 +122,9 @@ void SidecarApi::BootWebserver(int port, const std::string &key)
 				auto header_key   = header.first;
 				auto header_value = header.second;
 
-				LogHTTPDetail("[API] header_key [{}] header_value [{}]", header_key, header_value);
+				if (header_key != "Authorization") {
+					LogHTTPDetail("[API] header_key [{}] header_value [{}]", header_key, header_value);
+				}
 
 				if (header_key == "Authorization") {
 					std::string auth_key = header_value;
@@ -130,9 +132,7 @@ void SidecarApi::BootWebserver(int port, const std::string &key)
 					Strings::Trim(auth_key);
 
 					LogHTTPDetail(
-						"Request Authorization key is [{}] set key is [{}] match [{}]",
-						auth_key,
-						authorization_key,
+						"Request Authorization key match [{}]",
 						auth_key == authorization_key ? "true" : "false"
 					);
 

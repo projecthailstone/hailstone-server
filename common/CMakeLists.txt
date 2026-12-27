@@ -959,6 +959,7 @@ set(common_headers
 	server_event_scheduler.h
 	server_reload_types.h
 	serverinfo.h
+	secret_packets.h
 	servertalk.h
 	shared_tasks.h
 	shareddb.h

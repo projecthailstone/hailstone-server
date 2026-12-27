@@ -225,11 +225,10 @@ void LoginServer::ProcessLSClientAuthLegacy(uint16_t opcode, EQ::Net::Packet &p)
 		auto r = p.GetSerialize<ClientAuthLegacy>(0);
 
 		LogDebug(
-			"Processing Loginserver Auth Legacy | account_id [{}] account_name [{}] key [{}] admin [{}] ip [{}] "
+			"Processing Loginserver Auth Legacy | account_id [{}] account_name [{}] admin [{}] ip [{}] "
 			"local_network [{}]",
 			r.loginserver_account_id,
 			r.loginserver_account_name,
-			r.key,
 			r.is_world_admin,
 			r.ip_address,
 			r.is_client_from_local_network
@@ -259,12 +258,11 @@ void LoginServer::ProcessLSClientAuth(uint16_t opcode, EQ::Net::Packet &p)
 		auto r = p.GetSerialize<ClientAuth>(0);
 
 		LogDebug(
-			"Processing Loginserver Auth | account_id [{}] account_name [{}] loginserver_name [{}] key [{}] "
+			"Processing Loginserver Auth | account_id [{}] account_name [{}] loginserver_name [{}] "
 			"admin [{}] ip [{}] local_network [{}]",
 			r.loginserver_account_id,
 			r.account_name,
 			r.loginserver_name,
-			r.key,
 			r.is_world_admin,
 			r.ip_address,
 			r.is_client_from_local_network
